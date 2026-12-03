@@ -10,6 +10,15 @@ android {
     namespace = "app.kiloquest"
     compileSdk = 36
 
+    val local = Properties().apply {
+        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    val developmentToken = if (project.findProperty("embedToken") == "true") {
+        local.getProperty("valhalla.token", "")
+    } else {
+        ""
+    }
+
     defaultConfig {
         applicationId = "app.kiloquest"
         minSdk = 26
@@ -19,14 +28,9 @@ android {
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
 
         // Server-Zugang kommt aus local.properties (nicht im Repo): valhalla.url / valhalla.token
-        val local = Properties().apply {
-            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-        }
         buildConfigField("String", "VALHALLA_URL", "\"${local.getProperty("valhalla.url", "")}\"")
-        // Der Token wird NICHT mehr in die APK einkompiliert (jeder koennte ihn auslesen): Eingabe in den Einstellungen.
-        // Nur fuer lokale Entwicklung: ./gradlew -PembedToken=true ... legt ihn aus local.properties in die APK.
-        val embed = project.findProperty("embedToken") == "true"
-        buildConfigField("String", "VALHALLA_TOKEN", "\"${if (embed) local.getProperty("valhalla.token", "") else ""}\"")
+        // Tokens remain blank in all release variants, even with -PembedToken=true.
+        buildConfigField("String", "VALHALLA_TOKEN", "\"\"")
     }
 
     // Upload-Schluessel NIE ins Repo: nur aus Umgebungsvariablen (siehe docs/release/PLAY_TEST.md). Ohne sie entsteht ein unsigniertes Release.
@@ -42,6 +46,9 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField("String", "VALHALLA_TOKEN", "\"$developmentToken\"")
+        }
         release {
             if (!keystorePath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
