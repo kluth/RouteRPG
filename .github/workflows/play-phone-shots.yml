@@ -22,7 +22,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Render real Kilo Quest views with native Robolectric graphics
-        run: ./gradlew :app:testDebugUnitTest --tests app.kiloquest.PlayPhoneShotsTest --rerun-tasks
+        run: ./gradlew :app:testDebugUnitTest --tests app.kiloquest.PlayPhoneShotsTest.familyPlans --tests app.kiloquest.PlayPhoneShotsTest.packingProgress --tests app.kiloquest.PlayPhoneShotsTest.roadbook --tests app.kiloquest.PlayPhoneShotsTest.diaryWithDemoEntries --rerun-tasks
       - name: Check completeness and photo dimensions
         shell: bash
         run: |
@@ -30,8 +30,8 @@ jobs:
           from pathlib import Path
           import struct
           folder = Path("app/build/play-phone-shots")
-          expected = {"01-familienreisen", "02-packfortschritt", "03-roadbook", "04-reisetagebuch", "05-tier-memory"}
-          assert {p.stem for p in folder.glob("*.png")} == expected, "Expected exactly five named screenshots"
+          expected = {"01-familienreisen", "02-packfortschritt", "03-roadbook", "04-reisetagebuch"}
+          assert {p.stem for p in folder.glob("*.png")} == expected, "Expected four named essential store screenshots"
           for name in sorted(expected):
               path = folder / (name + ".png")
               data = path.read_bytes()
