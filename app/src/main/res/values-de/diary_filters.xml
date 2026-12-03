@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_filter_title">Einträge filtern</string>
+    <string name="diary_filter_all">Alle</string>
+    <string name="diary_filter_photo">Fotos</string>
+    <string name="diary_filter_story">Geschichten</string>
+    <string name="diary_filter_quest">Quests</string>
+    <string name="diary_filter_sticker">Sticker</string>
+    <string name="diary_filter_travel">Reise</string>
+    <string name="diary_filter_empty">In dieser Kategorie gibt es noch keine Einträge.</string>
+    <string name="diary_filter_reset">Alle Einträge anzeigen</string>
+</resources>

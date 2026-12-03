@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_checklist_unpacked_only">Nur ungepackte Sachen</string>
+    <string name="pack_checklist_empty">Diese Packliste enthält noch keine Einträge.</string>
+    <string name="pack_checklist_complete">Alles ist gepackt!</string>
+</resources>
