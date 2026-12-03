@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_header_eyebrow">KILO QUEST · ERINNERUNGEN</string>
+    <string name="diary_search_label">Erinnerungen durchsuchen</string>
+    <string name="diary_search_clear">Leeren</string>
+    <string name="diary_search_empty">Keine passenden Erinnerungen. Such nach einem anderen Wort oder setze die Filter zurück.</string>
+    <plurals name="diary_search_count">
+        <item quantity="one">%1$d passender Eintrag</item>
+        <item quantity="other">%1$d passende Einträge</item>
+    </plurals>
+</resources>
