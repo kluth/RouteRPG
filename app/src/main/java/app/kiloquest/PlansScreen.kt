@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.kiloquest.nav.IssueKind
 import app.kiloquest.nav.PlannedTrip
@@ -129,17 +133,52 @@ fun PlansScreen(state: UiState, nav: NavController) {
 
 @Composable
 private fun PlanList(state: UiState, nav: NavController) {
-    Text(stringResource(R.string.plans_title), style = MaterialTheme.typography.headlineMedium)
-    Text(stringResource(R.string.plans_hint), style = MaterialTheme.typography.bodyMedium)
-    if (state.plans.isEmpty()) Text(stringResource(R.string.plans_empty))
-    state.plans.sortedBy { it.startDay }.forEach { p ->
-        Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(p.name.ifBlank { p.destination?.name ?: stringResource(R.string.plan_unnamed) }, style = MaterialTheme.typography.titleMedium)
-                Text(dateText(p.startDay) + " · " + (p.origin?.name ?: "?") + " → " + (p.destination?.name ?: "?"))
-                val d = daysUntil(p.startDay)
-                if (d >= 0) Text(pluralStringResource(R.plurals.plan_in_days, d, d), style = MaterialTheme.typography.bodySmall)
-                if (p.stays.isNotEmpty()) Text(stringResource(R.string.plan_stays_count, p.stays.size), style = MaterialTheme.typography.bodySmall)
+    val today = LocalDate.now().toEpochDay().toInt()
+    val next = TripReminders.next(state.plans, today)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.plans_family_eyebrow), style = MaterialTheme.typography.labelMedium)
+            Text(
+                stringResource(R.string.plans_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            if (next != null) {
+                val remaining = next.startDay - today
+                Text(
+                    if (remaining == 0) stringResource(R.string.plans_leaving_today) else
+                        stringResource(R.string.plans_next_status, pluralStringResource(R.plurals.plan_in_days, remaining, remaining)),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                PlanDetails(next, showCountdown = false)
+                Button(onClick = { nav.openPlan(next.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.plans_open_next))
+                }
+            } else {
+                Text(stringResource(R.string.plans_hint), style = MaterialTheme.typography.bodyMedium)
+                if (state.plans.isEmpty()) {
+                    Text(stringResource(R.string.plans_empty), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
+    val otherPlans = state.plans.filterNot { it.id == next?.id }.sortedBy { it.startDay }
+    if (next != null && otherPlans.isNotEmpty()) {
+        Text(
+            stringResource(R.string.plans_other_trips),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+    otherPlans.forEach { p ->
+        Surface(tonalElevation = 3.dp, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlanDetails(p)
                 Button(onClick = { nav.openPlan(p.id) }) { Text(stringResource(R.string.plan_open)) }
             }
         }
@@ -160,9 +199,37 @@ private fun PlanList(state: UiState, nav: NavController) {
 }
 
 @Composable
+private fun PlanDetails(plan: PlannedTrip, showCountdown: Boolean = true) {
+    Text(
+        plan.name.ifBlank { plan.destination?.name ?: stringResource(R.string.plan_unnamed) },
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+        stringResource(
+            R.string.plans_route,
+            plan.origin?.name ?: stringResource(R.string.plan_not_set),
+            plan.destination?.name ?: stringResource(R.string.plan_not_set),
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(dateText(plan.startDay), style = MaterialTheme.typography.bodyMedium)
+    if (showCountdown) {
+        val remaining = daysUntil(plan.startDay)
+        if (remaining >= 0) Text(pluralStringResource(R.plurals.plan_in_days, remaining, remaining), style = MaterialTheme.typography.bodySmall)
+    }
+    if (plan.stays.isNotEmpty()) Text(stringResource(R.string.plan_stays_count, plan.stays.size), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
 private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
     var query by remember { mutableStateOf("") }
-    Text(stringResource(R.string.plan_edit_title), style = MaterialTheme.typography.headlineMedium)
+    val checklist = planPackingChecklist(state, plan)
+    Text(
+        stringResource(R.string.plan_edit_title),
+        style = MaterialTheme.typography.headlineMedium,
+        modifier = Modifier.semantics { heading() },
+    )
+    PackingOverview(checklist)
     OutlinedTextField(
         value = plan.name, onValueChange = { v -> nav.updatePlan { it.copy(name = v) } },
         label = { Text(stringResource(R.string.plan_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -219,7 +286,7 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
     Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = state.planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
     state.planResult?.let { PlanResultView(it, state.pkg, nav) }
 
-    PackingSection(state, nav, plan)
+    PackingSection(nav, plan, checklist)
     val ctx = LocalContext.current
     OutlinedButton(onClick = { shareCalendar(ctx, plan, state.planResult?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title)) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.plan_export))
@@ -324,22 +391,62 @@ private fun packCategoryLabel(c: PackCategory): Int = when (c) {
     PackCategory.CAMPING -> R.string.packcat_camping
 }
 
-/** Packliste passend zur Reise (Jahreszeit, Ziel, Dauer, Kinderalter, Camping) mit Haken, die gespeichert bleiben. */
-@Composable
-private fun PackingSection(state: UiState, nav: NavController, plan: PlannedTrip) {
-    val itin = state.planResult?.itinerary
-    val ctx = PackContext(
+private fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChecklist {
+    val result = state.planResult
+    val context = PackContext(
         destinationLat = plan.destination?.lat,
         month = LocalDate.ofEpochDay(plan.startDay.toLong()).monthValue,
-        nights = plan.stays.sumOf { it.nights } + (state.planResult?.nights?.size ?: 0),
-        drivingDays = itin?.legs?.sumOf { it.driveDays } ?: 0,
+        nights = plan.stays.sumOf { it.nights } + (result?.nights?.size ?: 0),
+        drivingDays = result?.itinerary?.legs?.sumOf { it.driveDays } ?: 0,
         smallKids = state.ageBand == AgeBand.MINI,
         camping = plan.camping,
     )
+    return PackingChecklist(PackingList.build(context), plan.packed)
+}
+
+@Composable
+private fun PackingOverview(checklist: PackingChecklist) {
+    if (checklist.totalCount == 0) return
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                stringResource(R.string.plans_packing_overview),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.plan_pack_progress, checklist.packedCount, checklist.totalCount),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            LinearProgressIndicator(
+                progress = { checklist.progress },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {},
+                color = colors.onSecondaryContainer,
+                trackColor = colors.onSecondaryContainer.copy(alpha = 0.22f),
+            )
+            if (checklist.allPacked) {
+                Text(stringResource(R.string.pack_checklist_complete), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** Packliste passend zur Reise mit denselben Items wie in der Statuskarte. */
+@Composable
+private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist) {
     var onlyUnpacked by rememberSaveable(plan.id) { mutableStateOf(false) }
-    val checklist = PackingChecklist(PackingList.build(ctx), plan.packed)
     val visibleItems = checklist.visibleItems(onlyUnpacked).groupBy { it.category }
-    Text(stringResource(R.string.plan_pack_title), style = MaterialTheme.typography.titleMedium)
+    Text(
+        stringResource(R.string.plan_pack_title),
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleMedium,
+    )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Switch(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
         Text(stringResource(R.string.plan_camping), Modifier.padding(start = 8.dp))
@@ -347,16 +454,6 @@ private fun PackingSection(state: UiState, nav: NavController, plan: PlannedTrip
     if (checklist.totalCount == 0) {
         Text(stringResource(R.string.pack_checklist_empty), style = MaterialTheme.typography.bodyMedium)
         return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            stringResource(R.string.plan_pack_progress, checklist.packedCount, checklist.totalCount),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        LinearProgressIndicator(progress = { checklist.progress }, modifier = Modifier.fillMaxWidth())
-        if (checklist.allPacked) {
-            Text(stringResource(R.string.pack_checklist_complete), style = MaterialTheme.typography.bodyMedium)
-        }
     }
     FilterChip(
         selected = onlyUnpacked,
