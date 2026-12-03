@@ -1,0 +1,793 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index fe4a3b4..f4fd059 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -1,3 +1,4 @@
++import java.net.URI
+ import java.util.Properties
+ 
+ plugins {
+@@ -11,6 +12,19 @@ require(playApplicationId == null || playApplicationId == "cloud.kluth.kiloquest
+     "Unexpected Play application ID: $playApplicationId"
+ }
+ 
++// Public first-party origin only; an unset value leaves custom routing unchanged.
++val managedNavUrl = providers.gradleProperty("kiloquestManagedNavUrl")
++    .orElse(providers.environmentVariable("KILOQUEST_MANAGED_NAV_URL"))
++    .orElse("")
++    .get().trim().trimEnd('/')
++if (managedNavUrl.isNotEmpty()) {
++    val parsed = URI(managedNavUrl)
++    require(parsed.scheme == "https" && parsed.host != null && parsed.port in listOf(-1, 443) &&
++        parsed.rawUserInfo == null && parsed.rawQuery == null && parsed.rawFragment == null && parsed.rawPath.isEmpty()) {
++        "kiloquestManagedNavUrl must be a public HTTPS origin with no path, credentials, query or fragment"
++    }
++}
++
+ android {
+     namespace = "app.kiloquest"
+     compileSdk = 36
+@@ -36,6 +50,7 @@ android {
+         buildConfigField("String", "VALHALLA_URL", "\"${local.getProperty("valhalla.url", "")}\"")
+         // Tokens remain blank in all release variants, even with -PembedToken=true.
+         buildConfigField("String", "VALHALLA_TOKEN", "\"\"")
++        buildConfigField("String", "MANAGED_NAV_URL", "\"$managedNavUrl\"")
+     }
+ 
+     // Upload-Schluessel NIE ins Repo: nur aus Umgebungsvariablen (siehe docs/release/PLAY_TEST.md). Ohne sie entsteht ein unsigniertes Release.
+@@ -88,6 +103,9 @@ dependencies {
+     implementation(project(":nav-core"))
+     implementation(project(":link-core"))
+     implementation(libs.androidx.core.ktx)
++    implementation("androidx.credentials:credentials:1.5.0")
++    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
++    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+     implementation(libs.androidx.activity.compose)
+     implementation(libs.androidx.lifecycle.runtime)
+     implementation(libs.androidx.lifecycle.viewmodel.compose)
+diff --git a/app/src/main/java/app/kiloquest/MainActivity.kt b/app/src/main/java/app/kiloquest/MainActivity.kt
+index 2f37e8c..b00c99b 100644
+--- a/app/src/main/java/app/kiloquest/MainActivity.kt
++++ b/app/src/main/java/app/kiloquest/MainActivity.kt
+@@ -447,6 +447,7 @@ private fun ProposalCard(p: RerouteProposal, vm: NavController) {
+ @Composable
+ private fun SearchPanel(state: UiState, vm: NavController) {
+     var query by remember { mutableStateOf("") }
++    ManagedRoutingCard()
+     app.kiloquest.ui.KiloCard {
+         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+             OutlinedTextField(
+diff --git a/app/src/main/java/app/kiloquest/ManagedRoutingAuth.kt b/app/src/main/java/app/kiloquest/ManagedRoutingAuth.kt
+new file mode 100644
+index 0000000..d5da3be
+--- /dev/null
++++ b/app/src/main/java/app/kiloquest/ManagedRoutingAuth.kt
+@@ -0,0 +1,199 @@
++package app.kiloquest
++
++import android.app.Activity
++import android.content.Context
++import android.content.ContextWrapper
++import androidx.credentials.CredentialManager
++import androidx.credentials.CustomCredential
++import androidx.credentials.GetCredentialRequest
++import androidx.credentials.exceptions.GetCredentialCancellationException
++import androidx.credentials.exceptions.GetCredentialException
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.Button
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
++import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
++import org.json.JSONObject
++
++/** No upstream credentials or Google ID tokens are persisted. The gateway alone grants entitlement. */
++internal object ManagedRoutingAuth {
++    private val _hasSession = MutableStateFlow(false)
++    val hasSession = _hasSession.asStateFlow()
++
++    fun clear(attemptedBearer: String? = null) {
++        ServerConfig.routingSession.clear(attemptedBearer)
++        val current = ServerConfig.target.value
++        _hasSession.value = current != null && current.mode == RoutingMode.MANAGED &&
++            ServerConfig.routingSession.bearer(current.base) != null
++    }
++
++    fun bearer(base: String): String {
++        val token = ServerConfig.routingSession.bearer(base)
++        if (token != null) return token
++        val hadSession = _hasSession.value
++        _hasSession.value = false
++        throw ManagedRoutingException(if (hadSession) RoutingFailure.EXPIRED else RoutingFailure.SIGN_IN)
++    }
++
++    /** Local access is cleared even if the gateway cannot acknowledge remote revocation. */
++    suspend fun signOut(): Boolean {
++        val target = ServerConfig.target.value?.takeIf { it.mode == RoutingMode.MANAGED }
++        val token = target?.let { ServerConfig.routingSession.bearer(it.base) }
++        clear()
++        if (target == null || token == null) return true
++        return try {
++            JSONObject(http(
++                target.base + "/v1/logout", method = "POST",
++                headers = mapOf("Authorization" to "Bearer $token"), sensitive = true,
++            )).getBoolean("signedOut")
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: Exception) {
++            false
++        }
++    }
++
++    suspend fun signIn(activity: Activity) {
++        val target = ServerConfig.target.value?.takeIf { it.mode == RoutingMode.MANAGED }
++            ?: throw ManagedRoutingException(RoutingFailure.UNAVAILABLE)
++        val base = target.base
++        try {
++            val clientId = JSONObject(http("$base/config", sensitive = true)).getString("googleClientId")
++            require(clientId.length <= 256 && clientId.matches(Regex("[a-zA-Z0-9._-]+\\.apps\\.googleusercontent\\.com")))
++            val challenge = JSONObject(http("$base/v1/challenge", sensitive = true))
++            val nonce = challenge.getString("nonce")
++            require(nonce.length in 16..256 && nonce.matches(Regex("[A-Za-z0-9_-]+")))
++            check(ServerConfig.target.value == target)
++            val option = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build()
++            val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
++            val credential = CredentialManager.create(activity).getCredential(activity, request).credential
++            val data = (credential as? CustomCredential)
++                ?.takeIf { it.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL }?.data
++                ?: throw ManagedRoutingException(RoutingFailure.SIGN_IN)
++            val idToken = GoogleIdTokenCredential.createFrom(data).idToken
++            check(ServerConfig.target.value == target)
++            val session = try {
++                JSONObject(http("$base/v1/session", "POST", JSONObject().put("idToken", idToken).toString(), sensitive = true))
++            } catch (e: HttpStatusException) {
++                throw ManagedRoutingException(managedFailure(e.status, exchanging = true))
++            }
++            require(session.getString("tokenType") == "Bearer")
++            check(ServerConfig.target.value == target)
++            ServerConfig.routingSession.set(base, session.getString("accessToken"), session.getLong("expiresIn"))
++            _hasSession.value = true
++        } catch (_: GetCredentialCancellationException) {
++            // The account picker was dismissed; this is not a denied entitlement.
++            return
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: GetCredentialException) {
++            throw ManagedRoutingException(RoutingFailure.SIGN_IN)
++        } catch (e: ManagedRoutingException) {
++            throw e
++        } catch (e: HttpStatusException) {
++            throw ManagedRoutingException(managedFailure(e.status))
++        } catch (e: Exception) {
++            throw ManagedRoutingException(RoutingFailure.UNAVAILABLE)
++        }
++    }
++}
++
++internal fun routingErrorResource(error: Throwable, fallback: Int = R.string.error_route): Int =
++    when ((error as? ManagedRoutingException)?.reason) {
++        RoutingFailure.SIGN_IN -> R.string.navi_error_sign_in
++        RoutingFailure.EXPIRED -> R.string.navi_error_expired
++        RoutingFailure.NOT_ENTITLED -> R.string.navi_error_not_entitled
++        RoutingFailure.RATE_LIMIT -> R.string.navi_error_rate_limit
++        RoutingFailure.UNAVAILABLE -> R.string.navi_error_unavailable
++        null -> fallback
++    }
++
++private fun Context.findActivity(): Activity? = when (this) {
++    is Activity -> this
++    is ContextWrapper -> baseContext.findActivity()
++    else -> null
++}
++
++/** Account selection requires a user tap on the phone; route requests never open a sign-in UI. */
++@Composable
++internal fun ManagedRoutingCard(showActive: Boolean = false) {
++    val target by ServerConfig.target.collectAsState()
++    val signedIn by ManagedRoutingAuth.hasSession.collectAsState()
++    if (target?.mode != RoutingMode.MANAGED || (signedIn && !showActive)) return
++    val activity = LocalContext.current.findActivity() ?: return
++    val scope = rememberCoroutineScope()
++    var busy by remember { mutableStateOf(false) }
++    var error by remember { mutableStateOf<Int?>(null) }
++
++    Surface(
++        modifier = Modifier.fillMaxWidth(),
++        shape = MaterialTheme.shapes.large,
++        color = MaterialTheme.colorScheme.secondaryContainer,
++    ) {
++        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++            Text(stringResource(R.string.navi_managed_title), style = MaterialTheme.typography.titleMedium)
++            Text(
++                stringResource(if (signedIn) R.string.navi_managed_active else R.string.navi_managed_detail),
++                style = MaterialTheme.typography.bodyMedium,
++            )
++            error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
++            Button(
++                enabled = !busy,
++                onClick = {
++                    busy = true
++                    error = null
++                    scope.launch {
++                        try {
++                            ManagedRoutingAuth.signIn(activity)
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: ManagedRoutingException) {
++                            error = routingErrorResource(e)
++                        } finally {
++                            busy = false
++                        }
++                    }
++                },
++            ) {
++                Text(stringResource(if (busy) R.string.navi_signing_in else if (signedIn) R.string.navi_renew else R.string.navi_sign_in))
++            }
++            if (signedIn && showActive) {
++                TextButton(
++                    enabled = !busy,
++                    onClick = {
++                        busy = true
++                        error = null
++                        scope.launch {
++                            try {
++                                if (!ManagedRoutingAuth.signOut()) error = R.string.navi_logout_unconfirmed
++                            } finally {
++                                busy = false
++                            }
++                        }
++                    },
++                ) { Text(stringResource(R.string.navi_sign_out)) }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/app/kiloquest/NavController.kt b/app/src/main/java/app/kiloquest/NavController.kt
+index 0de6d14..7bc47a7 100644
+--- a/app/src/main/java/app/kiloquest/NavController.kt
++++ b/app/src/main/java/app/kiloquest/NavController.kt
+@@ -599,9 +599,9 @@ class NavController(private val app: Application) : KidsActions {
+                 if (_state.value.navigating) scope.launch { refreshTraffic() }
+                 scope.launch { refreshWeather(announce = false) }
+                 if (autoStartAfterRoute) { autoStartAfterRoute = false; startNavigation() }
+-            }.onFailure {
++            }.onFailure { error ->
+                 autoStartAfterRoute = false
+-                _state.update { it.copy(busy = false, error = R.string.error_route) }
++                _state.update { it.copy(busy = false, error = routingErrorResource(error)) }
+             }
+         }
+     }
+@@ -1943,7 +1943,7 @@ class NavController(private val app: Application) : KidsActions {
+                 speak(app.getString(R.string.stopover_spoken, label))
+                 if (!wasNavigating) startNavigation()
+                 loadSpotStory(spot)
+-            }.onFailure { _state.update { it.copy(error = R.string.error_route) } }
++            }.onFailure { error -> _state.update { it.copy(error = routingErrorResource(error)) } }
+         }
+     }
+ 
+@@ -2223,7 +2223,7 @@ class NavController(private val app: Application) : KidsActions {
+                     packMb = via.sumOf { v -> estimateMb(v) },
+                     offRouteKm = direct?.let { r -> sorted.zip(ItineraryPlanner.offRouteMeters(r.line, sorted)).map { (s, m) -> s.name to (m / 1000).toInt() } }.orEmpty(),
+                 )
+-            }.getOrElse { PlanResult(error = R.string.error_route) }
++            }.getOrElse { PlanResult(error = routingErrorResource(it)) }
+             _state.update { it.copy(planResult = result) }
+         }
+     }
+@@ -2326,10 +2326,11 @@ class NavController(private val app: Application) : KidsActions {
+         if (remaining.isEmpty() || !ServerConfig.configured) return
+         scope.launch {
+             _state.update { it.copy(trip = it.trip?.copy(loading = true)) }
+-            val legs = runCatching {
++            val result = runCatching {
+                 TripApi.parseLegs(fetchRoute(TripApi.buildRequest(start, remaining.map { it.position }, Locale.getDefault().toLanguageTag())))
+-            }.getOrDefault(emptyList())
+-            _state.update { it.copy(trip = it.trip?.copy(legs = legs, loading = false)) }
++            }
++            val authError = (result.exceptionOrNull() as? ManagedRoutingException)?.let { routingErrorResource(it) }
++            _state.update { it.copy(trip = it.trip?.copy(legs = result.getOrDefault(emptyList()), loading = false), error = authError ?: it.error) }
+         }
+     }
+ 
+@@ -3091,6 +3092,14 @@ class NavController(private val app: Application) : KidsActions {
+         val pos = _state.value.position
+         if (pos == null) { _state.update { it.copy(error = R.string.error_no_position) }; return }
+         if (!ServerConfig.configured) { _state.update { it.copy(error = R.string.error_no_server) }; return }
++        ServerConfig.target.value?.takeIf { it.mode == RoutingMode.MANAGED }?.let { target ->
++            try {
++                ManagedRoutingAuth.bearer(target.base)
++            } catch (error: ManagedRoutingException) {
++                _state.update { it.copy(error = routingErrorResource(error)) }
++                return
++            }
++        }
+         _state.value.toilet?.let { t ->
+             // Alarm laeuft schon: ein weiterer Tipp wiederholt nur die Ansage (kein neuer Start, kein Abbruch)
+             when (t.phase) {
+diff --git a/app/src/main/java/app/kiloquest/Net.kt b/app/src/main/java/app/kiloquest/Net.kt
+index 5339fa5..70a4731 100644
+--- a/app/src/main/java/app/kiloquest/Net.kt
++++ b/app/src/main/java/app/kiloquest/Net.kt
+@@ -1,29 +1,41 @@
+ package app.kiloquest
+ 
++import android.os.SystemClock
+ import app.kiloquest.nav.AutobahnApi
+ import app.kiloquest.nav.LatLon
++import java.io.IOException
+ import java.net.HttpURLConnection
+ import java.net.URL
+ import java.net.URLEncoder
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
+ import org.json.JSONObject
+ 
+ data class Place(val name: String, val position: LatLon)
+ 
+ private const val USER_AGENT = "KiloQuest/0.1 (private use)"
+ 
+-private suspend fun http(
++internal class HttpStatusException(val status: Int) : IOException("HTTP $status")
++
++internal suspend fun http(
+     url: String,
+     method: String = "GET",
+     body: String? = null,
+     headers: Map<String, String> = emptyMap(),
+     contentType: String = "application/json",
++    sensitive: Boolean = false,
+ ): String =
+     withContext(Dispatchers.IO) {
+         val c = URL(url).openConnection() as HttpURLConnection
+         try {
+             c.requestMethod = method
++            if (sensitive) {
++                c.instanceFollowRedirects = false
++                c.useCaches = false
++                c.setRequestProperty("Cache-Control", "no-store")
++            }
+             c.connectTimeout = 10_000
+             c.readTimeout = 60_000
+             c.setRequestProperty("User-Agent", USER_AGENT)
+@@ -34,6 +46,7 @@ private suspend fun http(
+                 c.outputStream.use { it.write(body.toByteArray()) }
+             }
+             val code = c.responseCode
++            if (sensitive && code !in 200..299) throw HttpStatusException(code)
+             val stream = if (code in 200..299) c.inputStream else c.errorStream
+             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+             if (code !in 200..299) error("HTTP $code: ${text.take(200)}")
+@@ -63,30 +76,49 @@ suspend fun searchPlaces(query: String, languageCode: String): List<Place> {
+     }
+ }
+ 
+-/**
+- * Zugang zum eigenen Routing-Server. Der Token liegt nur auf dem Geraet (SharedPreferences, kein Backup) und wird in den
+- * Einstellungen eingegeben; die URL darf als Vorgabe aus dem Build kommen, ein Token nur bei `-PembedToken=true`.
+- */
++/** First-party managed routing is the configured default; an explicit self-hosted URL wins. */
+ object ServerConfig {
+     private const val KEY_URL = "server_url"
+     private const val KEY_TOKEN = "server_token"
+-    @Volatile private var urlOverride = ""
+-    @Volatile private var tokenOverride = ""
++    private class CustomOverride(val url: String, val token: String)
++    @Volatile private var customOverride = CustomOverride("", "")
++    private val _target = MutableStateFlow<RoutingTarget?>(selectRoutingTarget("", BuildConfig.VALHALLA_URL, BuildConfig.MANAGED_NAV_URL))
++    internal val target = _target.asStateFlow()
++    internal val routingSession = ManagedRoutingSession(SystemClock::elapsedRealtime)
+ 
+-    val url: String get() = urlOverride.ifBlank { BuildConfig.VALHALLA_URL }
+-    val token: String get() = tokenOverride.ifBlank { BuildConfig.VALHALLA_TOKEN }
+-    val configured: Boolean get() = url.isNotBlank()
++    /** Settings display only the self-hosted URL, never write back the managed default as an override. */
++    val url: String get() = target.value?.takeIf { it.mode == RoutingMode.CUSTOM }?.base.orEmpty()
++    val token: String get() = target.value?.takeIf { it.mode == RoutingMode.CUSTOM }?.let { tokenFor(it.base) }.orEmpty()
++    val configured: Boolean get() = target.value != null
+ 
+     fun load(p: android.content.SharedPreferences) {
+-        urlOverride = p.getString(KEY_URL, "") ?: ""
+-        tokenOverride = p.getString(KEY_TOKEN, "") ?: ""
++        val override = CustomOverride(p.getString(KEY_URL, "").orEmpty(), p.getString(KEY_TOKEN, "").orEmpty())
++        customOverride = override
++        val newTarget = selectRoutingTarget(override.url, BuildConfig.VALHALLA_URL, BuildConfig.MANAGED_NAV_URL)
++        if (_target.value != newTarget) ManagedRoutingAuth.clear()
++        _target.value = newTarget
++    }
++
++    internal fun tokenFor(base: String): String {
++        val override = customOverride
++        return customRoutingToken(base, override.url, override.token, BuildConfig.VALHALLA_URL, BuildConfig.VALHALLA_TOKEN)
++    }
++
++    /** Keep a blank token field only when editing the same custom HTTPS origin. */
++    internal fun previousTokenFor(newUrl: String): String {
++        val current = target.value?.takeIf { it.mode == RoutingMode.CUSTOM } ?: return ""
++        val next = selectRoutingTarget(newUrl, BuildConfig.VALHALLA_URL, BuildConfig.MANAGED_NAV_URL)
++            ?.takeIf { it.mode == RoutingMode.CUSTOM } ?: return ""
++        return tokenFor(current.base).takeIf { sameHttpsRoutingOrigin(current.base, next.base) }.orEmpty()
+     }
+ 
+-    /** Nur https:// ist erlaubt (der Token darf nie im Klartext uebers Netz). Leere URL = Build-Vorgabe. */
++    /** Empty URL selects the configured default; managed authentication cannot target a custom host. */
+     fun save(p: android.content.SharedPreferences, newUrl: String, newToken: String): Boolean {
+         val u = newUrl.trim()
+-        if (u.isNotEmpty() && !u.startsWith("https://", ignoreCase = true)) return false
+-        p.edit().putString(KEY_URL, u).putString(KEY_TOKEN, newToken.trim()).apply()
++        if (u.isNotEmpty() && (customRoutingBase(u) == null || isManagedRoutingOrigin(u, BuildConfig.MANAGED_NAV_URL))) return false
++        val effective = selectRoutingTarget(u, BuildConfig.VALHALLA_URL, BuildConfig.MANAGED_NAV_URL)
++        val token = if (effective?.mode == RoutingMode.CUSTOM) newToken.trim() else ""
++        p.edit().putString(KEY_URL, u).putString(KEY_TOKEN, token).apply()
+         load(p)
+         return true
+     }
+@@ -94,14 +126,30 @@ object ServerConfig {
+ 
+ suspend fun fetchRoute(requestJson: String): String = fetchValhalla("route", requestJson)
+ 
+-/** POST an den eigenen Valhalla-Server (`route`, `trace_attributes` ...). */
++/** First-party routing accepts an opaque short-lived bearer; custom servers keep the existing token header. */
+ suspend fun fetchValhalla(endpoint: String, requestJson: String): String {
+-    val base = ServerConfig.url.trimEnd('/')
+-    require(base.isNotBlank()) { "no server" }
+-    return http(
+-        "$base/$endpoint", "POST", requestJson,
+-        mapOf("X-Api-Token" to ServerConfig.token),
+-    )
++    val target = ServerConfig.target.value ?: error("no server")
++    return if (target.mode == RoutingMode.MANAGED) {
++        val bearer = ManagedRoutingAuth.bearer(target.base)
++        try {
++            http(
++                target.base + managedRoutePath(endpoint), "POST", requestJson,
++                mapOf("Authorization" to "Bearer $bearer"), sensitive = true,
++            )
++        } catch (e: HttpStatusException) {
++            if (e.status == 401 || e.status == 403) ManagedRoutingAuth.clear(bearer)
++            throw ManagedRoutingException(managedFailure(e.status))
++        } catch (e: ManagedRoutingException) {
++            throw e
++        } catch (_: IOException) {
++            throw ManagedRoutingException(RoutingFailure.UNAVAILABLE)
++        }
++    } else {
++        http(
++            "${target.base}/$endpoint", "POST", requestJson,
++            mapOf("X-Api-Token" to ServerConfig.tokenFor(target.base)), sensitive = true,
++        )
++    }
+ }
+ 
+ /** Overpass-API (OSM-Daten). Oeffentlicher Server, nur wenige Anfragen pro Fahrt, privat okay. */
+diff --git a/app/src/main/java/app/kiloquest/RoutingAccess.kt b/app/src/main/java/app/kiloquest/RoutingAccess.kt
+new file mode 100644
+index 0000000..bf11a49
+--- /dev/null
++++ b/app/src/main/java/app/kiloquest/RoutingAccess.kt
+@@ -0,0 +1,95 @@
++package app.kiloquest
++
++import java.io.IOException
++import java.net.URI
++
++internal enum class RoutingMode { MANAGED, CUSTOM }
++
++internal data class RoutingTarget(val base: String, val mode: RoutingMode)
++
++private fun parsedRoutingBase(raw: String): URI? = runCatching { URI(raw.trim().trimEnd('/')) }.getOrNull()
++    ?.takeIf {
++        it.scheme.equals("https", ignoreCase = true) && !it.host.isNullOrBlank() &&
++            it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null
++    }
++
++internal fun customRoutingBase(raw: String): URI? = parsedRoutingBase(raw)
++
++internal fun managedRoutingBase(raw: String): URI? = parsedRoutingBase(raw)?.takeIf {
++    it.port in listOf(-1, 443) && it.rawPath.isEmpty()
++}
++
++private fun sameHttpsOrigin(a: URI, b: URI): Boolean =
++    a.host.trimEnd('.').equals(b.host.trimEnd('.'), ignoreCase = true) &&
++        (if (a.port < 0) 443 else a.port) == (if (b.port < 0) 443 else b.port)
++
++internal fun sameHttpsRoutingOrigin(first: String, second: String): Boolean {
++    val a = parsedRoutingBase(first) ?: return false
++    val b = parsedRoutingBase(second) ?: return false
++    return sameHttpsOrigin(a, b)
++}
++
++/** A custom token (including a debug default) is never re-used on a different HTTPS origin. */
++internal fun customRoutingToken(base: String, savedUrl: String, savedToken: String, legacyUrl: String, legacyToken: String): String {
++    val savedOrigin = savedUrl.ifBlank { legacyUrl }
++    return when {
++        savedToken.isNotBlank() && sameHttpsRoutingOrigin(base, savedOrigin) -> savedToken
++        sameHttpsRoutingOrigin(base, legacyUrl) -> legacyToken
++        else -> ""
++    }
++}
++
++internal fun selectRoutingTarget(savedCustom: String, legacyDefault: String, managedDefault: String): RoutingTarget? {
++    val managed = managedRoutingBase(managedDefault)
++    val custom = customRoutingBase(savedCustom)?.takeUnless { managed != null && sameHttpsOrigin(it, managed) }
++    return when {
++        custom != null -> RoutingTarget(custom.toString(), RoutingMode.CUSTOM)
++        managed != null -> RoutingTarget(managed.toString(), RoutingMode.MANAGED)
++        else -> customRoutingBase(legacyDefault)?.let { RoutingTarget(it.toString(), RoutingMode.CUSTOM) }
++    }
++}
++
++internal fun isManagedRoutingOrigin(raw: String, managedDefault: String): Boolean {
++    val base = managedRoutingBase(managedDefault) ?: return false
++    return parsedRoutingBase(raw)?.let { sameHttpsOrigin(it, base) } == true
++}
++
++internal enum class RoutingFailure { SIGN_IN, EXPIRED, NOT_ENTITLED, RATE_LIMIT, UNAVAILABLE }
++
++internal class ManagedRoutingException(val reason: RoutingFailure) : IOException(reason.name)
++
++internal fun managedFailure(status: Int, exchanging: Boolean = false): RoutingFailure = when (status) {
++    400 -> if (exchanging) RoutingFailure.EXPIRED else RoutingFailure.UNAVAILABLE
++    401 -> if (exchanging) RoutingFailure.SIGN_IN else RoutingFailure.EXPIRED
++    403 -> RoutingFailure.NOT_ENTITLED
++    409, 410 -> if (exchanging) RoutingFailure.EXPIRED else RoutingFailure.UNAVAILABLE
++    429 -> RoutingFailure.RATE_LIMIT
++    else -> RoutingFailure.UNAVAILABLE
++}
++
++internal fun managedRoutePath(endpoint: String): String = when (endpoint) {
++    "route", "trace_attributes", "sources_to_targets" -> "/v1/$endpoint"
++    else -> throw ManagedRoutingException(RoutingFailure.UNAVAILABLE)
++}
++
++/** Process memory only, bound to configured origin, with a monotonic expiry and a 10-second safety margin. */
++internal class ManagedRoutingSession(private val nowMs: () -> Long) {
++    private class Ticket(val base: String, val bearer: String, val validUntilMs: Long)
++    private var ticket: Ticket? = null
++
++    @Synchronized
++    fun set(base: String, bearer: String, expiresInSeconds: Long) {
++        require(bearer.matches(Regex("[A-Za-z0-9._~+/-]+=*")) && bearer.length <= 2048)
++        require(expiresInSeconds in 11..43_200)
++        ticket = Ticket(base, bearer, nowMs() + (expiresInSeconds - 10) * 1000)
++    }
++
++    @Synchronized
++    fun bearer(base: String): String? =
++        ticket?.takeIf { it.base == base && nowMs() < it.validUntilMs }?.bearer
++
++    @Synchronized
++    fun clear(attemptedBearer: String? = null) {
++        if (attemptedBearer == null || ticket?.bearer == attemptedBearer) ticket = null
++    }
++}
+diff --git a/app/src/main/java/app/kiloquest/SettingsScreen.kt b/app/src/main/java/app/kiloquest/SettingsScreen.kt
+index e452af5..c1ef6d7 100644
+--- a/app/src/main/java/app/kiloquest/SettingsScreen.kt
++++ b/app/src/main/java/app/kiloquest/SettingsScreen.kt
+@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.mutableStateOf
+@@ -48,6 +49,7 @@ private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OF
+ fun SettingsScreen(state: UiState, nav: NavController) {
+     val ctx = LocalContext.current
+     val s = state.settings
++    val routingTarget by ServerConfig.target.collectAsState()
+     var dialog by rememberSaveable { mutableStateOf(Dlg.NONE) }
+     var picker by rememberSaveable { mutableStateOf(false) }
+     BackHandler { if (picker) picker = false else nav.showSettings(false) }
+@@ -183,7 +185,12 @@ fun SettingsScreen(state: UiState, nav: NavController) {
+             }
+ 
+             SettingsSection(stringResource(R.string.sec_server)) {
+-                SettingRow(stringResource(R.string.set_server), stringResource(if (ServerConfig.token.isBlank()) R.string.set_server_hint_missing else R.string.set_server_hint_ok)) { dialog = Dlg.SERVER }
++                val routingStatus = when {
++                    routingTarget?.mode == RoutingMode.MANAGED -> R.string.navi_managed_title
++                    ServerConfig.token.isBlank() -> R.string.set_server_hint_missing
++                    else -> R.string.set_server_hint_ok
++                }
++                SettingRow(stringResource(R.string.set_server), stringResource(routingStatus)) { dialog = Dlg.SERVER }
+                 SettingDivider()
+                 SettingRow(stringResource(R.string.set_voice_server), stringResource(if (VoiceCloudConfig.configured) R.string.set_server_hint_ok else R.string.set_server_hint_missing)) { dialog = Dlg.VOICE_SERVER }
+                 SettingDivider()
+@@ -401,14 +408,21 @@ fun SettingsScreen(state: UiState, nav: NavController) {
+         Dlg.SERVER -> {
+             val prefs = ctx.getSharedPreferences("kq", android.content.Context.MODE_PRIVATE)
+             var url by rememberSaveable { mutableStateOf(ServerConfig.url) }
+-            var token by rememberSaveable { mutableStateOf("") }
++            var token by remember { mutableStateOf("") }
+             var bad by rememberSaveable { mutableStateOf(false) }
+             androidx.compose.material3.AlertDialog(
+                 onDismissRequest = { dialog = Dlg.NONE },
+                 title = { Text(stringResource(R.string.set_server)) },
+                 text = {
+-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                        Text(stringResource(R.string.set_server_info), style = MaterialTheme.typography.bodyMedium)
++                    Column(
++                        Modifier.verticalScroll(rememberScrollState()),
++                        verticalArrangement = Arrangement.spacedBy(8.dp),
++                    ) {
++                        if (!state.navigating) ManagedRoutingCard(showActive = true)
++                        Text(
++                            stringResource(if (BuildConfig.MANAGED_NAV_URL.isBlank()) R.string.set_server_info else R.string.navi_custom_explanation),
++                            style = MaterialTheme.typography.bodyMedium,
++                        )
+                         androidx.compose.material3.OutlinedTextField(url, { url = it; bad = false }, singleLine = true, label = { Text(stringResource(R.string.set_server_url)) }, isError = bad, supportingText = { if (bad) Text(stringResource(R.string.set_server_https)) })
+                         androidx.compose.material3.OutlinedTextField(
+                             token, { token = it }, singleLine = true, label = { Text(stringResource(R.string.set_server_token)) },
+@@ -419,8 +433,8 @@ fun SettingsScreen(state: UiState, nav: NavController) {
+                 },
+                 confirmButton = {
+                     androidx.compose.material3.TextButton(onClick = {
+-                        // leeres Tokenfeld = bisherigen Token behalten
+-                        if (ServerConfig.save(prefs, url, token.ifBlank { ServerConfig.token })) dialog = Dlg.NONE else bad = true
++                        // Leeres Tokenfeld behaelt den Token nur fuer denselben HTTPS-Host.
++                        if (ServerConfig.save(prefs, url, token.ifBlank { ServerConfig.previousTokenFor(url) })) dialog = Dlg.NONE else bad = true
+                     }) { Text(stringResource(R.string.dlg_save)) }
+                 },
+                 dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
+diff --git a/app/src/main/res/values-de/managed_routing.xml b/app/src/main/res/values-de/managed_routing.xml
+new file mode 100644
+index 0000000..3972f5d
+--- /dev/null
++++ b/app/src/main/res/values-de/managed_routing.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="navi_managed_title">Core-Test-Navigation</string>
++    <string name="navi_managed_detail">Melde dich mit dem Google-Konto aus der Core-Test-Liste an. Beim Berechnen einer Route werden die Routenpunkte an den Navigationsserver gesendet.</string>
++    <string name="navi_managed_active">Die Testnavigation ist für diese Sitzung freigeschaltet.</string>
++    <string name="navi_sign_in">Mit Google anmelden</string>
++    <string name="navi_signing_in">Bitte warten…</string>
++    <string name="navi_renew">Zugang erneuern</string>
++    <string name="navi_custom_explanation">Lass die Serveradresse für die Core-Test-Navigation leer. Ein eigener HTTPS-Server verwendet stattdessen seinen eigenen Token.</string>
++    <string name="navi_error_sign_in">Melde dich am Handy mit Google für die Core-Test-Navigation an und versuche es erneut.</string>
++    <string name="navi_error_expired">Der Testzugang ist abgelaufen. Erneuere ihn am Handy und versuche es erneut.</string>
++    <string name="navi_error_not_entitled">Dieses Google-Konto ist nicht für die Core-Test-Navigation freigeschaltet.</string>
++    <string name="navi_error_rate_limit">Zu viele Routenanfragen. Warte kurz und versuche es erneut.</string>
++    <string name="navi_error_unavailable">Der Core-Test-Navigationsserver ist gerade nicht erreichbar. Versuch es später erneut.</string>
++    <string name="navi_sign_out">Von der Testnavigation abmelden</string>
++    <string name="navi_logout_unconfirmed">Der Zugang wurde hier entfernt. Der Server hat die Abmeldung nicht bestätigt.</string>
++</resources>
+diff --git a/app/src/main/res/values/managed_routing.xml b/app/src/main/res/values/managed_routing.xml
+new file mode 100644
+index 0000000..8c17d25
+--- /dev/null
++++ b/app/src/main/res/values/managed_routing.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="navi_managed_title">Core Test navigation</string>
++    <string name="navi_managed_detail">Sign in with the Google account on the Core Test list. Your route points go to the routing server when you calculate a route.</string>
++    <string name="navi_managed_active">Test navigation is unlocked for this session.</string>
++    <string name="navi_sign_in">Sign in with Google</string>
++    <string name="navi_signing_in">Please wait…</string>
++    <string name="navi_renew">Renew access</string>
++    <string name="navi_custom_explanation">Leave the server address blank for Core Test navigation. A custom HTTPS server uses its own token instead.</string>
++    <string name="navi_error_sign_in">Sign in with Google on the phone to use Core Test navigation, then retry.</string>
++    <string name="navi_error_expired">Test access expired. Renew it on the phone, then retry.</string>
++    <string name="navi_error_not_entitled">This Google account is not permitted to use Core Test navigation.</string>
++    <string name="navi_error_rate_limit">Too many routing requests. Wait a little and try again.</string>
++    <string name="navi_error_unavailable">The Core Test routing service is unavailable. Try again later.</string>
++    <string name="navi_sign_out">Sign out of test navigation</string>
++    <string name="navi_logout_unconfirmed">Access was cleared here, but the server did not confirm sign-out.</string>
++</resources>
+diff --git a/app/src/test/java/app/kiloquest/RoutingAccessTest.kt b/app/src/test/java/app/kiloquest/RoutingAccessTest.kt
+new file mode 100644
+index 0000000..82ae17b
+--- /dev/null
++++ b/app/src/test/java/app/kiloquest/RoutingAccessTest.kt
+@@ -0,0 +1,85 @@
++package app.kiloquest
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertThrows
++import org.junit.Test
++
++class RoutingAccessTest {
++    private val managed = "https://navi.example.test"
++
++    @Test fun explicitCustomServerWinsWithoutUsingManagedAuth() {
++        val custom = "https://self-hosted.example.test/valhalla/"
++        assertEquals(
++            RoutingTarget(custom.trimEnd('/'), RoutingMode.CUSTOM),
++            selectRoutingTarget(custom, "https://legacy.example.test", managed),
++        )
++    }
++
++    @Test fun managedDefaultDoesNotWriteBackAsOrAcceptACustomAlias() {
++        assertEquals(RoutingTarget(managed, RoutingMode.MANAGED), selectRoutingTarget("", "", managed))
++        assertEquals(RoutingTarget(managed, RoutingMode.MANAGED), selectRoutingTarget("https://NAVI.example.test:443/api", "", managed))
++        assertEquals(true, isManagedRoutingOrigin("https://Navi.example.test:443/route", managed))
++        assertEquals(false, isManagedRoutingOrigin("https://navi.example.test.evil.test/", managed))
++    }
++
++    @Test fun missingManagedSettingPreservesLegacyOrUnconfiguredMode() {
++        val legacy = "https://legacy.example.test/api"
++        assertEquals(RoutingTarget(legacy, RoutingMode.CUSTOM), selectRoutingTarget("", legacy, ""))
++        assertNull(selectRoutingTarget("", "", ""))
++    }
++
++    @Test fun originRejectsUnsafeUrlsWithoutAffectingValidCustomHttpsPath() {
++        val invalid = listOf(
++            "http://example.test", "https:///not-a-host", "https://user@example.test",
++            "https://example.test?route=elsewhere", "https://example.test/#other",
++            "https://example.test:444", "https://example.test/path",
++        )
++        invalid.forEach { assertNull("invalid managed origin: $it", managedRoutingBase(it)) }
++        assertEquals("https://example.test:8443/path", customRoutingBase("https://example.test:8443/path/").toString())
++    }
++
++    @Test fun customAndDebugTokensAreBoundToTheirOwnOrigins() {
++        val custom = "https://self-hosted.example.test/valhalla"
++        val legacy = "https://legacy.example.test/api"
++        assertEquals("manual", customRoutingToken(custom, custom, "manual", legacy, "debug"))
++        assertEquals("", customRoutingToken("https://different.example.test", custom, "manual", legacy, "debug"))
++        assertEquals("debug", customRoutingToken(legacy, custom, "manual", legacy, "debug"))
++        assertEquals("manual-default", customRoutingToken(legacy, "", "manual-default", legacy, "debug"))
++        assertEquals(false, sameHttpsRoutingOrigin("https://same.example.test:8443", "https://same.example.test"))
++    }
++
++    @Test fun sessionIsBoundToOriginAndExpiresBeforeTheServerLimit() {
++        var clock = 1_000L
++        val session = ManagedRoutingSession { clock }
++        session.set(managed, "opaque-test-token", 43_200)
++        assertEquals("opaque-test-token", session.bearer(managed))
++        assertNull(session.bearer("https://self-hosted.example.test"))
++        clock += 43_189_999
++        assertEquals("opaque-test-token", session.bearer(managed))
++        clock++
++        assertNull(session.bearer(managed))
++    }
++
++    @Test fun lateFailuresCannotClearNewSessionAndMalformedTokensAreRejected() {
++        val session = ManagedRoutingSession { 0 }
++        session.set(managed, "previous-token", 60)
++        session.set(managed, "new-token", 60)
++        session.clear("previous-token")
++        assertEquals("new-token", session.bearer(managed))
++        assertThrows(IllegalArgumentException::class.java) { session.set(managed, "token\r\nheader", 60) }
++        assertThrows(IllegalArgumentException::class.java) { session.set(managed, "token", 43_201) }
++        session.clear("new-token")
++        assertNull(session.bearer(managed))
++    }
++
++    @Test fun routePathsAreExplicitAndTransportErrorsDoNotReclassifyEntitlement() {
++        listOf("route", "trace_attributes", "sources_to_targets").forEach { assertEquals("/v1/$it", managedRoutePath(it)) }
++        assertThrows(ManagedRoutingException::class.java) { managedRoutePath("../config") }
++        assertEquals(RoutingFailure.EXPIRED, managedFailure(401))
++        assertEquals(RoutingFailure.SIGN_IN, managedFailure(401, exchanging = true))
++        assertEquals(RoutingFailure.NOT_ENTITLED, managedFailure(403))
++        assertEquals(RoutingFailure.RATE_LIMIT, managedFailure(429))
++        assertEquals(RoutingFailure.UNAVAILABLE, managedFailure(503))
++    }
++}
