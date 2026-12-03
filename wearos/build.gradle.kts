@@ -1,5 +1,11 @@
 plugins { id("com.android.application") version "8.11.1" }
 
+val wearJava = layout.buildDirectory.dir("generated/wear-java")
+val stageWearJava by tasks.registering(Sync::class) {
+    from("WearActivity.java", "PausePlan.java", "PauseReminder.java")
+    into(wearJava)
+}
+
 val wearResources = layout.buildDirectory.dir("generated/wear-res")
 val stageWearResources by tasks.registering(Sync::class) {
     into(wearResources)
@@ -24,9 +30,8 @@ android {
     buildTypes.named("debug") { applicationIdSuffix = ".wear.debug" }
     sourceSets.named("main") {
         manifest.srcFile("AndroidManifest.xml")
-        java.setSrcDirs(listOf("."))
-        java.include("WearActivity.java", "PausePlan.java", "PauseReminder.java")
+        java.setSrcDirs(listOf(wearJava.get().asFile))
         res.setSrcDirs(listOf(wearResources.get().asFile))
     }
 }
-tasks.named("preBuild").configure { dependsOn(stageWearResources) }
+tasks.named("preBuild").configure { dependsOn(stageWearJava, stageWearResources) }
