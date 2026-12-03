@@ -23,7 +23,7 @@ jobs:
       - name: Test pause planning logic
         run: |
           dest=$(mktemp -d)
-          javac -d "$dest" wearos/PausePlan.java wearos/PausePlanTest.java
+          javac -d "$dest" wearos/src/main/java/app/kiloquest/wear/PausePlan.java wearos/PausePlanTest.java
           java -cp "$dest" app.kiloquest.wear.PausePlanTest
       - name: Compile and lint the Wear OS debug app
         run: ./gradlew -p wearos assembleDebug lintDebug
