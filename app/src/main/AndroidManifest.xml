@@ -125,7 +125,7 @@
 
         <!-- Waehlbare App-Icons (Einstellungen > Aussehen): genau ein Alias ist aktiv, nur dieser hat den Launcher-Eintrag -->
         <activity-alias
-            android:name=".IconDefault"
+            android:name="${applicationId}.IconDefault"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -138,7 +138,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconNight"
+            android:name="${applicationId}.IconNight"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night"
@@ -151,7 +151,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconSunset"
+            android:name="${applicationId}.IconSunset"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_sunset"
@@ -164,7 +164,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconForest"
+            android:name="${applicationId}.IconForest"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_forest"
@@ -177,7 +177,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".IconMono"
+            android:name="${applicationId}.IconMono"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_mono"
