@@ -21,4 +21,9 @@
     <string name="pulse_value">%1$d Schläge/min</string>
     <string name="safe_stop">Nur im Stand bedienen. Bei Müdigkeit sicher anhalten, auch vor der Erinnerung.</string>
     <string name="no_clearance">Die Uhr bewertet keine Fahrtüchtigkeit.</string>
+    <string name="travel_phase">Zeit bis zur Pause</string>
+    <string name="break_phase">Verbleibende Pause</string>
+    <string name="extend_break">Pause um 5 Min. verlängern</string>
+    <string name="plan_heading">Intervalle anpassen</string>
+    <string name="pulse_heading">Optionale Pulsmessung</string>
 </resources>

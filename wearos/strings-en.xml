@@ -21,4 +21,11 @@
     <string name="pulse_value">%1$d bpm</string>
     <string name="safe_stop">Use only when stopped. If tired, stop safely even before the reminder.</string>
     <string name="no_clearance">The watch does not assess fitness to drive.</string>
+    <string name="travel_phase">Time until break</string>
+    <string name="break_phase">Break time remaining</string>
+    <string name="extend_break">Extend break by 5 min</string>
+    <string name="plan_heading">Adjust intervals</string>
+    <string name="pulse_heading">Optional pulse reading</string>
+    <string name="timer_dash">–:–</string>
+    <string name="clock_value">%1$d:%2$02d</string>
 </resources>
