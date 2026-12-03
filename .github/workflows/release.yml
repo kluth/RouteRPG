@@ -9,6 +9,8 @@ on:
       version_name:
         description: "versionName, z. B. 0.2.0"
         required: true
+permissions:
+  contents: read
 jobs:
   bundle:
     runs-on: ubuntu-latest
@@ -28,14 +30,26 @@ jobs:
           KILO_KEYSTORE_B64: ${{ secrets.KILO_KEYSTORE_B64 }}
         run: |
           test -n "$KILO_KEYSTORE_B64" || { echo "Secret KILO_KEYSTORE_B64 fehlt (siehe docs/release/PLAY_TEST.md)"; exit 1; }
-          echo "$KILO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          umask 077
+          printf '%s' "$KILO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
           echo "KILO_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
       - name: Prüfen (Tests und Lint)
         run: ./gradlew :game-engine:test :nav-core:test :link-core:test :app:lintDebug :app:testDebugUnitTest
       - name: Signiertes Bundle bauen
-        run: ./gradlew :app:bundleRelease -PversionCode=${{ inputs.version_code }} -PversionName=${{ inputs.version_name }}
+        env:
+          PLAY_VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "Ungültiger versionCode"; exit 1; }
+          [[ "$PLAY_VERSION_NAME" =~ ^[0-9]+([.][0-9]+){1,2}([-+][A-Za-z0-9.-]+)?$ ]] || { echo "Ungültiger versionName"; exit 1; }
+          ./gradlew :app:bundleRelease "-PversionCode=$PLAY_VERSION_CODE" "-PversionName=$PLAY_VERSION_NAME"
+      - name: Bundle-Signatur prüfen
+        run: |
+          result="$(LC_ALL=C jarsigner -J-Duser.language=en -J-Duser.country=US -verify app/build/outputs/bundle/release/app-release.aab)"
+          grep -Fxq 'jar verified.' <<< "$result"
       - uses: actions/upload-artifact@v4
         with:
           name: kiloquest-${{ inputs.version_name }}-${{ inputs.version_code }}
           path: app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
+          if-no-files-found: error
