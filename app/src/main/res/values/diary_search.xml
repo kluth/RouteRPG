@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diary_header_eyebrow">KILO QUEST · MEMORIES</string>
+    <string name="diary_search_label">Search your memories</string>
+    <string name="diary_search_clear">Clear</string>
+    <string name="diary_search_empty">No matching memories. Try another word or clear your filters.</string>
+    <plurals name="diary_search_count">
+        <item quantity="one">%1$d matching entry</item>
+        <item quantity="other">%1$d matching entries</item>
+    </plurals>
+</resources>
