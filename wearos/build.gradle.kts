@@ -18,8 +18,8 @@ android {
         applicationId = "cloud.kluth.kiloquest"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.0-wear"
+        versionCode = 6
+        versionName = "0.1.1-wear"
     }
     buildTypes.named("debug") { applicationIdSuffix = ".wear.debug" }
     sourceSets.named("main") {
