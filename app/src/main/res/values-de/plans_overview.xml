@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plans_family_eyebrow">KILO QUEST · FAMILIENREISEN</string>
+    <string name="plans_leaving_today">Heute geht’s los</string>
+    <string name="plans_next_status">Nächste Reise · %1$s</string>
+    <string name="plans_open_next">Nächste Reise öffnen</string>
+    <string name="plans_other_trips">Weitere Reisen</string>
+    <string name="plans_route">%1$s → %2$s</string>
+    <string name="plans_packing_overview">Packfortschritt</string>
+</resources>
