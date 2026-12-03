@@ -52,6 +52,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private ProgressBar progress;
     private int currentProgressColor;
     private int displayedPlanLabel, displayedPlanMinutes;
+    private long spokenRemaining = -1;
+    private boolean spokenIsBreak;
     private Button startTravel, startBreak, extendBreak, stop, reminders;
     private SensorManager sensors;
     private boolean reading;
@@ -100,6 +102,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stack.addView(card, row(5));
         timerPhase = label(card, R.string.timer_idle, 14, MUTED);
         timerPhase.setAccessibilityHeading(true);
+        timerPhase.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         countdown = label(card, R.string.timer_dash, 31, TEXT);
         countdown.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         countdown.setFontFeatureSettings("tnum");
@@ -314,9 +317,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
         timerPhase.setText(phase);
         if (end == 0) countdown.setText(R.string.timer_dash);
         else countdown.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
-        timerPhase.setContentDescription(seconds > 0
-            ? getString(isBreak ? R.string.break_countdown : R.string.travel_countdown, seconds / 60, seconds % 60)
-            : null);
+        if (spokenRemaining != seconds || spokenIsBreak != isBreak) {
+            timerPhase.setContentDescription(seconds > 0 ? spokenCountdown(isBreak, seconds) : null);
+            spokenRemaining = seconds;
+            spokenIsBreak = isBreak;
+        }
 
         int color = end > 0 && (isBreak || seconds == 0) ? AMBER : TEAL;
         timerPhase.setTextColor(color);
@@ -336,6 +341,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         reminders.setText(state.getBoolean(PauseReminder.ALERTS, false) && PauseReminder.canNotify(this)
             ? R.string.reminders_on : R.string.reminders_off);
+    }
+
+    private String spokenCountdown(boolean isBreak, long remainingSeconds) {
+        int wholeMinutes = (int) (remainingSeconds / 60);
+        int remainderSeconds = (int) (remainingSeconds % 60);
+        String seconds = getResources().getQuantityString(
+            R.plurals.timer_spoken_seconds, remainderSeconds, remainderSeconds);
+        String duration = seconds;
+        if (wholeMinutes > 0) {
+            String minutes = getResources().getQuantityString(
+                R.plurals.timer_spoken_minutes, wholeMinutes, wholeMinutes);
+            duration = remainderSeconds == 0 ? minutes : getString(R.string.timer_spoken_join, minutes, seconds);
+        }
+        return getString(isBreak ? R.string.break_countdown : R.string.travel_countdown, duration);
     }
 
     private void refreshPlannedInterval(long end, boolean isBreak) {
