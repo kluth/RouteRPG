@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,12 +34,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.kiloquest.nav.DiaryEntry
 import app.kiloquest.nav.DiaryKind
 import app.kiloquest.nav.TravelDiary
 import app.kiloquest.ui.ConfirmDialog
 import app.kiloquest.ui.screenColumn
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -51,8 +55,26 @@ internal enum class DiaryFilter(@StringRes val label: Int, private vararg val ki
     STICKER(R.string.diary_filter_sticker, DiaryKind.STICKER),
     TRAVEL(R.string.diary_filter_travel, DiaryKind.TRIP_START, DiaryKind.ARRIVAL, DiaryKind.COUNTRY);
 
-    fun byNewestDay(entries: List<DiaryEntry>): List<Pair<Int, List<DiaryEntry>>> =
-        TravelDiary.byDay(if (this == ALL) entries else entries.filter { it.kindOrNull in kinds }).asReversed()
+    fun byNewestDay(entries: List<DiaryEntry>, query: String = ""): List<Pair<Int, List<DiaryEntry>>> {
+        val terms = query.searchKey().split(DiarySearchSpaces).filter(String::isNotBlank)
+        val matching = entries.filter { entry ->
+            (this == ALL || entry.kindOrNull in kinds) && (terms.isEmpty() || entry.matchesSearch(terms))
+        }
+        return TravelDiary.byDay(matching).asReversed()
+    }
+}
+
+private val DiarySearchMarks = Regex("\\p{M}+")
+private val DiarySearchSpaces = Regex("\\s+")
+
+private fun String.searchKey(): String =
+    Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(DiarySearchMarks, "").replace("ß", "ss")
+
+private fun DiaryEntry.matchesSearch(terms: List<String>): Boolean {
+    val titleKey = title.searchKey()
+    // DiaryEntry.text contains private file names for photos, not a caption.
+    val bodyKey = if (kindOrNull == DiaryKind.PHOTO) "" else text.searchKey()
+    return terms.all { term -> term in titleKey || term in bodyKey }
 }
 
 private fun dayText(day: Int): String =
@@ -93,25 +115,25 @@ fun DiaryScreen(state: UiState, nav: NavController) {
     var deleteEntry by remember { mutableStateOf<DiaryEntry?>(null) }
     var building by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(DiaryFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler { nav.showDiary(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.screenColumn().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.diary_title), style = MaterialTheme.typography.headlineMedium)
-            if (state.diary.isEmpty()) {
-                Text(stringResource(R.string.diary_empty), style = MaterialTheme.typography.bodyLarge)
-            } else {
-                val st = TravelDiary.stats(state.diary)
-                Surface(tonalElevation = 3.dp, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            stringResource(R.string.diary_stats_trip, st.days, stringResource(R.string.unit_km, st.meters / 1000.0), st.countries.size),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (st.countries.isNotEmpty()) Text(st.countries.joinToString(" ") { TravelDiary.flag(it) }, style = MaterialTheme.typography.headlineSmall)
-                        Text(stringResource(R.string.diary_stats_play, st.quests, st.points, st.stickers, st.stories), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+            DiaryHeader(state.diary)
+            if (state.diary.isNotEmpty()) {
+                val isSearching = query.isNotBlank()
+                val entriesByDay = remember(state.diary, filter, query) { filter.byNewestDay(state.diary, query) }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.diary_search_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { TextButton(onClick = { query = "" }) { Text(stringResource(R.string.diary_search_clear)) } }
+                    } else null,
+                )
 
                 Text(stringResource(R.string.diary_filter_title), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,16 +145,37 @@ fun DiaryScreen(state: UiState, nav: NavController) {
                         )
                     }
                 }
-                val entriesByDay = remember(state.diary, filter) { filter.byNewestDay(state.diary) }
                 if (entriesByDay.isEmpty()) {
-                    Text(stringResource(R.string.diary_filter_empty), style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = { filter = DiaryFilter.ALL }) {
-                        Text(stringResource(R.string.diary_filter_reset))
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(if (isSearching) R.string.diary_search_empty else R.string.diary_filter_empty),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            TextButton(onClick = {
+                                query = ""
+                                filter = DiaryFilter.ALL
+                            }) { Text(stringResource(R.string.diary_filter_reset)) }
+                        }
                     }
+                } else if (isSearching) {
+                    val count = entriesByDay.sumOf { it.second.size }
+                    Text(
+                        pluralStringResource(R.plurals.diary_search_count, count, count),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
                 entriesByDay.forEach { (day, list) ->
-                    Text(dayText(day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
-                    if (list.any { it.kindOrNull == DiaryKind.PHOTO }) {
+                    Text(
+                        dayText(day), style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                    )
+                    // Search may show only some of the day's photos; do not offer a partial day collage.
+                    if (!isSearching && list.any { it.kindOrNull == DiaryKind.PHOTO }) {
                         TextButton(onClick = { shareCollage(ctx, day, list) }) { Text(stringResource(R.string.photo_collage_share)) }
                     }
                     list.forEach { e ->
@@ -194,6 +237,38 @@ fun DiaryScreen(state: UiState, nav: NavController) {
             stringResource(R.string.diary_clear), stringResource(R.string.diary_clear_msg), stringResource(R.string.dlg_delete), stringResource(R.string.dlg_cancel),
             onConfirm = nav::clearDiary, onDismiss = { confirmClear = false },
         )
+    }
+}
+
+@Composable
+private fun DiaryHeader(entries: List<DiaryEntry>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.diary_header_eyebrow), style = MaterialTheme.typography.labelMedium)
+            Text(
+                stringResource(R.string.diary_title),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (entries.isEmpty()) {
+                Text(stringResource(R.string.diary_empty), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                val st = remember(entries) { TravelDiary.stats(entries) }
+                Text(
+                    stringResource(R.string.diary_stats_trip, st.days, stringResource(R.string.unit_km, st.meters / 1000.0), st.countries.size),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (st.countries.isNotEmpty()) {
+                    Text(st.countries.joinToString(" ") { TravelDiary.flag(it) }, style = MaterialTheme.typography.headlineSmall)
+                }
+                Text(stringResource(R.string.diary_stats_play, st.quests, st.points, st.stickers, st.stories), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 
