@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_memory_title">Animal Memory</string>
+    <string name="kids_memory_round">Round %1$d of %2$d</string>
+    <string name="kids_memory_look">Remember the animals in this order.</string>
+    <string name="kids_memory_play">Tap the animals in the same order.</string>
+    <string name="kids_memory_ready">I’m ready!</string>
+    <string name="kids_memory_retry">Not quite! Look at the animals again and give it another go.</string>
+    <string name="kids_memory_see_again">Show the animals again</string>
+    <string name="kids_memory_complete">You remembered them all!</string>
+    <string name="kids_memory_next">Next round</string>
+    <string name="kids_memory_finished">You finished every round!</string>
+    <string name="kids_memory_restart">Play again</string>
+    <string name="kids_memory_progress">%1$d of %2$d animals correct</string>
+    <string name="kids_memory_sequence_item">%1$d. %2$s %3$s</string>
+    <string name="kids_memory_choice">%1$s %2$s</string>
+    <string name="kids_memory_fox">Fox</string>
+    <string name="kids_memory_rabbit">Rabbit</string>
+    <string name="kids_memory_owl">Owl</string>
+    <string name="kids_memory_turtle">Turtle</string>
+</resources>
