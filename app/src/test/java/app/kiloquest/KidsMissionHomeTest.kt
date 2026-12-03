@@ -17,6 +17,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,6 +50,8 @@ class KidsMissionHomeTest {
         text(R.string.kids_more_title).assertDoesNotExist()
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.kids_tile_back)).performClick()
         text(R.string.kids_home_mission_waiting).assertIsDisplayed()
+        // Returning home recreates the bottom bar's 400 ms wall-clock debouncer.
+        rule.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(500)) }
         text(R.string.kids_bar_more).performClick()
         text(R.string.kids_more_title).assertIsDisplayed()
     }
