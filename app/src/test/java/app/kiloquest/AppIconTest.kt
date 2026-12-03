@@ -11,7 +11,8 @@ class AppIconTest {
     private val res = File("src/main/res")
 
     @Test fun aliasesMatchVariants() {
-        val names = Regex("""<activity-alias\s+android:name="\.(\w+)"\s+android:enabled="(true|false)"""").findAll(manifest).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        val prefix = Regex.escape("\${applicationId}.")
+        val names = Regex("""<activity-alias\s+android:name="$prefix(\w+)"\s+android:enabled="(true|false)"""").findAll(manifest).map { it.groupValues[1] to it.groupValues[2] }.toList()
         assertEquals(AppIcon.Variant.entries.map { it.alias }, names.map { it.first })
         assertEquals(listOf("IconDefault"), names.filter { it.second == "true" }.map { it.first })
     }
