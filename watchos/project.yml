@@ -1,0 +1,28 @@
+name: KiloQuestWatch
+options:
+  bundleIdPrefix: cloud.kluth.kiloquest
+  deploymentTarget:
+    watchOS: '10.0'
+targets:
+  KiloQuestWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: KiloQuestWatch.swift
+      - path: PausePlan.swift
+      - path: PulseReader.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cloud.kluth.kiloquest.watch
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Watch.entitlements
+        SWIFT_VERSION: '5.0'
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: '1'
+        TARGETED_DEVICE_FAMILY: '4'
+schemes:
+  KiloQuestWatch:
+    build:
+      targets:
+        KiloQuestWatch: all
