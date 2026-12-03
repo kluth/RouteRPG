@@ -27,3 +27,31 @@ jobs:
           java -cp "$dest" app.kiloquest.wear.PausePlanTest
       - name: Compile and lint the Wear OS debug app
         run: ./gradlew -p wearos assembleDebug lintDebug
+      - name: Build unsigned Wear OS App Bundle
+        run: ./gradlew -p wearos bundleRelease
+      - name: Sign and verify the Wear OS App Bundle
+        env:
+          KILO_KEYSTORE_B64: ${{ secrets.KILO_KEYSTORE_B64 }}
+          KILO_KEYSTORE_PASSWORD: ${{ secrets.KILO_KEYSTORE_PASSWORD }}
+          KILO_KEY_ALIAS: ${{ secrets.KILO_KEY_ALIAS }}
+          KILO_KEY_PASSWORD: ${{ secrets.KILO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KILO_KEYSTORE_B64:?Missing Play upload key}"
+          umask 077
+          keystore=$(mktemp)
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$KILO_KEYSTORE_B64" | base64 -d > "$keystore"
+          fingerprint=$(LC_ALL=C keytool -list -v -keystore "$keystore" -storepass:env KILO_KEYSTORE_PASSWORD -alias "$KILO_KEY_ALIAS" | awk '/SHA256:/{print $2}')
+          test "$fingerprint" = 'E8:FE:16:AD:62:E5:61:1C:95:23:89:29:7A:8C:AE:23:A3:57:96:5A:EA:34:6E:FE:C3:A8:EC:E8:30:C7:A8:23'
+          bundle=wearos/build/outputs/bundle/release/wearos-release.aab
+          output="$RUNNER_TEMP/kiloquest-wear-release.aab"
+          jarsigner -keystore "$keystore" -storepass:env KILO_KEYSTORE_PASSWORD -keypass:env KILO_KEY_PASSWORD -signedjar "$output" "$bundle" "$KILO_KEY_ALIAS"
+          result=$(LC_ALL=C jarsigner -verify "$output")
+          grep -Fxq 'jar verified.' <<< "$result"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiloquest-wear-signed-aab
+          path: ${{ runner.temp }}/kiloquest-wear-release.aab
+          if-no-files-found: error
+          retention-days: 7
