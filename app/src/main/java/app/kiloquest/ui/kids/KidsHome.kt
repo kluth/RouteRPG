@@ -318,16 +318,23 @@ private fun BottomBar(state: UiState, nav: KidsActions, style: KidsStyle, onOpen
 @Composable
 internal fun KidsMore(state: UiState, nav: KidsActions, style: KidsStyle, onClose: () -> Unit, onOpenMap: () -> Unit, onPickAvatar: () -> Unit) {
     var section by rememberSaveable { mutableStateOf("") }
-    BackHandler(section.isNotEmpty()) { section = "" }
+    fun goBack() {
+        when (section) {
+            "animal_memory" -> section = "games"
+            "" -> onClose()
+            else -> section = ""
+        }
+    }
+    BackHandler(section.isNotEmpty()) { goBack() }
     val mini = style.band == AgeBand.MINI
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(when (section) { "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
+                stringResource(when (section) { "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
                 Modifier.weight(1f).asHeading(), style = kidsText(30), color = style.text,
             )
             Surface(
-                onClick = { if (section.isNotEmpty()) section = "" else onClose() }, shape = CircleShape, color = style.accent, contentColor = style.onAccent, shadowElevation = 3.dp,
+                onClick = { goBack() }, shape = CircleShape, color = style.accent, contentColor = style.onAccent, shadowElevation = 3.dp,
                 modifier = Modifier.size(maxOf(style.target, 72.dp)),
             ) {
                 Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.kids_tile_back), modifier = Modifier.size(32.dp)) }
@@ -342,6 +349,7 @@ internal fun KidsMore(state: UiState, nav: KidsActions, style: KidsStyle, onClos
                 "plates" -> PlatesSection(style)
                 "wildlife" -> WildlifeSection(state, style)
                 "sky" -> SkySection(state, style)
+                "animal_memory" -> AnimalMemorySection(style)
                 "games" -> {
                     if (state.audioGame != null) {
                         Text(stringResource(R.string.game_running), style = kidsText(22), color = style.text)
@@ -365,6 +373,10 @@ internal fun KidsMore(state: UiState, nav: KidsActions, style: KidsStyle, onClos
                         if (micDenied) Surface(shape = RoundedCornerShape(20.dp), color = style.container, modifier = Modifier.fillMaxWidth().politeLive()) {
                             Text(stringResource(R.string.kids_no_mic), Modifier.padding(14.dp), style = kidsText(if (mini) 20 else 17), color = style.text)
                         }
+                        BigActionButton(
+                            stringResource(R.string.kids_memory_title), { section = "animal_memory" }, style, Modifier.fillMaxWidth(),
+                            leading = { Text("🦊", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.SECONDARY, labelSp = 24, debouncer = deb,
+                        )
                         listOf(
                             "🔗" to (R.string.game_word_chain to AudioGameType.WORD_CHAIN), "🔤" to (R.string.game_letters to AudioGameType.LETTER_CATEGORY),
                             "🎵" to (R.string.game_rhyme to AudioGameType.RHYME), "📚" to (R.string.game_story to AudioGameType.STORY_RELAY),
