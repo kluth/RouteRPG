@@ -31,4 +31,6 @@
     <string name="duration_collapsed">Choices hidden</string>
     <string name="duration_expanded">Choices shown</string>
     <string name="duration_current">Current choice</string>
+    <string name="plan_next_break">Planned: %1$d min break</string>
+    <string name="plan_next_travel">Planned: %1$d min travel</string>
 </resources>

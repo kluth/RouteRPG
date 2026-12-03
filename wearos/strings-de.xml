@@ -29,4 +29,6 @@
     <string name="duration_collapsed">Auswahl eingeklappt</string>
     <string name="duration_expanded">Auswahl ausgeklappt</string>
     <string name="duration_current">Aktuell gewählt</string>
+    <string name="plan_next_break">Geplant: %1$d Min. Pause</string>
+    <string name="plan_next_travel">Geplant: %1$d Min. Fahrt</string>
 </resources>

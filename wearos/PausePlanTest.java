@@ -27,6 +27,12 @@ public final class PausePlanTest {
         equal(90, PausePlan.validMinutes(20, false));
         equal(10, PausePlan.validMinutes(0, true));
         equal(90, PausePlan.validMinutes(-1, false));
+        equal(15, PausePlan.nextIntervalMinutes(false, 60, 15));
+        equal(60, PausePlan.nextIntervalMinutes(true, 60, 15));
+        equal(20, PausePlan.nextIntervalMinutes(false, 60, 20));
+        equal(45, PausePlan.nextIntervalMinutes(true, 45, 15));
+        equal(10, PausePlan.nextIntervalMinutes(false, 45, 45));
+        equal(90, PausePlan.nextIntervalMinutes(true, 20, 20));
         System.out.println("Passed " + checks + " Wear OS pause planner checks");
     }
     private static void equal(long expected, long actual) {
