@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +27,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -48,11 +51,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.kiloquest.nav.IssueKind
 import app.kiloquest.nav.PlannedTrip
@@ -452,27 +458,109 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
         Text(stringResource(R.string.plan_camping), Modifier.padding(start = 8.dp))
     }
     if (checklist.totalCount == 0) {
-        Text(stringResource(R.string.pack_checklist_empty), style = MaterialTheme.typography.bodyMedium)
+        PackingListNotice(text = stringResource(R.string.pack_checklist_empty))
         return
     }
+
+    val remaining = checklist.totalCount - checklist.packedCount
+    Text(
+        pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
+        style = MaterialTheme.typography.bodyMedium,
+    )
     FilterChip(
         selected = onlyUnpacked,
         onClick = { onlyUnpacked = !onlyUnpacked },
         label = { Text(stringResource(R.string.pack_checklist_unpacked_only)) },
     )
+
+    if (onlyUnpacked && checklist.allPacked) {
+        PackingListNotice(
+            text = stringResource(R.string.pack_checklist_complete),
+            complete = true,
+            onShowAll = { onlyUnpacked = false },
+        )
+        return
+    }
+
     PackCategory.entries.forEach { cat ->
         val inCat = visibleItems[cat].orEmpty()
         if (inCat.isNotEmpty()) {
             key(cat) {
-                Text(stringResource(packCategoryLabel(cat)), style = MaterialTheme.typography.titleSmall)
-                inCat.forEach { item ->
-                    key(item) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = checklist.isPacked(item), onCheckedChange = { nav.togglePacked(item) })
-                            Text(stringResource(packLabel(item)), style = MaterialTheme.typography.bodyMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(packCategoryLabel(cat)),
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    inCat.forEach { item ->
+                        key(item) {
+                            PackingItemRow(
+                                label = stringResource(packLabel(item)),
+                                packed = checklist.isPacked(item),
+                                onToggle = { nav.togglePacked(item) },
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The row owns the only click and toggle semantic; the checkbox is a visual indicator. */
+@Composable
+internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val status = stringResource(if (packed) R.string.pack_checklist_packed else R.string.pack_checklist_open)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = if (packed) colors.secondaryContainer else colors.surfaceVariant,
+        contentColor = if (packed) colors.onSecondaryContainer else colors.onSurfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .toggleable(value = packed, role = Role.Checkbox, onValueChange = { onToggle() })
+                .semantics(mergeDescendants = true) { stateDescription = status }
+                .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Checkbox(checked = packed, onCheckedChange = null)
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    status,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackingListNotice(text: String, complete: Boolean = false, onShowAll: (() -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = if (complete) colors.secondaryContainer else colors.surfaceVariant,
+        contentColor = if (complete) colors.onSecondaryContainer else colors.onSurfaceVariant,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (complete) {
+                    Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null)
+                }
+                Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (onShowAll != null) {
+                TextButton(onClick = onShowAll) { Text(stringResource(R.string.pack_checklist_show_all)) }
             }
         }
     }
