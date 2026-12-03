@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Kilo Quest</string>
+    <string name="timer_idle">Pausen planen</string>
+    <string name="start_travel">Fahrintervall starten</string>
+    <string name="start_break">Pause starten</string>
+    <string name="stop_timer">Timer beenden</string>
+    <string name="travel_length">Fahrt: %1$d Min.</string>
+    <string name="break_length">Pause: %1$d Min.</string>
+    <string name="break_ended">Geplante Pause vorbei</string>
+    <string name="break_due">Zeit für eine Pause</string>
+    <string name="break_countdown">Pause: %1$d:%2$02d</string>
+    <string name="travel_countdown">Bis zur Pause: %1$d:%2$02d</string>
+    <string name="reminders">Pausenerinnerungen</string>
+    <string name="reminders_on">Erinnerungen: an</string>
+    <string name="reminders_off">Erinnerungen: aus</string>
+    <string name="reminder_note">Das System kann Hinweise verzögern.</string>
+    <string name="pulse_hint">Puls nur auf Abruf. Kein Einfluss auf den Timer.</string>
+    <string name="read_pulse">Puls messen</string>
+    <string name="pulse_unavailable">Kein Pulswert verfügbar.</string>
+    <string name="pulse_measuring">Puls wird gemessen …</string>
+    <string name="pulse_value">%1$d Schläge/min</string>
+    <string name="safe_stop">Nur im Stand bedienen. Bei Müdigkeit sicher anhalten, auch vor der Erinnerung.</string>
+    <string name="no_clearance">Die Uhr bewertet keine Fahrtüchtigkeit.</string>
+</resources>

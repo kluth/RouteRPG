@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Kilo Quest</string>
+    <string name="timer_idle">Plan your breaks</string>
+    <string name="start_travel">Start travel interval</string>
+    <string name="start_break">Start break</string>
+    <string name="stop_timer">End timer</string>
+    <string name="travel_length">Travel: %1$d min</string>
+    <string name="break_length">Break: %1$d min</string>
+    <string name="break_ended">Planned break ended</string>
+    <string name="break_due">Time for a break</string>
+    <string name="break_countdown">Break: %1$d:%2$02d</string>
+    <string name="travel_countdown">Until break: %1$d:%2$02d</string>
+    <string name="reminders">Break reminders</string>
+    <string name="reminders_on">Reminders: on</string>
+    <string name="reminders_off">Reminders: off</string>
+    <string name="reminder_note">The system may delay notifications.</string>
+    <string name="pulse_hint">Pulse on request only. Does not change the timer.</string>
+    <string name="read_pulse">Measure pulse</string>
+    <string name="pulse_unavailable">No pulse reading available.</string>
+    <string name="pulse_measuring">Measuring pulse…</string>
+    <string name="pulse_value">%1$d bpm</string>
+    <string name="safe_stop">Use only when stopped. If tired, stop safely even before the reminder.</string>
+    <string name="no_clearance">The watch does not assess fitness to drive.</string>
+</resources>
