@@ -1,0 +1,49 @@
+name: Phone screenshot candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [promo/phone-screenshots]
+    paths:
+      - '.github/workflows/play-phone-shots.yml'
+      - 'app/src/test/java/app/kiloquest/PlayPhoneShotsTest.kt'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render real Kilo Quest views with native Robolectric graphics
+        run: ./gradlew :app:testDebugUnitTest --tests app.kiloquest.PlayPhoneShotsTest --rerun-tasks
+      - name: Check completeness and photo dimensions
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          folder = Path("app/build/play-phone-shots")
+          expected = {"01-familienreisen", "02-packfortschritt", "03-roadbook", "04-reisetagebuch", "05-tier-memory"}
+          assert {p.stem for p in folder.glob("*.png")} == expected, "Expected exactly five named screenshots"
+          for name in sorted(expected):
+              path = folder / (name + ".png")
+              data = path.read_bytes()
+              assert 4_000 <= len(data) <= 8_000_000, (name, len(data))
+              assert data[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR", name
+              assert struct.unpack_from(">II", data, 16) == (1080, 1920), name
+              assert data[24:26] == b"\x08\x02", (name, "expected 24-bit RGB PNG without alpha")
+              print(name, len(data), "bytes")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiloquest-phone-screenshots-${{ github.sha }}
+          path: app/build/play-phone-shots/*.png
+          retention-days: 7
+          if-no-files-found: error
