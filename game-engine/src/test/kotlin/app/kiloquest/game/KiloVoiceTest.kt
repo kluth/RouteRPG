@@ -1,6 +1,10 @@
 package app.kiloquest.game
 
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,6 +15,7 @@ import kotlin.test.assertTrue
 class KiloVoiceTest {
     private val assets = File("../app/src/main/assets/kilo_voice")
     private val res = File("../app/src/main/res")
+    private val voiceTools = File("../tools/voice")
 
     @Test fun hashIsStableAndIgnoresOuterWhitespace() {
         assertEquals("1d8da6bbd4a7".length, VoiceIndex.hash("Super gemacht!").length)
@@ -60,15 +65,26 @@ class KiloVoiceTest {
     @Test fun manifestMatchesFilesAndCurrentStrings() {
         val manifest = File(assets, "manifest.json")
         assertTrue(manifest.exists(), "manifest.json fehlt")
-        val idx = VoiceIndex.parse(manifest.readText())
+        val manifestJson = manifest.readText()
+        val idx = VoiceIndex.parse(manifestJson)
+        val navTexts = Json.parseToJsonElement(voiceTools.resolve("nav_vocab.json").readText()).jsonObject
+        val generatedTexts = Json.parseToJsonElement(voiceTools.resolve("lines.json").readText()).jsonArray
+            .map { it.jsonObject }
+            .filter { it.getValue("group").jsonPrimitive.content in setOf("part", "num") }
+            .associate { it.getValue("id").jsonPrimitive.content to it.getValue("text").jsonObject }
         for ((lang, dir) in mapOf("en" to "values", "de" to "values-de")) {
             val strings = readStrings(File(res, "$dir/strings.xml"))
-            val manifestIds = manifestIds(manifest.readText(), lang)
+            val manifestIds = manifestIds(manifestJson, lang)
             for ((hash, id) in manifestIds) {
                 assertTrue(File(assets, "$lang/$id.ogg").exists(), "Datei fehlt: $lang/$id.ogg")
-                val text = spokenText(id, strings)
+                val text = when {
+                    id.startsWith("nav_") -> navTexts[id]?.jsonObject?.get(lang)?.jsonPrimitive?.content
+                    id.startsWith("wcond_") -> strings["weather_cond_" + id.removePrefix("wcond_")]
+                    id.startsWith("part_") || id.startsWith("num_") -> generatedTexts[id]?.get(lang)?.jsonPrimitive?.content
+                    else -> spokenText(id, strings)
+                }
                 assertNotNull(text, "Keine Textquelle fuer $id ($lang)")
-                assertEquals(hash, VoiceIndex.hash(text), "Aufnahme veraltet: $lang/$id (Text in strings.xml geaendert? tools/voice neu ausfuehren)")
+                assertEquals(hash, VoiceIndex.hash(text), "Aufnahme veraltet: $lang/$id (Textquelle und Manifest abgleichen)")
             }
             assertTrue(idx.count(lang) == manifestIds.size)
         }
