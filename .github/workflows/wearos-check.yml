@@ -44,7 +44,10 @@ jobs:
           printf '%s' "$KILO_KEYSTORE_B64" | base64 -d > "$keystore"
           fingerprint=$(LC_ALL=C keytool -list -v -keystore "$keystore" -storepass:env KILO_KEYSTORE_PASSWORD -alias "$KILO_KEY_ALIAS" | awk '/SHA256:/{print $2}')
           test "$fingerprint" = 'E8:FE:16:AD:62:E5:61:1C:95:23:89:29:7A:8C:AE:23:A3:57:96:5A:EA:34:6E:FE:C3:A8:EC:E8:30:C7:A8:23'
-          bundle=wearos/build/outputs/bundle/release/wearos-release.aab
+          shopt -s nullglob
+          bundles=(wearos/build/outputs/bundle/release/*.aab)
+          test "${#bundles[@]}" = 1
+          bundle="${bundles[0]}"
           output="$RUNNER_TEMP/kiloquest-wear-release.aab"
           jarsigner -keystore "$keystore" -storepass:env KILO_KEYSTORE_PASSWORD -keypass:env KILO_KEY_PASSWORD -signedjar "$output" "$bundle" "$KILO_KEY_ALIAS"
           result=$(LC_ALL=C jarsigner -verify "$output")
