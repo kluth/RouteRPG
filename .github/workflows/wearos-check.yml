@@ -1,0 +1,29 @@
+name: Wear OS build and tests
+on:
+  push:
+    branches: [feature/wearos-pause-planner]
+    paths:
+      - 'wearos/**'
+      - '.github/workflows/wearos-check.yml'
+permissions:
+  contents: read
+jobs:
+  wearos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test pause planning logic
+        run: |
+          dest=$(mktemp -d)
+          javac -d "$dest" wearos/PausePlan.java wearos/PausePlanTest.java
+          java -cp "$dest" app.kiloquest.wear.PausePlanTest
+      - name: Compile and lint the Wear OS debug app
+        run: ./gradlew -p wearos assembleDebug lintDebug
