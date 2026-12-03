@@ -11,11 +11,15 @@ public final class PausePlan {
         return (isBreak ? BREAK : TRAVEL).clone();
     }
 
-    public static long deadline(long now, int minutes, boolean isBreak) {
+    static int validMinutes(int minutes, boolean isBreak) {
         for (int valid : isBreak ? BREAK : TRAVEL) {
-            if (minutes == valid) return now + minutes * MINUTE;
+            if (minutes == valid) return minutes;
         }
-        return now + (isBreak ? 10 : 90) * MINUTE;
+        return isBreak ? 10 : 90;
+    }
+
+    public static long deadline(long now, int minutes, boolean isBreak) {
+        return now + validMinutes(minutes, isBreak) * MINUTE;
     }
 
     public static long secondsRemaining(long deadline, long now) {

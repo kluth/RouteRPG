@@ -43,7 +43,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int AMBER = 0xffffce82;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
-    private LinearLayout stack;
+    private LinearLayout stack, openDurationOptions;
+    private Button openDurationControl;
     private TextView timerPhase, countdown, pulse, status;
     private ProgressBar progress;
     private int currentProgressColor;
@@ -182,9 +183,15 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private Button button(int resource, boolean primary, Runnable action) {
+        Button view = button(stack, getText(resource), primary);
+        view.setOnClickListener(v -> action.run());
+        return view;
+    }
+
+    private Button button(LinearLayout parent, CharSequence label, boolean primary) {
         Button view = new Button(this);
         view.setAllCaps(false);
-        view.setText(resource);
+        view.setText(label);
         view.setTextSize(14);
         view.setTextColor(primary ? INK : TEXT);
         view.setMinHeight(dp(48));
@@ -194,28 +201,58 @@ public final class WearActivity extends Activity implements SensorEventListener 
         view.setBackground(new RippleDrawable(
             ColorStateList.valueOf(primary ? 0x440c151c : 0x4076ead3),
             shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : OUTLINE, 25), null));
-        view.setOnClickListener(v -> action.run());
-        stack.addView(view, row(5));
+        parent.addView(view, row(5));
         return view;
     }
 
     private int minutes(boolean isBreak) {
-        return state.getInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, isBreak ? 10 : 90);
+        return PausePlan.validMinutes(state.getInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, 0), isBreak);
     }
 
     private void durationButton(boolean isBreak) {
-        var control = button(isBreak ? R.string.break_length : R.string.travel_length, false, () -> {});
         int label = isBreak ? R.string.break_length : R.string.travel_length;
-        control.setText(getString(label, minutes(isBreak)));
+        Button control = button(stack, getString(label, minutes(isBreak)), false);
+        control.setStateDescription(getText(R.string.duration_collapsed));
+        control.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        options.setBackground(shape(INK, OUTLINE, 20));
+        options.setPadding(dp(6), 0, dp(6), dp(6));
+        options.setVisibility(View.GONE);
+        stack.addView(options, row(4));
+
         control.setOnClickListener(view -> {
-            int[] values = PausePlan.options(isBreak);
-            int next = 0;
-            for (int i = 0; i < values.length; i++) {
-                if (values[i] == minutes(isBreak)) { next = (i + 1) % values.length; break; }
+            boolean wasOpen = openDurationOptions == options;
+            closeDurationOptions();
+            if (wasOpen) return;
+
+            openDurationControl = control;
+            openDurationOptions = options;
+            control.setStateDescription(getText(R.string.duration_expanded));
+            int current = minutes(isBreak);
+            for (int duration : PausePlan.options(isBreak)) {
+                boolean selected = duration == current;
+                Button choice = button(options, getString(label, duration), selected);
+                if (selected) choice.setStateDescription(getText(R.string.duration_current));
+                choice.setOnClickListener(v -> {
+                    state.edit().putInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, duration).apply();
+                    control.setText(getString(label, duration));
+                    closeDurationOptions();
+                    control.requestFocus();
+                });
             }
-            state.edit().putInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, values[next]).apply();
-            control.setText(getString(label, values[next]));
+            options.setVisibility(View.VISIBLE);
         });
+    }
+
+    private void closeDurationOptions() {
+        if (openDurationOptions == null) return;
+        openDurationOptions.setVisibility(View.GONE);
+        openDurationOptions.removeAllViews();
+        openDurationControl.setStateDescription(getText(R.string.duration_collapsed));
+        openDurationControl = null;
+        openDurationOptions = null;
     }
 
     private void start(boolean isBreak) {
