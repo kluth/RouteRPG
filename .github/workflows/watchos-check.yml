@@ -1,0 +1,30 @@
+name: watchOS build and tests
+on:
+  push:
+    branches: [feature/watchos-pause-planner]
+    paths:
+      - 'watchos/**'
+      - '.github/workflows/watchos-check.yml'
+permissions:
+  contents: read
+jobs:
+  watchos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: watchos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test pause planning logic
+        run: swift test
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec project.yml
+      - name: Compile the watchOS simulator app
+        run: |
+          xcodebuild -project KiloQuestWatch.xcodeproj -scheme KiloQuestWatch \
+            -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
