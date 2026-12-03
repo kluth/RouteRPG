@@ -82,21 +82,31 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
     val own = (ctx.applicationContext as? KiloQuestApp)?.nav?.state?.collectAsState()?.value
     val style = rememberKidsStyle(state.ageBand)
     val reduced = rememberReducedMotion(own?.settings?.calmView == true, state.navigating && state.curvy)
-    var more by rememberSaveable { mutableStateOf(false) }
-    BackHandler(more) { more = false }
+    var menuEntry by rememberSaveable { mutableStateOf("") }
+    BackHandler(menuEntry.isNotEmpty()) { menuEntry = "" }
     CompositionLocalProvider(LocalReducedMotion provides reduced) {
         Surface(Modifier.fillMaxSize(), color = style.bg) {
-            if (more) {
-                KidsMore(state, nav, style, onClose = { more = false }, onOpenMap = { more = false; onOpenMap() }, onPickAvatar = onPickAvatar)
+            if (menuEntry.isNotEmpty()) {
+                KidsMore(
+                    state, nav, style, onClose = { menuEntry = "" },
+                    onOpenMap = { menuEntry = ""; onOpenMap() }, onPickAvatar = onPickAvatar,
+                    directGames = menuEntry == "games",
+                )
             } else {
-                KidsMain(state, nav, style, onOpenMap, onPickAvatar, onMore = { more = true })
+                KidsMain(
+                    state, nav, style, onOpenMap, onPickAvatar,
+                    onMore = { menuEntry = "more" }, onGames = { menuEntry = "games" },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun KidsMain(state: UiState, nav: KidsActions, style: KidsStyle, onOpenMap: () -> Unit, onPickAvatar: () -> Unit, onMore: () -> Unit) {
+private fun KidsMain(
+    state: UiState, nav: KidsActions, style: KidsStyle, onOpenMap: () -> Unit,
+    onPickAvatar: () -> Unit, onMore: () -> Unit, onGames: () -> Unit,
+) {
     val ctx = LocalContext.current
     val win = rememberWindowInfo()
     val speak = rememberSpeaker()
@@ -131,7 +141,7 @@ private fun KidsMain(state: UiState, nav: KidsActions, style: KidsStyle, onOpenM
                     calm -> CalmCard(style, lookOut)
                     q != null -> QuestCard(state, q, style, nav, speak)
                     fb != null -> FeedbackCard(state, fb, style, nav)
-                    else -> IdleCard(state, style, nav, onMore)
+                    else -> IdleCard(state, style, nav, onGames)
                 }
                 // Explorer/Profi: kleine Karte unter der Aufgabe; Mini: Karte nur ueber die Leiste (ruhiger Bildschirm)
                 if (!mini && !calm && !win.twoPane) KidMapCard(state, onOpenMap, onPickAvatar, height = 140.dp)
@@ -185,6 +195,7 @@ private fun QuestCard(state: UiState, q: Quest, style: KidsStyle, nav: KidsActio
     val read = { ctx.questSpeech(q, withOptions = true).let { t -> if (!nav.speakAloud(t)) speak(t) } }
     Surface(shape = RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (mini && q.kind == QuestKind.CHOICE) 10.dp else 14.dp)) {
+            MissionHeading(R.string.kids_home_mission_current, style)
             if (state.players > 1) {
                 Text(stringResource(R.string.kids_turn_marker, state.settings.nameOf(state.currentPlayer) ?: stringResource(R.string.kids_player, state.currentPlayer + 1)), style = kidsText(20), color = style.text)
             }
@@ -248,6 +259,7 @@ private fun FeedbackCard(state: UiState, fb: app.kiloquest.QuestFeedback, style:
     Surface(shape = RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
         Box {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MissionHeading(R.string.kids_home_mission_result, style)
                 KiloBubble(msg, style, mood = if (right || mini) KiloMood.CHEER else KiloMood.THINKING, size = if (mini) 110.dp else 88.dp, modifier = Modifier.politeLive())
                 val sticker = state.newSticker
                 if (sticker != null) {
@@ -266,13 +278,19 @@ private fun FeedbackCard(state: UiState, fb: app.kiloquest.QuestFeedback, style:
 private fun Modifier.matchParentSizeSafe(): Modifier = this.fillMaxWidth().height(220.dp)
 
 @Composable
-private fun IdleCard(state: UiState, style: KidsStyle, nav: KidsActions, onMore: () -> Unit) {
+private fun MissionHeading(@androidx.annotation.StringRes label: Int, style: KidsStyle) {
+    Text(stringResource(label), modifier = Modifier.asHeading(), style = kidsText(20), color = style.text)
+}
+
+@Composable
+private fun IdleCard(state: UiState, style: KidsStyle, nav: KidsActions, onGames: () -> Unit) {
     val text = stringResource(if (state.route == null && !state.remote) R.string.kids_need_route else R.string.kids_waiting)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        MissionHeading(R.string.kids_home_mission_waiting, style)
         KiloBubble(text, style, mood = KiloMood.THINKING, size = if (style.band == AgeBand.MINI) 140.dp else 100.dp)
         // Wenn gerade nichts zu tun ist: Angebote statt leerer Bildschirm
         BigActionButton(stringResource(R.string.kids_tile_series), nav::tellSeries, style, modifier = Modifier.fillMaxWidth(), leading = { Text("🎧", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.PRIMARY, labelSp = 24)
-        BigActionButton(stringResource(R.string.kids_tile_games), onMore, style, modifier = Modifier.fillMaxWidth(), leading = { Text("🎲", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.SECONDARY, labelSp = 24)
+        BigActionButton(stringResource(R.string.kids_tile_games), onGames, style, modifier = Modifier.fillMaxWidth(), leading = { Text("🎲", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.SECONDARY, labelSp = 24)
     }
 }
 
@@ -316,11 +334,15 @@ private fun BottomBar(state: UiState, nav: KidsActions, style: KidsStyle, onOpen
 
 /** "Mehr": Sticker, Geschichten, Spiele, Figur, Karte; Verlassen nur mit Halten. */
 @Composable
-internal fun KidsMore(state: UiState, nav: KidsActions, style: KidsStyle, onClose: () -> Unit, onOpenMap: () -> Unit, onPickAvatar: () -> Unit) {
-    var section by rememberSaveable { mutableStateOf("") }
+internal fun KidsMore(
+    state: UiState, nav: KidsActions, style: KidsStyle, onClose: () -> Unit,
+    onOpenMap: () -> Unit, onPickAvatar: () -> Unit, directGames: Boolean = false,
+) {
+    var section by rememberSaveable { mutableStateOf(if (directGames) "games" else "") }
     fun goBack() {
         when (section) {
             "animal_memory" -> section = "games"
+            "games" -> if (directGames) onClose() else section = ""
             "" -> onClose()
             else -> section = ""
         }
