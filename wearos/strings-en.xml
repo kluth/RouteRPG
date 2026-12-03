@@ -28,4 +28,7 @@
     <string name="pulse_heading">Optional pulse reading</string>
     <string name="timer_dash" translatable="false">–:–</string>
     <string name="clock_value" translatable="false">%1$d:%2$02d</string>
+    <string name="duration_collapsed">Choices hidden</string>
+    <string name="duration_expanded">Choices shown</string>
+    <string name="duration_current">Current choice</string>
 </resources>

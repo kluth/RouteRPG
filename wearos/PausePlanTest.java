@@ -17,6 +17,16 @@ public final class PausePlanTest {
         int[] options = PausePlan.options(false);
         options[0] = 9;
         equal(45, PausePlan.options(false)[0]);
+        for (boolean isBreak : new boolean[] {false, true}) {
+            for (int option : PausePlan.options(isBreak)) {
+                equal(option, PausePlan.validMinutes(option, isBreak));
+                equal(now + option * 60_000L, PausePlan.deadline(now, option, isBreak));
+            }
+        }
+        equal(10, PausePlan.validMinutes(120, true));
+        equal(90, PausePlan.validMinutes(20, false));
+        equal(10, PausePlan.validMinutes(0, true));
+        equal(90, PausePlan.validMinutes(-1, false));
         System.out.println("Passed " + checks + " Wear OS pause planner checks");
     }
     private static void equal(long expected, long actual) {

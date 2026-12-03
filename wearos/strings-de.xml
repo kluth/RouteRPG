@@ -26,4 +26,7 @@
     <string name="extend_break">Pause um 5 Min. verlängern</string>
     <string name="plan_heading">Intervalle anpassen</string>
     <string name="pulse_heading">Optionale Pulsmessung</string>
+    <string name="duration_collapsed">Auswahl eingeklappt</string>
+    <string name="duration_expanded">Auswahl ausgeklappt</string>
+    <string name="duration_current">Aktuell gewählt</string>
 </resources>
