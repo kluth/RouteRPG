@@ -94,6 +94,13 @@ jobs:
           "$adb" shell settings put global stay_on_while_plugged_in 7
           "$adb" shell input keyevent KEYCODE_WAKEUP
           "$adb" shell wm dismiss-keyguard
+          # Provision the disposable CI AVD only. Never run this on a physical device.
+          "$adb" shell settings put global device_provisioned 1
+          "$adb" shell settings --user 0 put secure user_setup_complete 1
+          if "$adb" shell pm path com.google.android.wearable.setupwizard | grep -q '^package:'; then
+            "$adb" shell am force-stop --user 0 com.google.android.wearable.setupwizard
+            "$adb" shell pm disable-user --user 0 com.google.android.wearable.setupwizard
+          fi
           "$adb" install "${apks[0]}"
           pkg=cloud.kluth.kiloquest.wear.debug
           "$adb" shell cmd locale set-app-locales "$pkg" --locales de-DE || true
@@ -109,6 +116,12 @@ jobs:
             sleep 3
             "$adb" shell dumpsys activity activities > "$tmp/activities"
             grep -Ei '(topResumedActivity|mResumedActivity|ResumedActivity).*cloud\.kluth\.kiloquest\.wear\.debug' "$tmp/activities"
+            "$adb" shell dumpsys window > "$tmp/window"
+            grep 'mCurrentFocus' "$tmp/window"
+            grep -E 'mCurrentFocus.*cloud\.kluth\.kiloquest\.wear\.debug' "$tmp/window"
+            "$adb" shell uiautomator dump /sdcard/routecapture.xml
+            "$adb" exec-out cat /sdcard/routecapture.xml > "$tmp/hierarchy.xml"
+            grep -q 'package="cloud.kluth.kiloquest.wear.debug"' "$tmp/hierarchy.xml"
             "$adb" exec-out screencap -p > "$tmp/$name.png"
             convert "$tmp/$name.png" -alpha off -strip "PNG24:wear-candidates/$name.png"
             test "$(identify -format '%wx%h' "wear-candidates/$name.png")" = 456x456
@@ -116,6 +129,7 @@ jobs:
           }
           capture wear-01-fahrt false 42 48
           capture wear-02-pause true 7 3
+          if cmp -s wear-candidates/wear-01-fahrt.png wear-candidates/wear-02-pause.png; then echo "::error::Capture phases are identical"; exit 1; fi
           printf 'Source %s. Kilo Quest Wear 0.1.4, Build 12 source, debug-signed. Round Wear OS API 36 at 456x456. Synthetic timers, no personal data.\n' "$WEAR_SHA" > wear-candidates/PROVENIENZ.txt
       - uses: actions/upload-artifact@v4
         with:
