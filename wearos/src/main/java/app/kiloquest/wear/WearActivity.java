@@ -4,7 +4,11 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -17,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -26,11 +31,23 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
+    private static final String STARTED_AT = "started_at";
+    private static final long EXTEND_MS = 5 * 60_000L;
+    private static final long MAX_BREAK_MS = 30 * 60_000L;
+    private static final int INK = 0xff0c151c;
+    private static final int SURFACE = 0xff192a36;
+    private static final int OUTLINE = 0xff344a5d;
+    private static final int TEXT = 0xffeff8ff;
+    private static final int MUTED = 0xffbecfdb;
+    private static final int TEAL = 0xff76ead3;
+    private static final int AMBER = 0xffffce82;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
     private LinearLayout stack;
-    private TextView countdown, pulse, status;
-    private Button startTravel, startBreak, stop, reminders;
+    private TextView timerPhase, countdown, pulse, status;
+    private ProgressBar progress;
+    private int currentProgressColor;
+    private Button startTravel, startBreak, extendBreak, stop, reminders;
     private SensorManager sensors;
     private boolean reading;
     private boolean visible;
@@ -53,35 +70,64 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setBackgroundColor(INK);
+        scroll.setVerticalScrollBarEnabled(false);
         stack = new LinearLayout(this);
         stack.setOrientation(LinearLayout.VERTICAL);
         stack.setGravity(Gravity.CENTER_HORIZONTAL);
-        float density = getResources().getDisplayMetrics().density;
-        int inset = Math.round(density * 23);
-        int verticalInset = Math.round(density * (getResources().getConfiguration().isScreenRound() ? 32 : 16));
-        stack.setPadding(inset, verticalInset, inset, verticalInset);
-        stack.setBackgroundColor(Color.BLACK);
+        boolean round = getResources().getConfiguration().isScreenRound();
+        stack.setPadding(dp(round ? 26 : 16), dp(round ? 27 : 12),
+            dp(round ? 26 : 16), dp(round ? 30 : 14));
         scroll.addView(stack);
         setContentView(scroll);
 
-        text(R.string.app_name, 18);
-        countdown = text(R.string.timer_idle, 19);
+        TextView title = label(stack, R.string.app_name, 14, TEAL);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setLetterSpacing(0.06f);
+        title.setAccessibilityHeading(true);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(9), dp(10), dp(9), dp(13));
+        card.setBackground(shape(SURFACE, OUTLINE, 22));
+        stack.addView(card, row(5));
+        timerPhase = label(card, R.string.timer_idle, 14, MUTED);
+        timerPhase.setAccessibilityHeading(true);
+        countdown = label(card, R.string.timer_dash, 31, TEXT);
+        countdown.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        countdown.setFontFeatureSettings("tnum");
         countdown.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-        startTravel = button(R.string.start_travel, () -> start(false));
-        startBreak = button(R.string.start_break, () -> start(true));
-        stop = button(R.string.stop_timer, () -> {
-            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).apply();
+        countdown.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(OUTLINE));
+        progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams progressRow = new LinearLayout.LayoutParams(-1, dp(7));
+        progressRow.setMargins(dp(14), dp(2), dp(14), 0);
+        card.addView(progress, progressRow);
+
+        startTravel = button(R.string.start_travel, true, () -> start(false));
+        startBreak = button(R.string.start_break, false, () -> start(true));
+        extendBreak = button(R.string.extend_break, true, this::extend);
+        stop = button(R.string.stop_timer, false, () -> {
+            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
             PauseReminder.schedule(this);
             refresh();
         });
 
+        section(R.string.plan_heading);
         durationButton(false);
         durationButton(true);
-        reminders = button(R.string.reminders_off, this::toggleReminders);
-        status = text(R.string.reminder_note, 12);
-        pulse = text(R.string.pulse_hint, 13);
-        button(R.string.read_pulse, this::requestPulse);
-        text(R.string.safe_stop, 12);
+        reminders = button(R.string.reminders_off, false, this::toggleReminders);
+        status = label(stack, R.string.reminder_note, 12, MUTED);
+        section(R.string.pulse_heading);
+        pulse = label(stack, R.string.pulse_hint, 13, MUTED);
+        pulse.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        button(R.string.read_pulse, false, this::requestPulse);
+        TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
+        safety.setLayoutParams(row(12));
+        refresh();
     }
 
     @Override protected void onStart() {
@@ -100,22 +146,56 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onStop();
     }
 
-    private TextView text(int resource, int size) {
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout.LayoutParams row(int marginTop) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(marginTop);
+        return params;
+    }
+
+    private GradientDrawable shape(int color, int stroke, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        if (stroke != Color.TRANSPARENT) drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private TextView label(LinearLayout parent, int resource, int size, int color) {
         TextView view = new TextView(this);
         view.setText(resource);
         view.setTextSize(size);
         view.setGravity(Gravity.CENTER);
-        view.setTextColor(Color.WHITE);
-        stack.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        view.setTextColor(color);
+        parent.addView(view, row(0));
         return view;
     }
 
-    private Button button(int resource, Runnable action) {
+    private void section(int resource) {
+        TextView view = label(stack, resource, 15, TEAL);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setAccessibilityHeading(true);
+        view.setLayoutParams(row(16));
+    }
+
+    private Button button(int resource, boolean primary, Runnable action) {
         Button view = new Button(this);
         view.setAllCaps(false);
         view.setText(resource);
+        view.setTextSize(14);
+        view.setTextColor(primary ? INK : TEXT);
+        view.setMinHeight(dp(48));
+        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        view.setBackgroundTintList(null);
+        view.setStateListAnimator(null);
+        view.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(primary ? 0x440c151c : 0x4076ead3),
+            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : OUTLINE, 25), null));
         view.setOnClickListener(v -> action.run());
-        stack.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        stack.addView(view, row(5));
         return view;
     }
 
@@ -124,7 +204,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void durationButton(boolean isBreak) {
-        var control = button(isBreak ? R.string.break_length : R.string.travel_length, () -> {});
+        var control = button(isBreak ? R.string.break_length : R.string.travel_length, false, () -> {});
         int label = isBreak ? R.string.break_length : R.string.travel_length;
         control.setText(getString(label, minutes(isBreak)));
         control.setOnClickListener(view -> {
@@ -139,23 +219,62 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void start(boolean isBreak) {
+        long now = System.currentTimeMillis();
         state.edit().putBoolean(PauseReminder.BREAK, isBreak)
-            .putLong(PauseReminder.END, PausePlan.deadline(System.currentTimeMillis(), minutes(isBreak), isBreak))
+            .putLong(STARTED_AT, now)
+            .putLong(PauseReminder.END, PausePlan.deadline(now, minutes(isBreak), isBreak))
             .apply();
         PauseReminder.schedule(this);
         refresh();
     }
 
-    private void refresh() {
+    private static boolean canExtend(long end, long startedAt, long now, boolean isBreak) {
+        return isBreak && startedAt > 0 && end > now
+            && end - startedAt <= MAX_BREAK_MS - EXTEND_MS;
+    }
+
+    private void extend() {
+        long now = System.currentTimeMillis();
         long end = state.getLong(PauseReminder.END, 0);
-        long seconds = PausePlan.secondsRemaining(end, System.currentTimeMillis());
+        long startedAt = state.getLong(STARTED_AT, 0);
+        if (!canExtend(end, startedAt, now, state.getBoolean(PauseReminder.BREAK, false))) return;
+        state.edit().putLong(PauseReminder.END, end + EXTEND_MS).apply();
+        PauseReminder.schedule(this);
+        refresh();
+    }
+
+    private void refresh() {
+        long now = System.currentTimeMillis();
+        long end = state.getLong(PauseReminder.END, 0);
+        long seconds = PausePlan.secondsRemaining(end, now);
         boolean isBreak = state.getBoolean(PauseReminder.BREAK, false);
-        if (end == 0) countdown.setText(R.string.timer_idle);
-        else if (seconds == 0) countdown.setText(isBreak ? R.string.break_ended : R.string.break_due);
-        else countdown.setText(getString(isBreak ? R.string.break_countdown : R.string.travel_countdown, seconds / 60, seconds % 60));
+        long startedAt = state.getLong(STARTED_AT, 0);
+        int phase;
+        if (end == 0) phase = R.string.timer_idle;
+        else if (seconds == 0) phase = isBreak ? R.string.break_ended : R.string.break_due;
+        else phase = isBreak ? R.string.break_phase : R.string.travel_phase;
+        timerPhase.setText(phase);
+        if (end == 0) countdown.setText(R.string.timer_dash);
+        else countdown.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
+        timerPhase.setContentDescription(seconds > 0
+            ? getString(isBreak ? R.string.break_countdown : R.string.travel_countdown, seconds / 60, seconds % 60)
+            : null);
+
+        int color = end > 0 && (isBreak || seconds == 0) ? AMBER : TEAL;
+        timerPhase.setTextColor(color);
+        if (currentProgressColor != color) {
+            progress.setProgressTintList(ColorStateList.valueOf(color));
+            currentProgressColor = color;
+        }
+        progress.setVisibility(startedAt > 0 && end > startedAt ? View.VISIBLE : View.GONE);
+        if (startedAt > 0 && end > startedAt) {
+            double elapsed = (double) (now - startedAt) / (end - startedAt);
+            progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
+        }
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
+        extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         reminders.setText(state.getBoolean(PauseReminder.ALERTS, false) && PauseReminder.canNotify(this)
             ? R.string.reminders_on : R.string.reminders_off);
     }
