@@ -1,15 +1,24 @@
 package app.kiloquest
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -20,8 +29,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,35 +72,67 @@ private fun durationText(seconds: Double): String {
  * Mehrtagesreise: Etappenziele setzen, Laenge/Dauer je Etappe sehen, Etappe starten.
  * Jede Etappe ist eine eigene Route mit eigenem Abenteuer (Punkte pro Tag).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TripScreen(state: UiState, nav: NavController) {
     var query by remember { mutableStateOf("") }
+    var showCompleted by rememberSaveable { mutableStateOf(true) }
     val trip = state.trip
+    val stageCount = trip?.stops?.size ?: 0
+    val completedCount = (trip?.currentStage ?: 0).coerceIn(0, stageCount)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.screenColumn().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.trip_title), style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.trip_hint), style = MaterialTheme.typography.bodyMedium)
-
-            if (trip != null && trip.legs.isNotEmpty()) {
-                val total = TripApi.totals(trip.legs)
-                Text(
-                    stringResource(R.string.trip_total, trip.stops.size, distanceText(total.lengthMeters), durationText(total.durationSeconds)),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
+            val remainingRoute = trip?.legs?.takeIf { completedCount < stageCount && it.isNotEmpty() }
+                ?.let { TripApi.totals(it) }
+            TripPlanHeader(
+                completed = completedCount,
+                total = stageCount,
+                remaining = remainingRoute?.let {
+                    stringResource(R.string.trip_remaining, distanceText(it.lengthMeters), durationText(it.durationSeconds))
+                },
+            )
 
             TripOverviewCard(state, nav)
 
+            if (completedCount > 0) {
+                FilterChip(
+                    selected = showCompleted,
+                    onClick = { showCompleted = !showCompleted },
+                    label = { Text(stringResource(R.string.trip_show_completed, completedCount)) },
+                )
+            }
+            if (!showCompleted && stageCount > 0 && completedCount == stageCount) {
+                Text(stringResource(R.string.trip_no_open_stages), style = MaterialTheme.typography.bodyMedium)
+            }
+
             trip?.stops?.forEachIndexed { i, stop ->
                 val done = i < trip.currentStage
+                if (done && !showCompleted) return@forEachIndexed
+                val current = i == trip.currentStage
                 // legs beginnen bei der aktuellen Etappe
                 val leg = trip.legs.getOrNull(i - trip.currentStage)
-                Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.trip_stage, i + 1, stop.name), style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            StageMarker(i + 1, current)
+                            Column(Modifier.weight(1f)) {
+                                if (current) {
+                                    Text(stringResource(R.string.trip_current_stage), style = MaterialTheme.typography.labelMedium)
+                                }
+                                Text(
+                                    stringResource(R.string.trip_stage, i + 1, stop.name),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                            }
+                        }
                         when {
                             done -> Text(stringResource(R.string.trip_stage_done_label, trip.stagePoints.getOrElse(i) { 0 }))
                             leg != null -> {
@@ -94,8 +143,8 @@ fun TripScreen(state: UiState, nav: NavController) {
                             }
                         }
                         if (!done) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (i == trip.currentStage) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (current) {
                                     Button(onClick = { nav.startStage(i) }) { Text(stringResource(R.string.trip_start_stage, i + 1)) }
                                 }
                                 OutlinedButton(onClick = { nav.removeTripStop(i) }) { Text(stringResource(R.string.trip_remove)) }
@@ -224,6 +273,70 @@ fun TripScreen(state: UiState, nav: NavController) {
             },
             confirmButton = { TextButton(onClick = nav::closeLodging) { Text(stringResource(R.string.dlg_close_short)) } },
         )
+    }
+}
+
+/** Decorative route motif, progress and remaining distance in a single planning landmark. */
+@Composable
+private fun TripPlanHeader(completed: Int, total: Int, remaining: String?) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+    ) {
+        Box {
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics {}) {
+                val w = size.width
+                val h = size.height
+                val routeColor = colors.onPrimaryContainer.copy(alpha = 0.14f)
+                val route = Path().apply {
+                    moveTo(w * 0.68f, h)
+                    cubicTo(w * 1.05f, h * 0.82f, w * 0.70f, h * 0.38f, w * 0.94f, h * 0.20f)
+                }
+                drawPath(
+                    route, routeColor,
+                    style = Stroke(width = 3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))),
+                )
+                drawCircle(routeColor, 7.dp.toPx(), Offset(w * 0.94f, h * 0.20f))
+            }
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.trip_planner_eyebrow), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(R.string.trip_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (total == 0) {
+                    Text(stringResource(R.string.trip_hint), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(stringResource(R.string.trip_completed_count, completed, total), style = MaterialTheme.typography.titleSmall)
+                    LinearProgressIndicator(
+                        progress = { completed.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {},
+                        color = colors.onPrimaryContainer,
+                        trackColor = colors.onPrimaryContainer.copy(alpha = 0.22f),
+                    )
+                    if (remaining != null) Text(remaining, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageMarker(number: Int, current: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.size(36.dp).clearAndSetSemantics {},
+        shape = CircleShape,
+        color = if (current) colors.secondary else colors.surfaceVariant,
+        contentColor = if (current) colors.onSecondary else colors.onSurfaceVariant,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(number.toString(), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
     }
 }
 
