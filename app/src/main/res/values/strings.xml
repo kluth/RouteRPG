@@ -161,6 +161,12 @@
     <string name="nature_source">Data: iNaturalist community</string>
     <string name="trip_open">Trip</string>
     <string name="trip_title">Trip planner</string>
+    <string name="trip_planner_eyebrow">KILO QUEST · ROADBOOK</string>
+    <string name="trip_completed_count">%1$d of %2$d stages complete</string>
+    <string name="trip_remaining">Remaining route · %1$s · %2$s</string>
+    <string name="trip_show_completed">Show completed (%1$d)</string>
+    <string name="trip_current_stage">Next stage</string>
+    <string name="trip_no_open_stages">All stages complete. Show completed stages to see the full trip.</string>
     <string name="trip_hint">Add your stage destinations (e.g. overnight stops). Each stage becomes its own route and adventure.</string>
     <string name="trip_total">%1$d stages · %2$s · %3$s</string>
     <string name="trip_stage">Stage %1$d: %2$s</string>
