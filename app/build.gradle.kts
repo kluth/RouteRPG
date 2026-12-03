@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val playApplicationId = providers.gradleProperty("playApplicationId").orNull
+require(playApplicationId == null || playApplicationId == "cloud.kluth.kiloquest") {
+    "Unexpected Play application ID: $playApplicationId"
+}
+
 android {
     namespace = "app.kiloquest"
     compileSdk = 36
@@ -20,7 +25,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.kiloquest"
+        applicationId = playApplicationId ?: "app.kiloquest"
         minSdk = 26
         targetSdk = 36
         // Release: -PversionCode=N -PversionName=x.y.z (Play verlangt je Upload einen hoeheren versionCode)
