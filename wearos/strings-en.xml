@@ -8,8 +8,8 @@
     <string name="break_length">Break: %1$d min</string>
     <string name="break_ended">Planned break ended</string>
     <string name="break_due">Time for a break</string>
-    <string name="break_countdown">Break: %1$d:%2$02d</string>
-    <string name="travel_countdown">Until break: %1$d:%2$02d</string>
+    <string name="break_countdown">Break time remaining: %1$s</string>
+    <string name="travel_countdown">Time until break: %1$s</string>
     <string name="reminders">Break reminders</string>
     <string name="reminders_on">Reminders: on</string>
     <string name="reminders_off">Reminders: off</string>
@@ -33,4 +33,13 @@
     <string name="duration_current">Current choice</string>
     <string name="plan_next_break">Planned: %1$d min break</string>
     <string name="plan_next_travel">Planned: %1$d min travel</string>
+    <string name="timer_spoken_join">%1$s and %2$s</string>
+    <plurals name="timer_spoken_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="timer_spoken_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
 </resources>
