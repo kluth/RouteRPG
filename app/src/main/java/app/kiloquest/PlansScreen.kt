@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -38,9 +40,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -332,22 +336,45 @@ private fun PackingSection(state: UiState, nav: NavController, plan: PlannedTrip
         smallKids = state.ageBand == AgeBand.MINI,
         camping = plan.camping,
     )
-    val items = PackingList.build(ctx)
-    val packedCount = items.count { it.name in plan.packed }
+    var onlyUnpacked by rememberSaveable(plan.id) { mutableStateOf(false) }
+    val checklist = PackingChecklist(PackingList.build(ctx), plan.packed)
+    val visibleItems = checklist.visibleItems(onlyUnpacked).groupBy { it.category }
     Text(stringResource(R.string.plan_pack_title), style = MaterialTheme.typography.titleMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Switch(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
         Text(stringResource(R.string.plan_camping), Modifier.padding(start = 8.dp))
     }
-    Text(stringResource(R.string.plan_pack_progress, packedCount, items.size), style = MaterialTheme.typography.bodySmall)
+    if (checklist.totalCount == 0) {
+        Text(stringResource(R.string.pack_checklist_empty), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.plan_pack_progress, checklist.packedCount, checklist.totalCount),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        LinearProgressIndicator(progress = { checklist.progress }, modifier = Modifier.fillMaxWidth())
+        if (checklist.allPacked) {
+            Text(stringResource(R.string.pack_checklist_complete), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    FilterChip(
+        selected = onlyUnpacked,
+        onClick = { onlyUnpacked = !onlyUnpacked },
+        label = { Text(stringResource(R.string.pack_checklist_unpacked_only)) },
+    )
     PackCategory.entries.forEach { cat ->
-        val inCat = items.filter { it.category == cat }
+        val inCat = visibleItems[cat].orEmpty()
         if (inCat.isNotEmpty()) {
-            Text(stringResource(packCategoryLabel(cat)), style = MaterialTheme.typography.titleSmall)
-            inCat.forEach { item ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = item.name in plan.packed, onCheckedChange = { nav.togglePacked(item) })
-                    Text(stringResource(packLabel(item)), style = MaterialTheme.typography.bodyMedium)
+            key(cat) {
+                Text(stringResource(packCategoryLabel(cat)), style = MaterialTheme.typography.titleSmall)
+                inCat.forEach { item ->
+                    key(item) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = checklist.isPacked(item), onCheckedChange = { nav.togglePacked(item) })
+                            Text(stringResource(packLabel(item)), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
         }

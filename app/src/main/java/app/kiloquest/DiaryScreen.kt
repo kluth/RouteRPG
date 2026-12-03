@@ -4,13 +4,17 @@ import android.content.Context
 import kotlinx.coroutines.launch
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -20,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +42,18 @@ import app.kiloquest.ui.screenColumn
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
+
+internal enum class DiaryFilter(@StringRes val label: Int, private vararg val kinds: DiaryKind) {
+    ALL(R.string.diary_filter_all),
+    PHOTO(R.string.diary_filter_photo, DiaryKind.PHOTO),
+    STORY(R.string.diary_filter_story, DiaryKind.STORY),
+    QUEST(R.string.diary_filter_quest, DiaryKind.QUEST),
+    STICKER(R.string.diary_filter_sticker, DiaryKind.STICKER),
+    TRAVEL(R.string.diary_filter_travel, DiaryKind.TRIP_START, DiaryKind.ARRIVAL, DiaryKind.COUNTRY);
+
+    fun byNewestDay(entries: List<DiaryEntry>): List<Pair<Int, List<DiaryEntry>>> =
+        TravelDiary.byDay(if (this == ALL) entries else entries.filter { it.kindOrNull in kinds }).asReversed()
+}
 
 private fun dayText(day: Int): String =
     LocalDate.ofEpochDay(day.toLong()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
@@ -69,12 +85,14 @@ internal fun diaryShareText(ctx: Context, entries: List<DiaryEntry>): String {
 }
 
 /** Reisetagebuch: Zahlen der Reise und alle Erlebnisse Tag fuer Tag; Geschichten lassen sich noch einmal anhoeren. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiaryScreen(state: UiState, nav: NavController) {
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     var deleteEntry by remember { mutableStateOf<DiaryEntry?>(null) }
     var building by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(DiaryFilter.ALL) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler { nav.showDiary(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -94,7 +112,25 @@ fun DiaryScreen(state: UiState, nav: NavController) {
                         Text(stringResource(R.string.diary_stats_play, st.quests, st.points, st.stickers, st.stories), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                TravelDiary.byDay(state.diary).reversed().forEach { (day, list) ->
+
+                Text(stringResource(R.string.diary_filter_title), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiaryFilter.entries.forEach { option ->
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            label = { Text(stringResource(option.label)) },
+                        )
+                    }
+                }
+                val entriesByDay = remember(state.diary, filter) { filter.byNewestDay(state.diary) }
+                if (entriesByDay.isEmpty()) {
+                    Text(stringResource(R.string.diary_filter_empty), style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { filter = DiaryFilter.ALL }) {
+                        Text(stringResource(R.string.diary_filter_reset))
+                    }
+                }
+                entriesByDay.forEach { (day, list) ->
                     Text(dayText(day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
                     if (list.any { it.kindOrNull == DiaryKind.PHOTO }) {
                         TextButton(onClick = { shareCollage(ctx, day, list) }) { Text(stringResource(R.string.photo_collage_share)) }
