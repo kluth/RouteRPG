@@ -2,6 +2,7 @@ package app.kiloquest
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -97,6 +99,25 @@ fun TripScreen(state: UiState, nav: NavController) {
 
             TripOverviewCard(state, nav)
 
+            if (stageCount == 0) {
+                val colors = MaterialTheme.colorScheme
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceVariant,
+                    contentColor = colors.onSurfaceVariant,
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            stringResource(R.string.roadbook_empty_title),
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(stringResource(R.string.roadbook_empty_hint), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
             if (completedCount > 0) {
                 FilterChip(
                     selected = showCompleted,
@@ -157,18 +178,12 @@ fun TripScreen(state: UiState, nav: NavController) {
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.trip_add_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Button(onClick = { nav.search(query) }, modifier = Modifier.padding(start = 8.dp), enabled = !state.busy) {
-                    Text(stringResource(R.string.search_action))
-                }
-            }
+            RoadbookStageSearch(
+                query = query,
+                onQueryChange = { query = it },
+                onSearch = { nav.search(query) },
+                enabled = !state.busy,
+            )
             state.results.forEach { place ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Text(place.name, style = MaterialTheme.typography.bodyLarge)
@@ -320,6 +335,48 @@ private fun TripPlanHeader(completed: Int, total: Int, remaining: String?) {
                     )
                     if (remaining != null) Text(remaining, style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+        }
+    }
+}
+
+// Keep the input and action independently usable at a large system font or on a compact window.
+@Composable
+internal fun RoadbookStageSearch(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    enabled: Boolean,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    val label = stringResource(R.string.roadbook_search_label)
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = { Text(label) },
+            singleLine = true,
+            modifier = modifier,
+        )
+    }
+    val action: @Composable (Modifier) -> Unit = { modifier ->
+        Button(onClick = onSearch, modifier = modifier, enabled = enabled) {
+            Text(stringResource(R.string.search_action))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 320.dp || fontScale >= 1.3f) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                field(Modifier.fillMaxWidth())
+                action(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                field(Modifier.weight(1f))
+                action(Modifier)
             }
         }
     }
