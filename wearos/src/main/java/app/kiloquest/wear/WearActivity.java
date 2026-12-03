@@ -48,9 +48,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private ScrollView plannerScroll;
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl;
-    private TextView timerPhase, countdown, pulse, status;
+    private TextView timerPhase, countdown, nextInterval, pulse, status;
     private ProgressBar progress;
     private int currentProgressColor;
+    private int displayedPlanLabel, displayedPlanMinutes;
     private Button startTravel, startBreak, extendBreak, stop, reminders;
     private SensorManager sensors;
     private boolean reading;
@@ -111,6 +112,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         LinearLayout.LayoutParams progressRow = new LinearLayout.LayoutParams(-1, dp(7));
         progressRow.setMargins(dp(14), dp(2), dp(14), 0);
         card.addView(progress, progressRow);
+        nextInterval = label(card, R.string.plan_next_break, 12, MUTED);
+        nextInterval.setLayoutParams(row(4));
+        nextInterval.setVisibility(View.GONE);
 
         startTravel = button(R.string.start_travel, true, () -> start(false));
         startBreak = button(R.string.start_break, false, () -> start(true));
@@ -254,6 +258,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
                 choice.setOnClickListener(v -> {
                     state.edit().putInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, duration).apply();
                     control.setText(getString(label, duration));
+                    refresh();
                     closeDurationOptions();
                     control.requestFocus();
                 });
@@ -327,9 +332,27 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
+        refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         reminders.setText(state.getBoolean(PauseReminder.ALERTS, false) && PauseReminder.canNotify(this)
             ? R.string.reminders_on : R.string.reminders_off);
+    }
+
+    private void refreshPlannedInterval(long end, boolean isBreak) {
+        if (end == 0) {
+            nextInterval.setVisibility(View.GONE);
+            return;
+        }
+        // Display a plan only. The next interval must still be started manually.
+        int label = isBreak ? R.string.plan_next_travel : R.string.plan_next_break;
+        int duration = PausePlan.nextIntervalMinutes(isBreak,
+            state.getInt(TRAVEL_MINUTES, 0), state.getInt(BREAK_MINUTES, 0));
+        if (displayedPlanLabel != label || displayedPlanMinutes != duration) {
+            nextInterval.setText(getString(label, duration));
+            displayedPlanLabel = label;
+            displayedPlanMinutes = duration;
+        }
+        nextInterval.setVisibility(View.VISIBLE);
     }
 
     private void toggleReminders() {

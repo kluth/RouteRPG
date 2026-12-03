@@ -18,6 +18,10 @@ public final class PausePlan {
         return isBreak ? 10 : 90;
     }
 
+    static int nextIntervalMinutes(boolean currentIsBreak, int plannedTravel, int plannedBreak) {
+        return currentIsBreak ? validMinutes(plannedTravel, false) : validMinutes(plannedBreak, true);
+    }
+
     public static long deadline(long now, int minutes, boolean isBreak) {
         return now + validMinutes(minutes, isBreak) * MINUTE;
     }
