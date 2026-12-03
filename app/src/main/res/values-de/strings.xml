@@ -161,6 +161,12 @@
     <string name="nature_source">Daten: iNaturalist-Community</string>
     <string name="trip_open">Reise</string>
     <string name="trip_title">Reiseplaner</string>
+    <string name="trip_planner_eyebrow">KILO QUEST · ROADBOOK</string>
+    <string name="trip_completed_count">%1$d von %2$d Etappen geschafft</string>
+    <string name="trip_remaining">Verbleibende Route · %1$s · %2$s</string>
+    <string name="trip_show_completed">Erledigte anzeigen (%1$d)</string>
+    <string name="trip_current_stage">Nächste Etappe</string>
+    <string name="trip_no_open_stages">Alle Etappen geschafft. Blende erledigte Etappen ein, um die ganze Reise zu sehen.</string>
     <string name="trip_hint">Fügt eure Etappenziele hinzu (z. B. Übernachtungen). Jede Etappe wird eine eigene Route mit eigenem Abenteuer.</string>
     <string name="trip_total">%1$d Etappen · %2$s · %3$s</string>
     <string name="trip_stage">Etappe %1$d: %2$s</string>
