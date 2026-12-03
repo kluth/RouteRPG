@@ -18,6 +18,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -43,6 +45,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int AMBER = 0xffffce82;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
+    private ScrollView plannerScroll;
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl;
     private TextView timerPhase, countdown, pulse, status;
@@ -70,6 +73,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         sensors = getSystemService(SensorManager.class);
 
         ScrollView scroll = new ScrollView(this);
+        plannerScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(INK);
         scroll.setVerticalScrollBarEnabled(false);
@@ -129,6 +133,18 @@ public final class WearActivity extends Activity implements SensorEventListener 
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
         refresh();
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent event) {
+        // The window and focused child get first refusal. Let the platform scroll view
+        // handle an otherwise unconsumed crown event without moving input focus.
+        if (event.getActionMasked() == MotionEvent.ACTION_SCROLL
+            && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+            && plannerScroll != null && plannerScroll.isShown() && !plannerScroll.isFocused()
+            && plannerScroll.onGenericMotionEvent(event)) {
+            return true;
+        }
+        return super.onGenericMotionEvent(event);
     }
 
     @Override protected void onStart() {
