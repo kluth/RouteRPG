@@ -13,3 +13,14 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :game-engine:test :nav-core:test :app:assembleDebug :app:lintDebug
+      - name: Validate unsigned Play candidate
+        if: github.ref_name == 'release/google-play-readiness'
+        run: ./gradlew :link-core:test :app:testDebugUnitTest :app:bundleRelease
+      - name: Keep unsigned bundle as QA evidence only
+        if: github.ref_name == 'release/google-play-readiness'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiloquest-play-candidate-unsigned-not-for-upload
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
