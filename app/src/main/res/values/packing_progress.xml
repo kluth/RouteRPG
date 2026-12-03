@@ -3,4 +3,11 @@
     <string name="pack_checklist_unpacked_only">Still to pack only</string>
     <string name="pack_checklist_empty">There are no items on this packing list yet.</string>
     <string name="pack_checklist_complete">Everything is packed!</string>
+    <string name="pack_checklist_packed">Packed</string>
+    <string name="pack_checklist_open">Still to pack</string>
+    <string name="pack_checklist_show_all">Show all items</string>
+    <plurals name="pack_checklist_remaining">
+        <item quantity="one">%d item left to pack</item>
+        <item quantity="other">%d items left to pack</item>
+    </plurals>
 </resources>
