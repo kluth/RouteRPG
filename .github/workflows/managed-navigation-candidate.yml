@@ -1,0 +1,35 @@
+name: Managed Navigation candidate
+on:
+  push:
+    branches: [feature/managed-navi-access]
+    paths: ['nav-access-candidate.patch']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/feature/managed-navi-access'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply exact candidate
+        run: |
+          git apply --check nav-access-candidate.patch
+          git apply nav-access-candidate.patch
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check gateway with isolated HTTP upstream and fake identity
+        working-directory: infra/managed-navigation/backend
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android tests and unsigned debug candidate
+        run: ./gradlew :game-engine:test :nav-core:test :link-core:test :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PkiloquestManagedNavUrl=https://navi.example.test
