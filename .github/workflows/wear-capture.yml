@@ -1,0 +1,125 @@
+name: Wear OS screenshot candidates
+on:
+  push:
+    branches: [promo/wear-capture]
+    paths: ['.github/workflows/wear-capture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/promo/wear-capture'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WEAR_SHA: 5c7b6d1c225e37dc3ade1d0205b5c0095cfd3990
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5c7b6d1c225e37dc3ade1d0205b5c0095cfd3990
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build exact app source and capture actual Wear OS UI
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then sudo chown "$(id -u):$(id -g)" /dev/kvm; fi
+          test "$(git rev-parse HEAD)" = "$WEAR_SHA"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" 'platform-tools' 'emulator' 'platforms;android-36' 'build-tools;35.0.0' 'system-images;android-36;android-wear-signed;x86_64'
+          ./gradlew --no-daemon -p wearos assembleDebug
+          shopt -s nullglob
+          apks=(wearos/build/outputs/apk/debug/*.apk)
+          test "${#apks[@]}" -eq 1
+          test -f "${apks[0]}"
+          command -v convert >/dev/null || { sudo apt-get update; sudo apt-get -y install imagemagick; }
+          sdk="$ANDROID_HOME"
+          img=system-images/android-36/android-wear-signed/x86_64
+          if [[ ! -f "$sdk/$img/system.img" ]]; then img=system-images/android-36/android-wear/x86_64; fi
+          test -f "$sdk/$img/system.img"
+          grep -Eq '^SystemImage\.TagId=android-wear(-signed)?$' "$sdk/$img/source.properties"
+          tmp="$(mktemp -d)"
+          export ANDROID_AVD_HOME="$tmp/avd" XDG_RUNTIME_DIR="$tmp/runtime" ANDROID_SERIAL=emulator-5554
+          mkdir -p "$ANDROID_AVD_HOME/routecapture.avd" "$XDG_RUNTIME_DIR" wear-candidates
+          chmod 700 "$XDG_RUNTIME_DIR"
+          cat > "$ANDROID_AVD_HOME/routecapture.ini" <<INI
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/routecapture.avd
+          path.rel=avd/routecapture.avd
+          target=android-36
+          INI
+          cat > "$ANDROID_AVD_HOME/routecapture.avd/config.ini" <<INI
+          AvdId=routecapture
+          PlayStore.enabled=false
+          abi.type=x86_64
+          disk.dataPartition.size=4G
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.keyboard=yes
+          hw.lcd.width=456
+          hw.lcd.height=456
+          hw.lcd.density=320
+          hw.lcd.circular=true
+          hw.mainKeys=no
+          hw.ramSize=2048
+          hw.rotaryInput=true
+          image.sysdir.1=$img/
+          showDeviceFrame=no
+          skin.dynamic=yes
+          skin.name=456x456
+          tag.id=android-wear-signed
+          tag.display=Wear OS
+          INI
+          adb="$sdk/platform-tools/adb"
+          "$adb" start-server
+          "$sdk/emulator/emulator" -avd routecapture -port 5554 -accel on -gpu swiftshader_indirect -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -sysdir "$sdk/$img" >"$tmp/emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'rc=$?; if (( rc != 0 )); then grep -Ei "error|fatal|warning" "$tmp/emulator.log" | grep -viE "pubkey|private|token" | tail -25 >&2 || true; fi; kill "$emu_pid" 2>/dev/null || true' EXIT
+          booted=no
+          for _ in $(seq 1 36); do
+            kill -0 "$emu_pid" || exit 1
+            if [[ "$(timeout 3 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then booted=yes; break; fi
+            sleep 5
+          done
+          [[ "$booted" == yes ]]
+          "$adb" shell getprop ro.build.characteristics | grep -w watch
+          "$adb" shell settings put global stay_on_while_plugged_in 7
+          "$adb" shell input keyevent KEYCODE_WAKEUP
+          "$adb" shell wm dismiss-keyguard
+          "$adb" install "${apks[0]}"
+          pkg=cloud.kluth.kiloquest.wear.debug
+          "$adb" shell cmd locale set-app-locales "$pkg" --locales de-DE || true
+          capture() {
+            local name="$1" is_break="$2" left="$3" elapsed="$4" epoch
+            epoch="$("$adb" shell date +%s | tr -d '\r')"
+            [[ "$epoch" =~ ^[0-9]+$ ]]
+            "$adb" shell am force-stop "$pkg"
+            "$adb" shell run-as "$pkg" mkdir -p shared_prefs
+            printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n<boolean name="break" value="%s" />\n<long name="end" value="%s" />\n<long name="started_at" value="%s" />\n<int name="travel_minutes" value="90" />\n<int name="break_minutes" value="10" />\n</map>\n' "$is_break" "$(((epoch + left * 60) * 1000))" "$(((epoch - elapsed * 60) * 1000))" > "$tmp/local_pause.xml"
+            "$adb" shell -T "run-as $pkg sh -c 'cat > shared_prefs/local_pause.xml'" < "$tmp/local_pause.xml"
+            "$adb" shell am start -W -n "$pkg/app.kiloquest.wear.WearActivity"
+            sleep 3
+            "$adb" shell dumpsys activity activities > "$tmp/activities"
+            grep -Ei '(topResumedActivity|mResumedActivity|ResumedActivity).*cloud\.kluth\.kiloquest\.wear\.debug' "$tmp/activities"
+            "$adb" exec-out screencap -p > "$tmp/$name.png"
+            convert "$tmp/$name.png" -alpha off -strip "PNG24:wear-candidates/$name.png"
+            test "$(identify -format '%wx%h' "wear-candidates/$name.png")" = 456x456
+            convert "wear-candidates/$name.png" -colorspace gray -format '%[fx:standard_deviation]' info: | awk '{ if ($1 < 0.02) exit 1; ok=1 } END { if (!ok) exit 1 }'
+          }
+          capture wear-01-fahrt false 42 48
+          capture wear-02-pause true 7 3
+          printf 'Source %s. Kilo Quest Wear 0.1.4, Build 12 source, debug-signed. Round Wear OS API 36 at 456x456. Synthetic timers, no personal data.\n' "$WEAR_SHA" > wear-candidates/PROVENIENZ.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wear-os-0.1.4-screenshot-candidates
+          path: wear-candidates/
+          if-no-files-found: error
+          retention-days: 7
