@@ -105,7 +105,7 @@ jobs:
 
   core:
     needs: package
-    if: (vars.PLAY_CORE_ENABLED == 'true' || vars.PLAY_CORE_PREFLIGHT == 'true') && github.ref != 'refs/heads/release/production'
+    if: github.ref != 'refs/heads/release/production'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: play-core
@@ -121,6 +121,7 @@ jobs:
           name: kiloquest-push-${{ needs.package.outputs.platform }}-${{ needs.package.outputs.code }}
           path: ${{ runner.temp }}/play
       - name: Obtain short-lived Core credentials
+        if: vars.PLAY_CORE_PREFLIGHT == 'true' || vars.PLAY_CORE_ENABLED == 'true'
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
@@ -132,7 +133,7 @@ jobs:
           access_token_lifetime: 900s
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
       - name: Verify the Core credential without uploading
-        if: vars.PLAY_CORE_ENABLED != 'true'
+        if: vars.PLAY_CORE_PREFLIGHT == 'true' && vars.PLAY_CORE_ENABLED != 'true'
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 tools/play-ci/publish.py --preflight
@@ -188,7 +189,7 @@ jobs:
 
   production:
     needs: production-proof
-    if: github.ref == 'refs/heads/release/production' && vars.PLAY_PRODUCTION_ENABLED == 'true'
+    if: github.ref == 'refs/heads/release/production'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: play-production
@@ -204,6 +205,7 @@ jobs:
           name: production-input
           path: ${{ runner.temp }}/proof
       - name: Obtain distinct short-lived production credentials
+        if: vars.PLAY_PRODUCTION_ENABLED == 'true'
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
@@ -215,6 +217,7 @@ jobs:
           access_token_lifetime: 900s
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
       - name: Promote the exact tested bundle, never rebuild
+        if: vars.PLAY_PRODUCTION_ENABLED == 'true'
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
           PLAY_CONSOLE_CLEAR: ${{ vars.PLAY_CONSOLE_CLEAR }}
