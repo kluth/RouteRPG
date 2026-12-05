@@ -1041,12 +1041,12 @@
     <string name="cmp_nw">north-west</string>
     <string name="set_composed_nav">Short turn announcements</string>
     <string name="set_composed_nav_hint">Builds turn announcements from short building blocks, in the recorded voice where recordings exist (otherwise the device voice). Street names are left out when they have no recording.</string>
-    <string name="set_voice_server">Voice server (street names)</string>
-    <string name="set_voice_server_info">Your own voice proxy (see tools/voice-proxy). The address must start with https://. The token stays on this device.</string>
+    <string name="set_voice_server">Voice provider (street names)</string>
+    <string name="set_voice_server_info">Use your own HTTPS voice server. Its token is only sent to the configured endpoint.</string>
     <string name="set_cloud_voice">Kilo says street names (cloud)</string>
-    <string name="set_cloud_voice_hint">Before a trip, the street names on your route are sent to your voice server, which makes them with ElevenLabs. Off by default.</string>
+    <string name="set_cloud_voice_hint">Generate route street names with the selected provider. Off by default.</string>
     <string name="voice_warn_title">Send street names to the cloud?</string>
-    <string name="voice_warn_text">Before each trip the app sends the names of the streets on your route (for example “Main Street”) to the voice server you entered. That server forwards them to ElevenLabs to create the recordings. Your position, the names of your children and other data are not sent. The recordings are stored on this phone and on your server. Only allow this if you run the server yourself and accept the terms of ElevenLabs.</string>
+    <string name="voice_warn_text">The app sends street names from your route to your custom server to generate speech. No GPS coordinates or microphone recordings are sent. Handle the data on your server as intended. Audio clips are cached locally for playback.</string>
     <string name="voice_warn_allow">Allow</string>
     <string name="voicepack_progress">Kilo’s street names: %1$d of %2$d</string>
     <string name="voicepack_ready">Kilo’s street names: ready</string>
@@ -1064,4 +1064,16 @@
     <string name="home_active_trip">Current trip</string>
     <string name="home_search_destination">Find a destination</string>
     <string name="plan_lodging_local_only">This adds the stay to your plan. It does not make a reservation.</string>
+    <string name="voice_provider_eleven">ElevenLabs</string>
+    <string name="voice_provider_custom">Custom server</string>
+    <string name="voice_id">Voice ID</string>
+    <string name="voice_api_key">Personal ElevenLabs API key</string>
+    <string name="voice_description">Voice description (optional)</string>
+    <string name="voice_description_hint">For example: warm, calm and easy to understand. Stays on this device.</string>
+    <string name="voice_secret_saved">Already saved. Leave blank to keep your existing credential.</string>
+    <string name="voice_eleven_info">Enter a voice ID and your own ElevenLabs key. Saving alone sends nothing.</string>
+    <string name="voice_eleven_invalid">Check the voice ID and credential. The ID uses only letters, digits, hyphens or underscores.</string>
+    <string name="voice_key_storage_error">The key could not be stored securely. Nothing was changed.</string>
+    <string name="voice_warn_eleven">The app sends street names from your route to ElevenLabs to create audio. GPS coordinates, microphone recordings and your voice description are not sent. Requests can use your ElevenLabs quota. Clips are cached locally for playback.</string>
+    <string name="voice_provider_section">Sound &amp; speech</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OF
 fun SettingsScreen(state: UiState, nav: NavController) {
     val ctx = LocalContext.current
     val s = state.settings
+    val voiceProvider by VoiceCloudConfig.profiles.collectAsState()
     var dialog by rememberSaveable { mutableStateOf(Dlg.NONE) }
     var picker by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (picker) picker = false else nav.showSettings(false) }
@@ -146,6 +148,24 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 SettingSwitch(stringResource(R.string.set_keep_screen), null, s.keepScreenOn) { v -> nav.updateSettings { it.copy(keepScreenOn = v) } }
             }
 
+            SettingsSection(stringResource(R.string.voice_provider_section)) {
+                val status = stringResource(if (voiceProvider.configured) R.string.set_server_hint_ok else R.string.set_server_hint_missing)
+                val note = if (voiceProvider.selected == VoiceProvider.ELEVENLABS) voiceProvider.elevenDescription
+                    else voiceProvider.customDescription
+                SettingRow(
+                    stringResource(R.string.set_voice_server),
+                    listOf(status, note).filter(String::isNotBlank).joinToString(" · "),
+                    value = stringResource(voiceProviderLabel(voiceProvider.selected)),
+                ) { if (!state.navigating) dialog = Dlg.VOICE_SERVER }
+                SettingDivider()
+                SettingSwitch(
+                    stringResource(R.string.set_cloud_voice), stringResource(R.string.set_cloud_voice_hint),
+                    s.cloudVoice, enabled = !state.navigating && (s.cloudVoice || voiceProvider.configured),
+                ) { v ->
+                    if (v) dialog = Dlg.VOICE_WARN else nav.updateSettings { it.copy(cloudVoice = false) }
+                }
+            }
+
             SettingsSection(stringResource(R.string.sec_kids)) {
                 SettingRow(stringResource(R.string.kids_age), value = stringResource(ageLabel(state.ageBand))) { dialog = Dlg.AGE }
                 SettingDivider()
@@ -184,12 +204,7 @@ fun SettingsScreen(state: UiState, nav: NavController) {
 
             SettingsSection(stringResource(R.string.sec_server)) {
                 SettingRow(stringResource(R.string.set_server), stringResource(if (ServerConfig.token.isBlank()) R.string.set_server_hint_missing else R.string.set_server_hint_ok)) { dialog = Dlg.SERVER }
-                SettingDivider()
-                SettingRow(stringResource(R.string.set_voice_server), stringResource(if (VoiceCloudConfig.configured) R.string.set_server_hint_ok else R.string.set_server_hint_missing)) { dialog = Dlg.VOICE_SERVER }
-                SettingDivider()
-                SettingSwitch(stringResource(R.string.set_cloud_voice), stringResource(R.string.set_cloud_voice_hint), s.cloudVoice) { v ->
-                    if (v) dialog = Dlg.VOICE_WARN else nav.updateSettings { it.copy(cloudVoice = false) }
-                }
+
             }
 
             SettingsSection(stringResource(R.string.sec_devices)) {
@@ -340,33 +355,26 @@ fun SettingsScreen(state: UiState, nav: NavController) {
         Dlg.VOICE_WARN -> androidx.compose.material3.AlertDialog(
             onDismissRequest = { dialog = Dlg.NONE },
             title = { Text(stringResource(R.string.voice_warn_title)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.voice_warn_text), style = MaterialTheme.typography.bodyMedium) } },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { nav.updateSettings { it.copy(cloudVoice = true) }; dialog = Dlg.NONE }) { Text(stringResource(R.string.voice_warn_allow), color = MaterialTheme.colorScheme.error) } },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(if (VoiceCloudConfig.current.selected == VoiceProvider.ELEVENLABS)
+                    R.string.voice_warn_eleven else R.string.voice_warn_text), style = MaterialTheme.typography.bodyMedium)
+            } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { if (!state.navigating && VoiceCloudConfig.configured) nav.updateSettings { it.copy(cloudVoice = true) }; dialog = Dlg.NONE }) { Text(stringResource(R.string.voice_warn_allow), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
         )
-        Dlg.VOICE_SERVER -> {
-            val prefs = ctx.getSharedPreferences("kq", android.content.Context.MODE_PRIVATE)
-            var url by rememberSaveable { mutableStateOf(VoiceCloudConfig.url) }
-            var token by rememberSaveable { mutableStateOf("") }
-            var bad by rememberSaveable { mutableStateOf(false) }
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { dialog = Dlg.NONE },
-                title = { Text(stringResource(R.string.set_voice_server)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.set_voice_server_info), style = MaterialTheme.typography.bodyMedium)
-                        androidx.compose.material3.OutlinedTextField(url, { url = it; bad = false }, singleLine = true, label = { Text(stringResource(R.string.set_server_url)) }, isError = bad, supportingText = { if (bad) Text(stringResource(R.string.set_server_https)) })
-                        androidx.compose.material3.OutlinedTextField(
-                            token, { token = it }, singleLine = true, label = { Text(stringResource(R.string.set_server_token)) },
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
-                        )
-                    }
-                },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { if (VoiceCloudConfig.save(prefs, url, token)) dialog = Dlg.NONE else bad = true }) { Text(stringResource(R.string.dlg_save)) } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
-            )
-        }
+        Dlg.VOICE_SERVER -> VoiceProviderDialog(
+            initial = VoiceCloudConfig.current,
+            save = { provider, address, secret, description ->
+                if (state.navigating) VoiceSave.INVALID
+                else {
+                    val prefs = ctx.getSharedPreferences("kq", android.content.Context.MODE_PRIVATE)
+                    val result = VoiceCloudConfig.save(prefs, provider, address, secret, description)
+                    if (result == VoiceSave.RECONSENT) nav.updateSettings { it.copy(cloudVoice = false) }
+                    result
+                }
+            },
+            dismiss = { dialog = Dlg.NONE },
+        )
         Dlg.CLOUD_WARN -> androidx.compose.material3.AlertDialog(
             onDismissRequest = { dialog = Dlg.NONE },
             title = { Text(stringResource(R.string.cloud_warn_title)) },

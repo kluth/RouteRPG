@@ -1041,12 +1041,12 @@
     <string name="cmp_nw">Nordwesten</string>
     <string name="set_composed_nav">Kurze Abbiegeansagen</string>
     <string name="set_composed_nav_hint">Baut Abbiegeansagen aus kurzen Bausteinen, in der aufgenommenen Stimme, wo es Aufnahmen gibt (sonst die Geräte-Stimme). Straßennamen ohne Aufnahme entfallen.</string>
-    <string name="set_voice_server">Stimmen-Server (Straßennamen)</string>
-    <string name="set_voice_server_info">Dein eigener Stimmen-Proxy (siehe tools/voice-proxy). Die Adresse muss mit https:// beginnen. Der Token bleibt auf diesem Gerät.</string>
+    <string name="set_voice_server">Stimmenanbieter (Straßennamen)</string>
+    <string name="set_voice_server_info">Verwende einen eigenen Stimmen-Server mit HTTPS. Der Zugangstoken geht nur an die eingetragene Adresse.</string>
     <string name="set_cloud_voice">Kilo spricht Straßennamen (Cloud)</string>
-    <string name="set_cloud_voice_hint">Vor der Fahrt werden die Straßennamen deiner Route an deinen Stimmen-Server gesendet, der sie mit ElevenLabs erzeugt. Standardmäßig aus.</string>
+    <string name="set_cloud_voice_hint">Straßennamen für die Route beim ausgewählten Anbieter vertonen. Standardmäßig aus.</string>
     <string name="voice_warn_title">Straßennamen an die Cloud senden?</string>
-    <string name="voice_warn_text">Vor jeder Fahrt sendet die App die Namen der Straßen deiner Route (zum Beispiel „Hauptstraße“) an den Stimmen-Server, den du eingetragen hast. Dieser leitet sie an ElevenLabs weiter, um die Aufnahmen zu erzeugen. Deine Position, die Namen deiner Kinder und andere Daten werden nicht gesendet. Die Aufnahmen liegen auf diesem Handy und auf deinem Server. Erlaube das nur, wenn du den Server selbst betreibst und die Bedingungen von ElevenLabs akzeptierst.</string>
+    <string name="voice_warn_text">Die App sendet Straßennamen deiner Route an den eigenen Server, damit dieser sie vertont. Keine GPS-Koordinaten, keine Mikrofonaufnahmen. Speichere und verarbeite die Daten auf deinem Server nur wie vorgesehen. Die fertigen Clips bleiben zur Wiedergabe in der App.</string>
     <string name="voice_warn_allow">Erlauben</string>
     <string name="voicepack_progress">Kilos Straßennamen: %1$d von %2$d</string>
     <string name="voicepack_ready">Kilos Straßennamen: bereit</string>
@@ -1064,4 +1064,16 @@
     <string name="home_active_trip">Aktuelle Reise</string>
     <string name="home_search_destination">Ziel suchen</string>
     <string name="plan_lodging_local_only">Hier wird nichts gebucht. Die Unterkunft wird nur in deinem Reiseplan gespeichert.</string>
+    <string name="voice_provider_eleven">ElevenLabs</string>
+    <string name="voice_provider_custom">Eigener Server</string>
+    <string name="voice_id">Stimm-ID</string>
+    <string name="voice_api_key">Persönlicher ElevenLabs-API-Key</string>
+    <string name="voice_description">Beschreibung der Stimme (optional)</string>
+    <string name="voice_description_hint">Zum Beispiel: warm, ruhig und gut verständlich. Bleibt auf diesem Gerät.</string>
+    <string name="voice_secret_saved">Bereits hinterlegt. Leer lassen, um den bisherigen Zugang zu behalten.</string>
+    <string name="voice_eleven_info">Gib eine Stimm-ID und deinen eigenen ElevenLabs-Schlüssel ein. Speichern allein sendet nichts.</string>
+    <string name="voice_eleven_invalid">Prüfe Stimm-ID und Zugang. Die ID enthält nur Buchstaben, Ziffern, Bindestrich oder Unterstrich.</string>
+    <string name="voice_key_storage_error">Der Schlüssel konnte nicht geschützt gespeichert werden. Es wurde nichts geändert.</string>
+    <string name="voice_warn_eleven">Die App sendet Straßennamen deiner Route an ElevenLabs, um Audio zu erstellen. Es werden keine GPS-Koordinaten, Mikrofonaufnahmen oder deine Stimm-Beschreibung gesendet. Die Aufrufe können dein ElevenLabs-Kontingent nutzen. Die Clips werden lokal für die Wiedergabe gespeichert.</string>
+    <string name="voice_provider_section">Ton &amp; Sprache</string>
 </resources>

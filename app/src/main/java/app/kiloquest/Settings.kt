@@ -107,6 +107,12 @@ internal object SettingsStore {
         )
     }
 
+    fun isCloudVoiceAllowed(p: SharedPreferences) = p.getBoolean(P + "cloud_voice", false)
+
+    fun putCloudVoice(editor: SharedPreferences.Editor, allowed: Boolean) {
+        editor.putBoolean(P + "cloud_voice", allowed)
+    }
+
     fun save(p: SharedPreferences, s: AppSettings) {
         p.edit()
             .putString(P + "theme", s.theme.name)

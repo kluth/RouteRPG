@@ -634,11 +634,12 @@ class NavController(private val app: Application) : KidsActions {
         voicePackJob?.cancel()
         val s = _state.value.settings
         val lang = SpokenLang.of(Locale.getDefault().language)
-        if (!s.cloudVoice || !s.composedNavVoice || lang == null || !VoiceCloudConfig.configured) {
+        val profile = VoiceCloudConfig.current
+        if (!s.cloudVoice || !s.composedNavVoice || lang == null || !profile.configured) {
             _state.update { it.copy(voicePack = VoicePackState()) }
             return
         }
-        val clips = NameClips(app)
+        val clips = NameClips(app, profile)
         val needed = VoicePack.neededNames(route, lang) { clips.has(lang.tag, it) }
         if (needed.isEmpty()) { _state.update { it.copy(voicePack = VoicePackState(VoicePackPhase.DONE)) }; return }
         _state.update { it.copy(voicePack = VoicePackState(VoicePackPhase.RUNNING, needed.size)) }
@@ -646,7 +647,9 @@ class NavController(private val app: Application) : KidsActions {
             var done = 0
             var failed = 0
             for (chunk in needed.chunked(3)) {
-                chunk.map { name -> async { name to VoiceCloud.fetchName(lang.tag, name) } }.awaitAll().forEach { (name, bytes) ->
+                chunk.map { name ->
+                    async { name to VoiceCloud.fetchName(profile, lang.tag, name) { SettingsStore.isCloudVoiceAllowed(prefs) } }
+                }.awaitAll().forEach { (name, bytes) ->
                     if (bytes != null) { clips.save(lang.tag, name, bytes); done++ } else failed++
                 }
                 _state.update { it.copy(voicePack = VoicePackState(VoicePackPhase.RUNNING, needed.size, done, failed)) }
@@ -2896,7 +2899,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Navigationsansage aus Bausteinen: mit aufgenommenen Clips, wenn ALLE Teile vorhanden sind, sonst als Text per Sprachausgabe. */
     private fun speakSpoken(s: Spoken) {
         if (!_state.value.settings.naviVoice) return
-        if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots)) { speak(s.text); return }
+        if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots, VoiceCloudConfig.current.takeIf { _state.value.settings.cloudVoice && it.configured })) { speak(s.text); return }
         if (foreignActive) endForeign()
         tts?.stop()
         arbiter.navSpoken(System.currentTimeMillis())

@@ -44,17 +44,18 @@ class KiloVoicePlayer(private val context: Context) {
     }
 
     /**
-     * Spielt Slots einer Navigationsansage: Bausteine aus den Assets, Namen aus dem Cache (`filesDir/voice_cache/<lang>/<hash>.ogg`,
+     * Spielt Slots einer Navigationsansage: Bausteine aus den Assets, Namen aus dem anbietergetrennten Cache (
      * siehe Spec 016). Nur wenn ALLE Teile vorhanden sind; sonst false und nichts wird eingereiht.
      */
-    fun playSlots(slots: List<app.kiloquest.nav.Slot>): Boolean {
+    internal fun playSlots(slots: List<app.kiloquest.nav.Slot>, profile: VoiceProfiles?): Boolean {
         val lang = Locale.getDefault().language
         // Namen ohne Aufnahme (z. B. noch kein Pro-Fahrt-Paket) entfallen samt "auf die": Kilo spricht dann ohne Strassenname
-        val usable = app.kiloquest.nav.dropMissingNames(slots) { exists(nameFile(lang, it).path) }
+        val clips = profile?.let { NameClips(context, it) }
+        val usable = app.kiloquest.nav.dropMissingNames(slots) { clips?.has(lang, it) == true }
         val paths = usable.map { slot ->
             when (slot) {
                 is app.kiloquest.nav.Slot.Clip -> "kilo_voice/$lang/${slot.id}.ogg"
-                is app.kiloquest.nav.Slot.Name -> nameFile(lang, slot.text).path
+                is app.kiloquest.nav.Slot.Name -> clips?.file(lang, slot.text)?.path ?: return false
             }
         }
         return enqueue(paths)
@@ -78,8 +79,6 @@ class KiloVoicePlayer(private val context: Context) {
         queue.clear()
         release()
     }
-
-    private fun nameFile(lang: String, text: String) = java.io.File(context.filesDir, "voice_cache/$lang/${app.kiloquest.nav.VoicePack.nameHash(text)}.mp3")
 
     private fun isFile(path: String) = path.startsWith("/")
 
