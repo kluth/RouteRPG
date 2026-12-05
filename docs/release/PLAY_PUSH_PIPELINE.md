@@ -70,7 +70,7 @@ Builds sind kein Produktionsnachweis.
    Workflow/Test-/Publish-Dateien sind Voraussetzung. Die vorliegenden
    Upload-Key-Secrets `KILO_KEYSTORE_*` bleiben für die Signatur, ohne statische
    Play-API-Zugangsdaten. Die Deploy-Jobs beziehen 15-minütige OAuth-Tokens.
-5. Zuerst `PLAY_CORE_PREFLIGHT=true` als Repository-Variable setzen, nicht
+5. Zuerst `PLAY_CORE_PREFLIGHT=true` im geschützten Environment `play-core` setzen, nicht
    `PLAY_CORE_ENABLED`. Ein gezielter Push prüft Identität und Tracks über
    einen temporären Edit, der wieder verworfen wird. Kein Upload/Commit.
    Erst nach erfolgreichem Preflight, Kontrolle des Veröffentlichungsbereichs
@@ -85,7 +85,7 @@ Builds sind kein Produktionsnachweis.
 7. Produktion bleibt aus, bis Play-Produktionszugang, Store-Eintrag,
    Pflichtangaben und die projektbezogenen Akzeptanzprüfungen nachweislich
    erfüllt sind. Dann `PLAY_PUBLIC_READY=true` im Production-Environment und
-   `PLAY_PRODUCTION_ENABLED=true` im Repository. Danach sind grüne Tests und
+   `PLAY_PRODUCTION_ENABLED=true` im Production-Environment. Danach sind grüne Tests und
    Akzeptanzkriterien die Freigabe; kein manueller Release-Klick im Workflow.
 
 ## Versionen, Umstellung, Not-Aus
