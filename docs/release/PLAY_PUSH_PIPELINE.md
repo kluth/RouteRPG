@@ -2,9 +2,13 @@
 
 | Exakter Branch | Pfad | Play-Ziel |
 |---|---|---|
-| `release/kiloquest-0.2.0` | Tests → signiertes Handy-Bundle → Core | `qa` |
-| `feature/wearos-pause-planner` | Tests → signiertes Uhren-Bundle → Core | `wear:qa` |
+| `release/kiloquest-0.2.0` | Tests → signiertes Handy-Bundle → Core | `internal` |
+| `feature/wearos-pause-planner` | Tests → signiertes Uhren-Bundle → Core | `wear:internal` |
 | `release/production` | erfolgreiches Telefon-Core-Bundle desselben SHA nachweisen → übernehmen | `production` |
+
+Die Track-IDs sind für dieses Paket per Play-API bestätigt: `internal` hatte Handy-Build 21,
+`wear:internal` hatte Wear-Build 20. `qa` und `wear:qa` lieferten dagegen
+HTTP 404. Kein automatischer Alias-Fallback und keine Console-ID als API-Ziel.
 
 Kein Release durch PRs, Tags, Workflow-Eingaben oder beliebige Branches. Die Pipeline
 serialisiert Push-Läufe für das ganze Paket, mit der GitHub-Warteschlange bis
