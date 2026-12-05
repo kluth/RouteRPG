@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -92,6 +94,26 @@ class SettingsMenuTest {
             assertFalse(nav.state.value.settingsScreen)
             assertEquals(before.copy(avoidTolls = !before.avoidTolls), SettingsStore.load(prefs))
         }
+    }
+
+    @Test
+    fun privacyStatementOpensOnlyAfterExplicitBrowserAction() {
+        val nav = NavController(rule.activity.application)
+        val opened = mutableListOf<String>()
+        val fakeHandler = object : UriHandler {
+            override fun openUri(uri: String) { opened += uri }
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalUriHandler provides fakeHandler) {
+                KiloQuestTheme(dark = false) { SettingsScreen(UiState(), nav) }
+            }
+        }
+        open("DATA")
+        text(R.string.set_privacy).performScrollTo().performClick()
+        text(R.string.privacy_open_browser).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(opened.isEmpty()) }
+        text(R.string.privacy_open_browser).performClick()
+        rule.runOnIdle { assertEquals(listOf("https://kluth.github.io/RouteRPG/datenschutz/"), opened) }
     }
 
     @Test

@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -98,6 +99,8 @@ private fun SettingsDestination(page: SettingsPage, onSelect: (SettingsPage) -> 
         }
     }
 }
+
+internal const val PRIVACY_POLICY_URL = "https://kluth.github.io/RouteRPG/datenschutz/"
 
 private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OFFLINE, RECENTS, MEMORY, RESET, PRIVACY, LICENSES, SERVER, POWER, STORAGE, VOICE_HELP, APP_ICON, NAMES, SELFTEST, VOICE_SERVER, VOICE_WARN }
 
@@ -548,7 +551,23 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
             )
         }
-        Dlg.PRIVACY -> InfoDialog(stringResource(R.string.set_privacy), stringResource(R.string.privacy_text), close) { dialog = Dlg.NONE }
+        Dlg.PRIVACY -> {
+            val uriHandler = LocalUriHandler.current
+            InfoDialog(
+                stringResource(R.string.set_privacy),
+                stringResource(R.string.privacy_text),
+                close,
+                extraAction = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        try {
+                            uriHandler.openUri(PRIVACY_POLICY_URL)
+                        } catch (_: IllegalArgumentException) {
+                            android.widget.Toast.makeText(ctx, R.string.privacy_browser_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(stringResource(R.string.privacy_open_browser)) }
+                },
+            ) { dialog = Dlg.NONE }
+        }
         Dlg.LICENSES -> InfoDialog(stringResource(R.string.set_licenses), stringResource(R.string.licenses_text), close) { dialog = Dlg.NONE }
     }
 }

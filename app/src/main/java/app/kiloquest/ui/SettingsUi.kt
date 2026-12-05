@@ -113,11 +113,18 @@ fun ConfirmDialog(title: String, message: String, confirmLabel: String, cancelLa
 
 /** Langer Hinweistext (Datenschutz, Lizenzen) in einem scrollbaren Dialog. */
 @Composable
-fun InfoDialog(title: String, text: String, closeLabel: String, onDismiss: () -> Unit) {
+fun InfoDialog(
+    title: String,
+    text: String,
+    closeLabel: String,
+    extraAction: (@Composable () -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(text, style = MaterialTheme.typography.bodyMedium) } },
         confirmButton = { TextButton(onClick = onDismiss) { Text(closeLabel) } },
+        dismissButton = extraAction,
     )
 }
