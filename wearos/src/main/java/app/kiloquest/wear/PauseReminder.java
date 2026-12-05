@@ -19,12 +19,23 @@ public final class PauseReminder extends BroadcastReceiver {
     static final String BREAK = "break";
     static final String ALERTS = "alerts";
     private static final String DUE = "app.kiloquest.wear.REMINDER_DUE";
-    private static final String CHANNEL = "travel_break";
+    static final String CHANNEL = "travel_break";
     private static final int NOTIFICATION_ID = 101;
 
+    static boolean hasRuntimePermission(Context ctx) {
+        return Build.VERSION.SDK_INT < 33
+            || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    static ReminderAvailability availability(Context ctx) {
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        return ReminderAvailability.resolve(hasRuntimePermission(ctx) && manager.areNotificationsEnabled(),
+            channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+    }
+
     static boolean canNotify(Context ctx) {
-        return (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-            && ctx.getSystemService(NotificationManager.class).areNotificationsEnabled();
+        return availability(ctx) == ReminderAvailability.AVAILABLE;
     }
 
     private static PendingIntent alarm(Context ctx, long end, int flags) {
@@ -40,11 +51,17 @@ public final class PauseReminder extends BroadcastReceiver {
             existing.cancel();
         }
         ctx.getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
+        armFuture(ctx);
+    }
+
+    /** Re-arm a still-future user-enabled reminder without clearing an existing notification. */
+    static void armFuture(Context ctx) {
         var state = ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE);
         long end = state.getLong(END, 0);
         if (state.getBoolean(ALERTS, false) && canNotify(ctx) && end > System.currentTimeMillis()) {
             // Inexact by design: no exact-alarm permission or background health access.
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(ctx, end, PendingIntent.FLAG_UPDATE_CURRENT));
+            ctx.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end,
+                alarm(ctx, end, PendingIntent.FLAG_UPDATE_CURRENT));
         }
     }
 

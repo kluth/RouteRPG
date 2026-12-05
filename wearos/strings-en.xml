@@ -1,8 +1,16 @@
 <resources>
     <string name="app_name">Kilo Quest</string>
+    <string name="pause_tile_provider">Kilo Quest: Break planner</string>
+    <string name="pause_tile_title">Break planner</string>
+    <string name="pause_tile_open">Open</string>
+    <string name="pause_tile_intervals">Intervals</string>
+    <string name="pause_tile_open_description">Open break planner</string>
     <string name="timer_idle">Plan your breaks</string>
     <string name="start_travel">Start travel interval</string>
     <string name="start_break">Start break</string>
+    <string name="one_off_break">One-off break</string>
+    <string name="one_off_break_start">Start %1$d min break</string>
+    <string name="start_short_break">Short break · 5 min</string>
     <string name="stop_timer">End timer</string>
     <string name="travel_length">Travel: %1$d min</string>
     <string name="break_length">Break: %1$d min</string>
@@ -14,6 +22,10 @@
     <string name="reminders_on">Reminders: on</string>
     <string name="reminders_off">Reminders: off</string>
     <string name="reminder_note">The system may delay notifications.</string>
+    <string name="reminder_app_blocked">App notifications are blocked by the watch.</string>
+    <string name="reminder_channel_blocked">Pause reminders are blocked in the watch settings.</string>
+    <string name="reminder_settings">Notification settings</string>
+    <string name="reminder_settings_unavailable">Notification settings could not open.</string>
     <string name="pulse_hint">Pulse on request only. Does not change the timer.</string>
     <string name="read_pulse">Measure pulse</string>
     <string name="pulse_unavailable">No pulse reading available.</string>
@@ -24,6 +36,11 @@
     <string name="travel_phase">Time until break</string>
     <string name="break_phase">Break time remaining</string>
     <string name="extend_break">Extend break by 5 min</string>
+    <string name="pause_display_keep">Keep screen on for up to 5 min</string>
+    <string name="pause_display_release">Allow screen timeout</string>
+    <string name="interval_ends_at">Ends at %1$s</string>
+    <string name="reset_intervals">Restore default intervals</string>
+    <string name="intervals_reset">Defaults restored: %1$d min travel, %2$d min break.</string>
     <string name="plan_heading">Adjust intervals</string>
     <string name="pulse_heading">Optional pulse reading</string>
     <string name="timer_dash" translatable="false">–:–</string>
@@ -31,6 +48,10 @@
     <string name="duration_collapsed">Choices hidden</string>
     <string name="duration_expanded">Choices shown</string>
     <string name="duration_current">Current choice</string>
+    <string name="duration_disclosure_closed">%1$s ▾</string>
+    <string name="duration_disclosure_open">%1$s ▴</string>
+    <string name="duration_preset_value">%1$d min</string>
+    <string name="duration_preset_selected">✓ %1$d min</string>
     <string name="plan_next_break">Planned: %1$d min break</string>
     <string name="plan_next_travel">Planned: %1$d min travel</string>
     <string name="timer_spoken_join">%1$s and %2$s</string>

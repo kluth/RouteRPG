@@ -25,8 +25,8 @@ jobs:
           dest=$(mktemp -d)
           javac -d "$dest" wearos/src/main/java/app/kiloquest/wear/PausePlan.java wearos/PausePlanTest.java
           java -cp "$dest" app.kiloquest.wear.PausePlanTest
-      - name: Compile and lint the Wear OS debug app
-        run: ./gradlew -p wearos assembleDebug lintDebug
+      - name: Build, lint and run Wear OS unit tests
+        run: ./gradlew -p wearos assembleDebug lintDebug testDebugUnitTest
       - name: Build unsigned Wear OS App Bundle
         run: ./gradlew -p wearos bundleRelease
       - name: Sign and verify the Wear OS App Bundle

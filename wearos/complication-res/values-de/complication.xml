@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pause_complication_provider">Kilo Quest: Pausenplaner</string>
+    <string name="pause_complication_short">Pause</string>
+    <string name="pause_complication_description">Kilo Quest Pausenplaner öffnen</string>
+</resources>
