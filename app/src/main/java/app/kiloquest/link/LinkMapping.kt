@@ -7,17 +7,20 @@ import app.kiloquest.game.Quest
 import app.kiloquest.game.QuestKind
 import app.kiloquest.game.QuestType
 import app.kiloquest.game.StickerBook
+import app.kiloquest.game.WikiStories
 
-fun Quest.toDto() = QuestDto(templateId, textKey, type.name, kind.name, optionKeys, args, points, triggerMeters)
+fun Quest.toDto(): QuestDto = WikiStories.forFamily(this).let { safe ->
+    QuestDto(safe.templateId, safe.textKey, safe.type.name, safe.kind.name, safe.optionKeys, safe.args, safe.points, safe.triggerMeters)
+}
 
 /** Auf dem Geraet: ohne richtige Antwort (die kommt erst im Feedback). */
-fun QuestDto.toQuest() = Quest(
+fun QuestDto.toQuest(): Quest = WikiStories.forFamily(Quest(
     templateId = templateId, textKey = textKey,
     type = runCatching { QuestType.valueOf(type) }.getOrDefault(QuestType.SPOTTING),
     triggerMeters = triggerMeters,
     kind = runCatching { QuestKind.valueOf(kind) }.getOrDefault(QuestKind.CHECK),
     optionKeys = optionKeys, correctIndex = -1, points = points, args = args,
-)
+))
 
 /** Zustand fuer ein gekoppeltes Geraet. [stopText] bereitet den Pausenort in der Sprache des Hauptgeraets auf. */
 fun UiState.toSnapshot(role: Role, yourPlayer: Int, seq: Long, stopText: (app.kiloquest.nav.RestStop) -> String): Snapshot = Snapshot(
@@ -98,7 +101,6 @@ fun UiState.toExtrasDto(): ExtrasDto = ExtrasDto(
     spotsSearched = spotsSearched,
     stopoverLabel = stopover?.label,
     stopoverArrived = stopover?.phase == app.kiloquest.StopoverPhase.ARRIVED,
-    stopoverStory = stopover?.story?.let { (it.title + ". " + it.text).take(700) },
     game = audioGame,
     seriesNext = seriesNext,
     seriesHeard = seriesHeard,

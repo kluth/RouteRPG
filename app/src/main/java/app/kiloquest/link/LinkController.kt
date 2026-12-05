@@ -1,6 +1,8 @@
 package app.kiloquest.link
 
 import android.app.Application
+import app.kiloquest.DeviceAudience
+import app.kiloquest.KiloQuestApp
 import app.kiloquest.KeepAliveService
 import app.kiloquest.NavController
 import app.kiloquest.game.AudioGameType
@@ -22,10 +24,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class DeviceUi(val device: Device, val connected: Boolean)
+data class PendingDeviceUi(val request: JoinRequest, val peer: BtHost.Peer)
+
+internal fun PendingDeviceUi.matches(currentRequest: JoinRequest?, currentPeer: BtHost.Peer?): Boolean =
+    peer === currentPeer && request == currentRequest
 
 data class LinkUi(
     val hosting: Boolean = false,
-    val pending: List<JoinRequest> = emptyList(),
+    val pending: List<PendingDeviceUi> = emptyList(),
     val devices: List<DeviceUi> = emptyList(),
 )
 
@@ -37,11 +43,14 @@ class LinkController(private val app: Application, private val nav: NavControlle
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("kiloquest_link", android.content.Context.MODE_PRIVATE)
     private val roster = DeviceRoster().also { it.restore(loadDevices()) }
-    private val host = BtHost(app, scope, this)
+    private fun adultMayHost() = (app as? KiloQuestApp)?.audience?.state?.value?.audience == DeviceAudience.ADULT
+    private val host = BtHost(app, scope, this, ::adultMayHost)
+    private val pendingPeers = HashMap<String, BtHost.Peer>()
 
     private val _state = MutableStateFlow(LinkUi(devices = devicesUi()))
     val state: StateFlow<LinkUi> = _state
 
+    private val pairingWindow = HostPairingWindow(android.os.SystemClock::elapsedRealtime)
     private var pushJob: Job? = null
     private var seq = 0L
     private val lastSent = HashMap<String, String>()
@@ -63,8 +72,15 @@ class LinkController(private val app: Application, private val nav: NavControlle
         }
     }
 
-    fun startHosting(): Boolean {
+    fun startHosting(discoverableSeconds: Int = 0): Boolean {
+        if (!adultMayHost()) return false
+        if (_state.value.hosting && host.isRunning) {
+            // The system granted visibility again; keep the current transport and state feed.
+            pairingWindow.grant(discoverableSeconds)
+            return true
+        }
         if (!host.start()) return false
+        pairingWindow.grant(discoverableSeconds)
         _state.update { it.copy(hosting = true) }
         KeepAliveService.start(app) // Prozess am Leben halten, auch wenn die App im Hintergrund ist
         pushJob?.cancel()
@@ -84,57 +100,134 @@ class LinkController(private val app: Application, private val nav: NavControlle
     }
 
     fun stopHosting() {
+        pairingWindow.clear()
         pushJob?.cancel(); pushJob = null
         host.stop()
+        pendingPeers.keys.forEach(roster::deny)
+        pendingPeers.clear()
         lastSent.clear(); lastRouteSent.clear(); lastPosSent.clear(); lastDriveSent.clear(); lastExtrasSent.clear()
-        _state.update { it.copy(hosting = false, devices = devicesUi()) }
+        _state.update { it.copy(hosting = false, pending = emptyList(), devices = devicesUi()) }
     }
 
-    fun approve(address: String, role: Role) {
+    private fun canPairNew() = pairingWindow.permitsNewGuest()
+
+    private fun canHost() = adultMayHost() && _state.value.hosting && host.isRunning
+
+    private fun clearDelivery(address: String) {
+        lastSent.remove(address); lastRouteSent.remove(address); lastPosSent.remove(address)
+        lastDriveSent.remove(address); lastExtrasSent.remove(address)
+    }
+
+    private fun dropPending(peer: BtHost.Peer) {
+        if (pendingPeers[peer.address] === peer) {
+            pendingPeers.remove(peer.address)
+            roster.deny(peer.address)
+        }
+    }
+
+    private fun isPending(request: PendingDeviceUi): Boolean {
+        val address = request.peer.address
+        return request.matches(roster.pendingRequests().firstOrNull { it.address == address }, pendingPeers[address])
+    }
+
+    fun approve(request: PendingDeviceUi, role: Role) {
+        if (!isPending(request)) return
+        val peer = request.peer
+        val address = peer.address
+        if (!canHost() || !host.isCurrent(peer) || !canPairNew()) {
+            deny(peer)
+            return
+        }
+        pendingPeers.remove(address)
         val d = roster.approve(address, role)
         if (d == null) {
-            host.send(address, HostMsg.Denied(DenyReason.FULL)); host.disconnect(address)
+            roster.deny(address)
+            host.send(peer, HostMsg.Denied(DenyReason.FULL))
+            host.disconnect(peer)
+        } else if (host.send(peer, HostMsg.Welcome(d.role, d.player))) {
+            saveDevices()
+            applyKidBands()
+            clearDelivery(address)
+            sendSnapshot(d, nav.state.value, peer)
         } else {
-            saveDevices(); applyKidBands()
-            host.send(address, HostMsg.Welcome(d.role, d.player))
-            sendSnapshot(d, nav.state.value)
+            // An unanswered request is not a durable pairing.
+            roster.remove(address)
+            host.disconnect(peer)
         }
         refresh()
     }
 
-    fun deny(address: String) {
-        roster.deny(address)
-        host.send(address, HostMsg.Denied(DenyReason.REFUSED)); host.disconnect(address)
+    fun deny(request: PendingDeviceUi) {
+        if (isPending(request)) deny(request.peer)
+    }
+
+    private fun deny(peer: BtHost.Peer) {
+        dropPending(peer)
+        host.send(peer, HostMsg.Denied(DenyReason.REFUSED))
+        host.disconnect(peer)
         refresh()
     }
 
     fun remove(address: String) {
-        roster.remove(address); saveDevices(); applyKidBands()
+        roster.remove(address)
+        pendingPeers.remove(address)
+        roster.deny(address)
+        saveDevices()
+        applyKidBands()
         host.disconnect(address)
-        lastSent.remove(address); lastRouteSent.remove(address); lastPosSent.remove(address); lastDriveSent.remove(address); lastExtrasSent.remove(address)
+        clearDelivery(address)
         refresh()
     }
 
     // --- BtHost.Callback (Threads: IO -> auf Main wechseln)
 
-    override fun onConnected(address: String) { scope.launch { refresh() } }
-
-    override fun onDisconnected(address: String) { scope.launch { lastSent.remove(address); lastRouteSent.remove(address); lastPosSent.remove(address); lastDriveSent.remove(address); lastExtrasSent.remove(address); refresh() } }
-
-    override fun onMessage(address: String, msg: ClientMsg) {
-        scope.launch { handle(address, msg) }
+    override fun onConnected(peer: BtHost.Peer) {
+        scope.launch {
+            if (!canHost() || !host.isCurrent(peer)) return@launch
+            pendingPeers[peer.address]?.takeIf { it !== peer }?.let(::dropPending)
+            refresh()
+        }
     }
 
-    private fun handle(address: String, msg: ClientMsg) {
+    override fun onDisconnected(peer: BtHost.Peer) {
+        scope.launch {
+            dropPending(peer)
+            if (host.welcomedPeer(peer.address) == null) clearDelivery(peer.address)
+            refresh()
+        }
+    }
+
+    override fun onListenerEnded() {
+        scope.launch { if (!host.isRunning) stopHosting() }
+    }
+
+    override fun onMessage(peer: BtHost.Peer, msg: ClientMsg) {
+        scope.launch { if (canHost() && host.isCurrent(peer)) handle(peer, msg) }
+    }
+
+    private fun handle(peer: BtHost.Peer, msg: ClientMsg) {
+        val address = peer.address
         if (msg is ClientMsg.Hello) {
+            pendingPeers[address]?.takeIf { it !== peer }?.let(::dropPending)
+            if (roster.device(address) == null && !canPairNew()) {
+                deny(peer)
+                return
+            }
             when (val r = roster.onHello(address, msg)) {
                 is DeviceRoster.HelloResult.Known -> {
-                    saveDevices(); applyKidBands()
-                    host.send(address, HostMsg.Welcome(r.device.role, r.device.player))
-                    sendSnapshot(r.device, nav.state.value)
+                    if (host.send(peer, HostMsg.Welcome(r.device.role, r.device.player))) {
+                        saveDevices()
+                        applyKidBands()
+                        clearDelivery(address)
+                        sendSnapshot(r.device, nav.state.value, peer)
+                    } else host.disconnect(peer)
                 }
-                is DeviceRoster.HelloResult.Rejected -> { host.send(address, HostMsg.Denied(r.reason)); host.disconnect(address) }
-                DeviceRoster.HelloResult.Pending -> Unit
+                is DeviceRoster.HelloResult.Rejected -> {
+                    dropPending(peer)
+                    host.send(peer, HostMsg.Denied(r.reason))
+                    host.disconnect(peer)
+                }
+                DeviceRoster.HelloResult.Pending -> pendingPeers[address] = peer
             }
             refresh()
             return
@@ -176,14 +269,13 @@ class LinkController(private val app: Application, private val nav: NavControlle
     }
 
     /** Reise-Extras nur an Beifahrer-Geraete, hoechstens alle 2 s und nur bei Aenderung. */
-    private fun sendExtras(d: Device, st: UiState) {
+    private fun sendExtras(d: Device, st: UiState, peer: BtHost.Peer) {
         if (d.role != Role.COPILOT) return
         val dto = st.toExtrasDto()
         val now = System.currentTimeMillis()
         val prev = lastExtrasSent[d.address]
         if (prev != null && (prev.second == dto || now - prev.first < 2_000)) return
-        lastExtrasSent[d.address] = now to dto
-        host.send(d.address, HostMsg.ExtrasMsg(dto))
+        if (host.send(peer, HostMsg.ExtrasMsg(dto))) lastExtrasSent[d.address] = now to dto
     }
 
     /** Antworten darf der Besitzer der Aufgabe; ist dessen Geraet nicht verbunden, jedes Kinder-Geraet. */
@@ -200,16 +292,15 @@ class LinkController(private val app: Application, private val nav: NavControlle
     }
 
     /** Route (vereinfacht) einmal je Neuberechnung und Position hoechstens einmal pro Sekunde und nur bei Bewegung. */
-    private fun sendMap(d: Device, st: UiState) {
+    private fun sendMap(d: Device, st: UiState, peer: BtHost.Peer) {
         val route = st.route
         val routeId = route?.let { routeId(it) } ?: 0L
         if (lastRouteSent[d.address] != routeId) {
-            lastRouteSent[d.address] = routeId
             val dto = route?.let {
                 val pts = it.line.slice(0.0, it.line.lengthMeters, MAP_POINTS)
                 RouteDto(routeId, PolylineCodec.encode(pts), it.lengthMeters, st.destination?.position?.lat, st.destination?.position?.lon)
             }
-            host.send(d.address, HostMsg.RouteMsg(dto))
+            if (host.send(peer, HostMsg.RouteMsg(dto))) lastRouteSent[d.address] = routeId
         }
         val p = st.position
         val dto = p?.let { PosDto(it.lat, it.lon, st.bearing, st.guidance?.alongMeters ?: 0.0, routeId) }
@@ -218,21 +309,19 @@ class LinkController(private val app: Application, private val nav: NavControlle
         val moved = prev == null || dto == null || haversine(LatLon(prev.lat, prev.lon), LatLon(dto.lat, dto.lon)) > 5.0 ||
             bearingChanged(prev.bearing, dto.bearing) || prev.routeId != dto.routeId
         if (moved && now - at >= 1_000) {
-            lastPosSent[d.address] = now to dto
-            host.send(d.address, HostMsg.PositionMsg(dto))
+            if (host.send(peer, HostMsg.PositionMsg(dto))) lastPosSent[d.address] = now to dto
         }
     }
 
     /** Fahrtstatus nur an Beifahrer-Geraete, grob gerundet, hoechstens alle 2 s und nur bei Aenderung. */
-    private fun sendDrive(d: Device, st: UiState) {
+    private fun sendDrive(d: Device, st: UiState, peer: BtHost.Peer) {
         if (d.role != Role.COPILOT) return
         val dto = st.toDriveDto()?.rounded()
         val now = System.currentTimeMillis()
         val (at, prev) = lastDriveSent[d.address] ?: (0L to null)
         if (dto == prev && lastDriveSent.containsKey(d.address)) return
         if (now - at < 2_000 && lastDriveSent.containsKey(d.address)) return
-        lastDriveSent[d.address] = now to dto
-        host.send(d.address, HostMsg.DriveMsg(dto))
+        if (host.send(peer, HostMsg.DriveMsg(dto))) lastDriveSent[d.address] = now to dto
     }
 
     private fun bearingChanged(a: Float?, b: Float?): Boolean = a != null && b != null && kotlin.math.abs(a - b) > 8f
@@ -240,20 +329,24 @@ class LinkController(private val app: Application, private val nav: NavControlle
     private fun routeId(r: Route): Long =
         (r.line.points.size * 1_000_003L) xor r.lengthMeters.toLong() xor (r.line.points.first().lat * 1e5).toLong()
 
-    private fun sendSnapshot(d: Device, st: UiState) {
-        if (d.address !in host.connectedAddresses()) return
-        sendMap(d, st)
-        sendDrive(d, st)
-        sendExtras(d, st)
+    private fun sendSnapshot(d: Device, st: UiState, peer: BtHost.Peer? = host.welcomedPeer(d.address)) {
+        if (!canHost() || peer == null || host.welcomedPeer(d.address) !== peer) return
+        sendMap(d, st, peer)
+        sendDrive(d, st, peer)
+        sendExtras(d, st, peer)
         val snap = st.toSnapshot(d.role, d.player, ++seq) { nav.stopText(it) }
         // Nur senden, wenn sich etwas geaendert hat (ohne die laufende Nummer verglichen)
         val key = snap.copy(seq = 0).toString()
         if (lastSent[d.address] == key) return
-        lastSent[d.address] = key
-        host.send(d.address, HostMsg.SnapshotMsg(snap))
+        if (host.send(peer, HostMsg.SnapshotMsg(snap))) lastSent[d.address] = key
     }
 
-    private fun refresh() { _state.update { it.copy(pending = roster.pendingRequests(), devices = devicesUi()) } }
+    private fun refresh() {
+        val pending = roster.pendingRequests().mapNotNull { req ->
+            pendingPeers[req.address]?.let { PendingDeviceUi(req, it) }
+        }
+        _state.update { it.copy(pending = pending, devices = devicesUi()) }
+    }
 
     private fun devicesUi(): List<DeviceUi> = roster.devices().map { DeviceUi(it, it.address in host.connectedAddresses()) }
 

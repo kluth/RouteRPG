@@ -3,7 +3,10 @@ package app.kiloquest.link
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,14 +25,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.fillMaxSize
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -71,14 +75,18 @@ fun LinkHostCard() {
     val ui by app.link.state.collectAsState()
     var error by remember { mutableStateOf(false) }
 
-    val discoverable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
-        error = !app.link.startHosting()
+    val discoverable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // Android returns the granted duration in seconds, or RESULT_CANCELED.
+        if (result.resultCode > 0) error = !app.link.startHosting(result.resultCode)
+    }
+    fun requestDiscoverability() {
+        error = runCatching {
+            discoverable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300))
+        }.isFailure
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         // Benachrichtigungen sind optional; nur Bluetooth muss erlaubt sein
-        if (BtHost.hasPermissions(ctx)) {
-            discoverable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300))
-        } else error = true
+        if (BtHost.hasPermissions(ctx)) requestDiscoverability() else error = true
     }
 
     SectionCard {
@@ -86,15 +94,16 @@ fun LinkHostCard() {
         Text(stringResource(R.string.link_host_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (error) Text(stringResource(R.string.link_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 
-        for (req in ui.pending) {
+        for (pending in ui.pending) {
+            val req = pending.request
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.link_request, req.name), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { app.link.approve(req.address, Role.KID) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.link_as_kid)) }
-                        Button(onClick = { app.link.approve(req.address, Role.COPILOT) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.link_as_copilot)) }
+                        Button(onClick = { app.link.approve(pending, Role.KID) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.link_as_kid)) }
+                        Button(onClick = { app.link.approve(pending, Role.COPILOT) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.link_as_copilot)) }
                     }
-                    TextButton(onClick = { app.link.deny(req.address) }) { Text(stringResource(R.string.link_deny)) }
+                    TextButton(onClick = { app.link.deny(pending) }) { Text(stringResource(R.string.link_deny)) }
                 }
             }
         }
@@ -111,19 +120,30 @@ fun LinkHostCard() {
                 TextButton(onClick = { app.link.remove(d.device.address) }) { Text(stringResource(R.string.link_remove), color = MaterialTheme.colorScheme.error) }
             }
         }
-        if (!ui.hosting) {
-            Button(
-                onClick = {
-                    error = false
-                    val toAsk = BtHost.permissionsToRequest(ctx)
-                    if (toAsk.isEmpty()) discoverable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300))
-                    else permissions.launch(toAsk.toTypedArray())
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) { Text(stringResource(R.string.link_start)) }
-        } else {
-            Text(stringResource(R.string.link_waiting), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = { app.link.stopHosting() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.link_stop)) }
+        LinkHostActions(
+            hosting = ui.hosting,
+            onStartPairing = {
+                error = false
+                val toAsk = BtHost.permissionsToRequest(ctx)
+                if (toAsk.isEmpty()) requestDiscoverability()
+                else permissions.launch(toAsk.toTypedArray())
+            },
+            onStopHosting = { app.link.stopHosting() },
+        )
+    }
+}
+
+@Composable
+internal fun LinkHostActions(hosting: Boolean, onStartPairing: () -> Unit, onStopHosting: () -> Unit) {
+    // Visibility expiry must not force existing peers off the RFCOMM listener.
+    if (hosting) Text(stringResource(R.string.link_waiting), style = MaterialTheme.typography.bodyMedium)
+    Button(
+        onClick = onStartPairing,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+    ) { Text(stringResource(R.string.link_start)) }
+    if (hosting) {
+        OutlinedButton(onClick = onStopHosting, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.link_stop))
         }
     }
 }
@@ -135,13 +155,57 @@ fun LinkClientCard(ageBand: AgeBand) {
     val app = ctx.applicationContext as KiloQuestApp
     val client = app.linkClient
     val cs by client.state.collectAsState()
-    val nearby by client.nearby.collectAsState()
+    val cdm = client.companions
     var error by remember { mutableStateOf(false) }
-
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-        if (BtHost.hasPermissions(ctx)) client.scan() else error = true
-    }
+    var selecting by remember { mutableStateOf(false) }
+    var chooserRegistration by remember { mutableStateOf<ActivityResultLauncher<IntentSenderRequest>?>(null) }
+    val registry = LocalActivityResultRegistryOwner.current?.activityResultRegistry
+    var selectedForPermission by remember { mutableStateOf<String?>(null) }
+    var knownHosts by remember { mutableStateOf(client.associatedHosts()) }
     val deviceName = remember { android.os.Build.MODEL ?: "KiloQuest" }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val address = selectedForPermission
+        selectedForPermission = null
+        knownHosts = client.associatedHosts()
+        if (address != null) {
+            if (BtHost.canConnect(ctx) && cdm.isAssociated(address)) {
+                client.connect(address, deviceName, ageBand.name)
+            } else error = true
+        }
+    }
+
+    fun connectSelected(address: String) {
+        if (!cdm.isAssociated(address)) {
+            error = true
+            knownHosts = client.associatedHosts()
+            return
+        }
+        val ask = BtHost.connectPermissions(ctx)
+        if (ask.isEmpty()) client.connect(address, deviceName, ageBand.name)
+        else {
+            selectedForPermission = address
+            if (runCatching { permissions.launch(ask.toTypedArray()) }.isFailure) {
+                selectedForPermission = null
+                error = true
+            }
+        }
+    }
+
+    val useSelection by rememberUpdatedState<(String) -> Unit> { address -> connectSelected(address) }
+
+    fun closeChooser() {
+        chooserRegistration?.unregister()
+        chooserRegistration = null
+        selecting = false
+    }
+
+    DisposableEffect(cdm, registry) {
+        onDispose {
+            chooserRegistration?.unregister()
+            cdm.cancel()
+        }
+    }
 
     SectionCard {
         Text(stringResource(R.string.link_client_title), style = MaterialTheme.typography.titleSmall)
@@ -164,16 +228,46 @@ fun LinkClientCard(ageBand: AgeBand) {
         )
         if (cs.status == ClientStatus.IDLE || cs.status == ClientStatus.REFUSED || cs.status == ClientStatus.FULL || cs.status == ClientStatus.VERSION) {
             OutlinedButton(
+                enabled = !selecting && selectedForPermission == null,
                 onClick = {
                     error = false
-                    val toAsk = BtHost.permissionsToRequest(ctx)
-                    if (toAsk.isEmpty()) client.scan() else permissions.launch(toAsk.toTypedArray())
+                    selecting = true
+                    cdm.begin(onChooser = { id, sender ->
+                        if (registry == null) {
+                            cdm.cancel()
+                            closeChooser()
+                            error = true
+                        } else {
+                            // One key per attempt. A canceled or stale picker result never
+                            // consumes another attempt's authorization.
+                            try {
+                                chooserRegistration = registry.register(
+                                    "kiloquest-companion-" + java.util.UUID.randomUUID(),
+                                    ActivityResultContracts.StartIntentSenderForResult(),
+                                ) { result ->
+                                    closeChooser()
+                                    val address = cdm.finish(id, result.resultCode, result.data)
+                                    if (address != null) useSelection(address)
+                                    else if (result.resultCode == Activity.RESULT_OK) error = true
+                                }
+                                chooserRegistration?.launch(IntentSenderRequest.Builder(sender).build())
+                            } catch (_: RuntimeException) {
+                                cdm.cancel()
+                                closeChooser()
+                                error = true
+                            }
+                        }
+                    }, onFailure = {
+                        closeChooser()
+                        error = true
+                    })
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.link_search)) }
-            for (d in nearby) {
-                TextButton(onClick = { client.connect(d.address, deviceName, ageBand.name) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(d.name + if (d.bonded) "" else "  (" + stringResource(R.string.link_new) + ")")
+            for (host in knownHosts) {
+                TextButton(onClick = { connectSelected(host.address) }, enabled = !selecting && selectedForPermission == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(host.name)
                 }
             }
         } else {

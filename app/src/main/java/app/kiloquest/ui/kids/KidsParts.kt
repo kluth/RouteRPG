@@ -1,5 +1,6 @@
 package app.kiloquest.ui.kids
 
+import app.kiloquest.speakLocal
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -304,5 +305,5 @@ fun rememberSpeaker(): (String) -> Unit {
         holder[0] = android.speech.tts.TextToSpeech(ctx) { status -> ready[0] = status == android.speech.tts.TextToSpeech.SUCCESS }
         onDispose { holder[0]?.stop(); holder[0]?.shutdown(); holder[0] = null; ready[0] = false }
     }
-    return { text -> if (ready[0]) holder[0]?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "kq-kids-read") }
+    return { text -> if (ready[0]) holder[0]?.speakLocal(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, "kq-kids-read") }
 }

@@ -317,9 +317,9 @@ private fun BottomBar(state: UiState, nav: KidsActions, style: KidsStyle, onOpen
     val alarm = state.toilet?.phase.let { it != null && it != ToiletPhase.NONE }
     val deb = rememberDebouncer("bar")
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        if (sent && !alarm) Text(stringResource(R.string.kids_toilet_wait), Modifier.padding(bottom = 6.dp).politeLive(), style = kidsText(16, androidx.compose.ui.text.font.FontWeight.Bold), color = style.text)
+        if (sent && !alarm && (!state.localDevice || state.canRequestLocalToilet)) Text(stringResource(R.string.kids_toilet_wait), Modifier.padding(bottom = 6.dp).politeLive(), style = kidsText(16, androidx.compose.ui.text.font.FontWeight.Bold), color = style.text)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BarButton(
+            if (!state.localDevice || state.canRequestLocalToilet) BarButton(
                 stringResource(R.string.kids_bar_toilet), { if (!alarm && !sent && !state.linkLost) { sent = true; nav.requestToilet() } }, style, Modifier.weight(1f),
                 icon = painterResource(R.drawable.ic_wc),
                 container = if (alarm) AlarmYellow else MaterialTheme.colorScheme.errorContainer,
@@ -369,7 +369,7 @@ internal fun KidsMore(
                     StickerGrid(StickerBook.ALL, state.album, size = 64.dp)
                 }
                 "plates" -> PlatesSection(style)
-                "wildlife" -> WildlifeSection(state, style)
+                "wildlife" -> WildlifeSection(style)
                 "sky" -> SkySection(state, style)
                 "animal_memory" -> AnimalMemorySection(style)
                 "games" -> {
@@ -417,7 +417,6 @@ internal fun KidsMore(
                         add(Triple("🌙", R.string.kids_tile_sky) { section = "sky" })
                         add(Triple("🦊", R.string.kids_tile_figure) { onPickAvatar() })
                         add(Triple("🗺️", R.string.kids_bar_map) { onOpenMap() })
-                        if (!state.remote) add(Triple("📖", R.string.kids_tile_story) { nav.tellStory(); onClose() })
                     }
                     tiles.chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -433,7 +432,7 @@ internal fun KidsMore(
                 }
             }
         }
-        HoldToLeave(stringResource(R.string.kids_hold_to_leave), stringResource(R.string.kids_hold_hint), style, onDone = { nav.showKids(false) })
+        if (!state.localDevice || state.canLeaveLocalKids) HoldToLeave(stringResource(R.string.kids_hold_to_leave), stringResource(R.string.kids_hold_hint), style, onDone = { nav.showKids(false) })
     }
 }
 

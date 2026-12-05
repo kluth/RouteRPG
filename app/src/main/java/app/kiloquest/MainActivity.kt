@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import app.kiloquest.link.toUiState as toUiStateFor
 import app.kiloquest.ui.EtaBar
+import app.kiloquest.ui.KiloQuestTheme
+import app.kiloquest.ui.EmergencyDialog
 import app.kiloquest.ui.QuestsPill
 import app.kiloquest.ui.LaneStrip
 import app.kiloquest.ui.ManeuverCard
@@ -107,40 +109,53 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Unter Android 15 ist Edge-to-Edge Pflicht; die Oberflaeche haelt selbst Abstand zu den Systemleisten
         enableEdgeToEdge()
-        MapLibre.getInstance(this)
-        (application as KiloQuestApp).link.resumeIfPaired()
+        val app = application as KiloQuestApp
         if (savedInstanceState == null) deliverIntent(intent)
         setContent {
-            // Benachrichtigungen (Android 13+): damit die Anzeige "Navigation laeuft" sichtbar ist; optional
-            val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-            val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                if (it) vm.startLocationUpdates()
-                if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            LaunchedEffect(Unit) {
-                if (vm.hasLocationPermission()) vm.startLocationUpdates()
-                else launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-            val settings by vm.state.collectAsState()
-            val dark = when (settings.settings.theme) {
+            val access by app.audience.state.collectAsState()
+            val ui by vm.state.collectAsState()
+            val dark = when (ui.settings.theme) {
                 ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            app.kiloquest.ui.KiloQuestTheme(dark = dark) {
-                AppScreen(vm)
-                // Notfall-Karte liegt ueber jedem Bildschirm (auch per Sprachbefehl erreichbar)
-                app.kiloquest.ui.EmergencyDialog(settings, vm)
+            KiloQuestTheme(dark = dark) {
+                if (access.allowsNetwork) {
+                    OnlineLocation(app)
+                    AppScreen(vm)
+                    EmergencyDialog(ui, vm)
+                } else {
+                    LocalDeviceScreen(app, ui, access, vm)
+                }
             }
         }
+    }
+
+    @Composable
+    private fun OnlineLocation(app: KiloQuestApp) {
+        val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (app.audience.allowsNetwork) {
+                if (vm.hasLocationPermission()) vm.startLocationUpdates()
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        LaunchedEffect(Unit) {
+            app.link.resumeIfPaired()
+            if (vm.hasLocationPermission()) vm.startLocationUpdates()
+            else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+
     }
 }
 
 @Composable
 private fun AppScreen(vm: NavController) {
     val state by vm.state.collectAsState()
+    val context = LocalContext.current
+    remember(context) { MapLibre.getInstance(context.applicationContext) }
     // Waehrend der Navigation bleibt das Display an
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(state.navigating, state.settings.keepScreenOn) {
@@ -156,7 +171,7 @@ private fun AppScreen(vm: NavController) {
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .imePadding(),
     ) {
-        MapScreen(
+        if (!state.kidsScreen) MapScreen(
             route = state.route?.line?.points,
             position = state.position,
             follow = state.navigating,

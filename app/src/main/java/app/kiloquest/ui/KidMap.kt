@@ -372,28 +372,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawEmoji(
     c.restore()
 }
 
-/**
- * Karte fuer Kinder: echte Kacheln, wenn gewuenscht und Position bekannt, sonst (oder ohne Netz) die schematische Karte.
- * Die Namen und Urheberrechte der Kartendaten stehen sichtbar dabei.
- */
+/** Child map renders the already available route locally, without tile requests. */
 @Composable
-fun KidMapView(state: UiState, mode: MapMode, modifier: Modifier = Modifier, interactive: Boolean = false) {
-    var failed by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    // Neuer Versuch, wenn der Nutzer "Echte Karte" erneut waehlt
-    androidx.compose.runtime.LaunchedEffect(state.realMap) { if (state.realMap) failed = false }
-    if (state.realMap && state.position != null && !failed) {
-        Box(modifier) {
-            KidTileMap(state, mode, Modifier.fillMaxSize(), interactive) { failed = true }
-            Text(
-                stringResource(R.string.map_attribution),
-                Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
-                color = Color(0xFF14171A),
-            )
-        }
-    } else {
-        KidMap(state, mode, modifier)
-    }
+fun KidMapView(state: UiState, mode: MapMode, modifier: Modifier = Modifier) {
+    KidMap(state, mode, modifier)
 }
 
 /** Kleine Karte mit Vollbild-Knopf und Figur-Wahl; sonst ruhig, nur auf Wunsch gross. */
@@ -434,20 +416,15 @@ fun AvatarBadge(avatar: String, onClick: () -> Unit, modifier: Modifier = Modifi
 
 /** Vollbild-Karte auf Wunsch: Umgebung oder ganze Route, Figur waehlen, schliessen. */
 @Composable
-fun KidMapFull(state: UiState, onClose: () -> Unit, onPickAvatar: () -> Unit, onRealMap: (Boolean) -> Unit = {}) {
+fun KidMapFull(state: UiState, onClose: () -> Unit, onPickAvatar: () -> Unit) {
     var mode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(MapMode.FOLLOW) }
     androidx.activity.compose.BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
-            KidMapView(state, mode, Modifier.fillMaxSize(), interactive = true)
+            KidMapView(state, mode, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.TopCenter).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mode == MapMode.FOLLOW, onClick = { mode = MapMode.FOLLOW }, label = { Text(stringResource(R.string.map_mode_near)) })
                 FilterChip(selected = mode == MapMode.OVERVIEW, onClick = { mode = MapMode.OVERVIEW }, label = { Text(stringResource(R.string.map_mode_route)) })
-            }
-            // Echte Karte oder schematische Skizze (ohne Internet)
-            Row(Modifier.align(Alignment.TopCenter).padding(top = 64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = state.realMap, onClick = { onRealMap(true) }, label = { Text(stringResource(R.string.map_style_real)) })
-                FilterChip(selected = !state.realMap, onClick = { onRealMap(false) }, label = { Text(stringResource(R.string.map_style_sketch)) })
             }
             val size = mapButtonSize(state.ageBand)
             MapRoundButton(R.drawable.ic_close, stringResource(R.string.map_close), onClose, Modifier.align(Alignment.TopEnd).padding(12.dp), size)

@@ -124,7 +124,9 @@ class SettingsMenuTest {
             KiloQuestTheme(dark = false) { SettingsScreen(state.copy(navigating = true), nav) }
         }
         open("VOICE")
-        text(R.string.set_cloud_voice).performScrollTo().assertIsNotEnabled()
+        text(R.string.voice_output_local_only).performScrollTo().assertIsDisplayed()
+        text(R.string.set_cloud_voice).assertDoesNotExist()
+        text(R.string.set_voice_server).assertDoesNotExist()
         rule.onNodeWithText("Speech recognition without offline pack").assertDoesNotExist()
         rule.onNodeWithText("Spracherkennung ohne Offline-Paket").assertDoesNotExist()
         page("VOICE").assertIsDisplayed()
