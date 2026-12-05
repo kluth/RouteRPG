@@ -42,8 +42,6 @@ import app.kiloquest.game.QuestGenerator
 import app.kiloquest.game.QuestType
 import app.kiloquest.game.LanguageCourse
 import app.kiloquest.game.LanguageCourses
-import app.kiloquest.game.Aurora
-import app.kiloquest.game.AuroraChance
 import app.kiloquest.game.Moon
 import app.kiloquest.game.NatureSpotting
 import app.kiloquest.game.PlaneSpotting
@@ -51,7 +49,6 @@ import app.kiloquest.game.Sun
 import app.kiloquest.game.Phrase
 import app.kiloquest.game.QuestKind
 import app.kiloquest.game.RouteFacts
-import app.kiloquest.game.Story
 import app.kiloquest.game.WikiStories
 import app.kiloquest.game.Sticker
 import app.kiloquest.game.StickerBook
@@ -181,7 +178,7 @@ fun weatherConditionRes(c: WeatherCondition): Int = when (c) {
 enum class StopoverPhase { HEADING, ARRIVED }
 
 /** Zwischenstopp: Ziel ist der Stopp, danach geht es mit "Weiter" zum urspruenglichen Ziel. */
-data class StopoverState(val label: String, val phase: StopoverPhase, /** Kurzer Wikipedia-Auszug zum Ort (CC BY-SA), falls gefunden. */ val story: Story? = null)
+data class StopoverState(val label: String, val phase: StopoverPhase)
 
 /** Notfall-Karte: Notrufnummer, Standort als Text, naechste Krankenhaeuser (Suche laeuft ggf. noch). */
 data class EmergencyUi(
@@ -283,6 +280,9 @@ data class UiState(
     val remote: Boolean = false,
     /** Kinder-Geraet: Verbindung zum Hauptgeraet weg, wird neu aufgebaut (zeigt einen ruhigen Hinweis, Spielstand bleibt sichtbar). */
     val linkLost: Boolean = false,
+    val localDevice: Boolean = false,
+    val canRequestLocalToilet: Boolean = false,
+    val canLeaveLocalKids: Boolean = false,
     /** Figur, die die eigene Position auf der Karte zeigt (Emoji, frei waehlbar). */
     val avatar: String = Avatars.DEFAULT,
     /** Kinderkarte mit echten Kacheln (sonst schematisch); faellt ohne Netz von selbst auf schematisch zurueck. */
@@ -384,7 +384,6 @@ private const val MAX_RECENTS = 5
 private const val PACKAGE_MIN_ZOOM = 5
 private const val PACKAGE_MAX_ZOOM = 12
 private const val VOICE_ATTEMPTS = 3
-private const val COUNTRY_CHECK_METERS = 10_000.0
 private const val WEATHER_REFRESH_MS = 30 * 60_000L
 private const val BREAK_ARRIVAL_METERS = 400.0
 private const val SPEED_WINDOW_METERS = 25_000.0
@@ -441,7 +440,6 @@ class NavController(private val app: Application) : KidsActions {
     private var breakPlanning = false
     private var weatherJob: Job? = null
     private var autoStartAfterRoute = false
-    private var countryChecking = false
     private val usedRiddles = HashSet<String>()
     private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
@@ -449,7 +447,6 @@ class NavController(private val app: Application) : KidsActions {
     private var countryTimeline: CountryTimeline? = null
     private var packageJob: Job? = null
     private var voiceJob: Job? = null
-    private var lastCountryCheckAlong = -1e9
     private val taughtPhrases = HashSet<Phrase>()
     private val announcedHazards = HashSet<WeatherHazard>()
     /** Meter, die auf frueheren Routen schon gefahren wurden (Quest-Positionen gelten fuer die Gesamtfahrt). */
@@ -501,7 +498,6 @@ class NavController(private val app: Application) : KidsActions {
     private val mainHandler = android.os.Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = TextToSpeech(app) { status ->
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.getDefault()
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { mainHandler.post { onSpeechDone(utteranceId) } }
@@ -527,7 +523,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Position schon vor dem Navigationsstart verfolgen (fuer Routenstart). */
     @SuppressLint("MissingPermission")
     fun startLocationUpdates() {
-        if (listening || !hasLocationPermission()) return
+        if (!AppNetwork.allowed || listening || !hasLocationPermission()) return
         listening = true
         runCatching {
             locationManager.requestLocationUpdates(
@@ -535,6 +531,17 @@ class NavController(private val app: Application) : KidsActions {
             )
             locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let(::onLocation)
         }
+    }
+
+    fun stopOnlineActivity() {
+        val listeningWasActive = listening || packageJob?.isActive == true
+        if (listening) runCatching { locationManager.removeUpdates(listener) }
+        listening = false
+        if (_state.value.navigating || _state.value.route != null) stopNavigation()
+        else tts?.stop() // An old diary entry can still be speaking without an active route.
+        packageJob?.cancel()
+        if (listeningWasActive) offline.cancelDownloads()
+        _state.update { it.copy(position = null, bearing = null, results = emptyList()) }
     }
 
     fun search(query: String) {
@@ -635,7 +642,7 @@ class NavController(private val app: Application) : KidsActions {
         val s = _state.value.settings
         val lang = SpokenLang.of(Locale.getDefault().language)
         val profile = VoiceCloudConfig.current
-        if (!s.cloudVoice || !s.composedNavVoice || lang == null || !profile.configured) {
+        if (!FamilyVoicePolicy.allowCloud || !s.cloudVoice || !s.composedNavVoice || lang == null || !profile.configured) {
             _state.update { it.copy(voicePack = VoicePackState()) }
             return
         }
@@ -912,7 +919,6 @@ class NavController(private val app: Application) : KidsActions {
         weatherJob = null
         taughtPhrases.clear()
         usedRiddles.clear()
-        lastCountryCheckAlong = -1e9
         announcedIncidents.clear()
         adventure = null
         engine = null
@@ -926,6 +932,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     private fun onLocation(loc: Location) {
+        if (!AppNetwork.allowed) return
         val pos = LatLon(loc.latitude, loc.longitude)
         _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
         val eng = engine ?: return
@@ -964,7 +971,7 @@ class NavController(private val app: Application) : KidsActions {
         }
         updateBreaks(loc, g.alongMeters, now0)
         checkStopover(g.alongMeters, if (loc.hasSpeed()) loc.speed * 3.6 else 0.0)
-        checkCountry(pos, g.alongMeters)
+        checkCountry(g.alongMeters)
         // Auf kurvigen Abschnitten keine neue Bildschirm-Aufgabe ausloesen; sie kommt auf gerader Strecke
         if (!curvy) {
             maybeAddBonus(questOffset + g.alongMeters, g.metersToNextManeuver)
@@ -1105,30 +1112,12 @@ class NavController(private val app: Application) : KidsActions {
 
     // ---------------------------------------------------------------- Himmel & Flugzeuge
 
-    /**
-     * Nachts: Polarlicht-Chance (NOAA Kp, nur noerdlich von 55 Grad) oder Mondphase; tagsueber: Flugzeug in der Naehe
-     * (adsb.lol). Ohne Daten gibt es die Rueckfall-Aufgabe.
-     */
-    private suspend fun skyQuest(q: Quest, pos: LatLon): Quest {
+    /** Moon phase is computed locally; no background flight or weather-provider query. */
+    private fun skyQuest(q: Quest, pos: LatLon): Quest {
         val nowSec = System.currentTimeMillis() / 1000
-        val dark = Sun.isDark(pos.lat, pos.lon, nowSec)
-        if (dark) {
-            if (pos.lat >= 55.0) {
-                val kp = runCatching { Aurora.latestKp(fetchUrl("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")) }.getOrNull()
-                if (Aurora.chance(pos.lat, kp, true) != AuroraChance.NONE && kp != null) {
-                    return q.copy(type = QuestType.SKY, textKey = PlaneSpotting.AURORA_KEY, args = listOf(String.format(Locale.ROOT, "%.1f", kp)))
-                }
-            }
-            val moon = app.stringByKey("moon_" + Moon.phase(nowSec).name.lowercase())
-            return q.copy(type = QuestType.SKY, textKey = PlaneSpotting.MOON_KEY, args = listOf(moon))
-        }
-        val planes = runCatching {
-            PlaneSpotting.parse(fetchUrl(PlaneSpotting.buildUrl(pos.lat, pos.lon)), pos.lat, pos.lon)
-        }.getOrDefault(emptyList())
-        val plane = PlaneSpotting.pick(planes, Random.Default) ?: return RouteFacts.resolve(q, null)
-        val direction = app.stringByKey("dir_" + PlaneSpotting.compass(plane.bearingDegrees).name.lowercase())
-        val km = String.format(Locale.getDefault(), "%.1f", plane.altitudeMeters / 1000.0)
-        return q.copy(type = QuestType.SKY, textKey = PlaneSpotting.PLANE_KEY, args = listOf(PlaneSpotting.typeName(plane.typeCode), direction, km))
+        if (!Sun.isDark(pos.lat, pos.lon, nowSec)) return RouteFacts.resolve(q, null)
+        val moon = app.stringByKey("moon_" + Moon.phase(nowSec).name.lowercase())
+        return q.copy(type = QuestType.SKY, textKey = PlaneSpotting.MOON_KEY, args = listOf(moon))
     }
 
     // ---------------------------------------------------------------- Laender-Mini-Sprachkurs
@@ -1151,32 +1140,14 @@ class NavController(private val app: Application) : KidsActions {
         )
     }
 
-    /** Alle ca. 10 km das Land pruefen (Photon-Reverse); bei Wechsel in ein Land mit Kurs: Willkommen + Quiz. */
-    private fun checkCountry(pos: LatLon, along: Double) {
-        // Vorab ermittelt (Reise-Paket): ohne Netz
-        countryTimeline?.countryAt(along)?.let { code ->
-            val previous = _state.value.country
-            if (code != previous) {
-                _state.update { it.copy(country = code) }
-                noteCountry(code)
-                if (previous != null) onCountryChanged(code)
-            }
-            return
-        }
-        if (countryChecking || along - lastCountryCheckAlong < COUNTRY_CHECK_METERS) return
-        countryChecking = true
-        lastCountryCheckAlong = along
-        scope.launch {
-            try {
-                val code = fetchCountryCode(pos.lat, pos.lon) ?: return@launch
-                val previous = _state.value.country
-                if (code == previous) return@launch
-                _state.update { it.copy(country = code) }
-                noteCountry(code)
-                if (previous != null) onCountryChanged(code)
-            } finally {
-                countryChecking = false
-            }
+    /** Child language tasks use only country information already present in an offline pack. */
+    private fun checkCountry(along: Double) {
+        val code = countryTimeline?.countryAt(along) ?: return
+        val previous = _state.value.country
+        if (code != previous) {
+            _state.update { it.copy(country = code) }
+            noteCountry(code)
+            if (previous != null) onCountryChanged(code)
         }
     }
 
@@ -1208,18 +1179,16 @@ class NavController(private val app: Application) : KidsActions {
         if (next == null) { if (foreignActive) endForeign(); return }
         val loc = foreignLocale ?: return
         val engine = tts ?: return
-        if (!foreignActive) {
-            if (engine.isLanguageAvailable(loc) < TextToSpeech.LANG_AVAILABLE) { foreignQueue.clear(); return }
+        if (engine.speakLocal(next, TextToSpeech.QUEUE_ADD, "kq-lang-word-${System.nanoTime()}", loc) == TextToSpeech.SUCCESS) {
             foreignActive = true
-            engine.language = loc
+        } else {
+            endForeign()
         }
-        engine.speak(next, TextToSpeech.QUEUE_ADD, null, "kq-lang-word-${System.nanoTime()}")
     }
 
     private fun endForeign() {
         foreignActive = false
         foreignQueue.clear()
-        tts?.language = Locale.getDefault()
     }
 
     // ---------------------------------------------------------------- Mehrtagesreise
@@ -1417,6 +1386,7 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Einstiegspunkt fuer Intents von Gemini/Assistant (`geo:`, `geo.action:`, `google.navigation:`) und `kiloquest://cmd/...`. */
     fun handleIntent(action: String?, uri: String?) {
+        if (!AppNetwork.allowed) return
         val intent = NavIntents.parse(action, uri) ?: return
         when (intent) {
             is NavIntent.Navigate -> navigateByIntent(intent)
@@ -1613,7 +1583,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Spricht immer (auch wenn "Kilo liest vor" aus ist), aber erst nach einer Ruhepause nach Navigationsansagen; kehrt nach dem Sprechen zurueck. */
     private suspend fun gameSay(text: String) {
         while (System.currentTimeMillis() - lastNavSpokenAt < 6_000 || tts?.isSpeaking == true) delay(400)
-        if (!kiloClips.play(text)) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kq-game-${System.nanoTime()}")
+        if (!kiloClips.play(text)) tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, "kq-game-${System.nanoTime()}")
         delay(500)
         var waited = 0
         while ((tts?.isSpeaking == true || kiloClips.isPlaying) && waited < 240) { delay(250); waited++ }
@@ -1773,7 +1743,7 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun gameSpeakNow(text: String) {
         kiloClips.stop()
-        if (!kiloClips.play(text)) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kq-series-${System.nanoTime()}")
+        if (!kiloClips.play(text)) tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, "kq-series-${System.nanoTime()}")
     }
 
 
@@ -1829,7 +1799,7 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun sayQueued(text: String) {
         if (!_state.value.settings.naviVoice) return
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "kq-info-${System.nanoTime()}")
+        tts?.speakLocal(text, TextToSpeech.QUEUE_ADD, "kq-info-${System.nanoTime()}")
     }
 
     fun sayTolls() {
@@ -1944,21 +1914,7 @@ class NavController(private val app: Application) : KidsActions {
                 }
                 speak(app.getString(R.string.stopover_spoken, label))
                 if (!wasNavigating) startNavigation()
-                loadSpotStory(spot)
             }.onFailure { _state.update { it.copy(error = R.string.error_route) } }
-        }
-    }
-
-    /** Sucht zum benannten Ort einen Wikipedia-Auszug; er wird am Stopp vorgelesen und angezeigt (Quelle sichtbar). */
-    private fun loadSpotStory(spot: KidSpot) {
-        val name = spot.name ?: return
-        scope.launch {
-            for (l in listOf(Locale.getDefault().language, "en").distinct()) {
-                val list = runCatching { WikiStories.parseListen(withContext(Dispatchers.IO) { fetchUrl(WikiStories.buildListenUrl(l, spot.position.lat, spot.position.lon)) }) }.getOrDefault(emptyList())
-                val story = WikiStories.matching(list, name) ?: continue
-                _state.update { st -> st.stopover?.let { st.copy(stopover = it.copy(story = story)) } ?: st }
-                return@launch
-            }
         }
     }
 
@@ -1969,7 +1925,6 @@ class NavController(private val app: Application) : KidsActions {
         if (so.phase == StopoverPhase.HEADING && wp - along <= 60.0 && kmh < 15.0) {
             _state.update { it.copy(stopover = so.copy(phase = StopoverPhase.ARRIVED)) }
             speak(app.getString(R.string.stopover_arrived, so.label))
-            so.story?.let { speakQuest(it.title + ". " + it.text) }
             logDiary(DiaryKind.QUEST, so.label.take(90))
             val q = QuestCatalog.default.filter { it.type == QuestType.BREAK }.random().toQuest(questOffset + along)
             adventure?.forceQuest(q)
@@ -2073,9 +2028,9 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Einen Tagebuch-Eintrag mit Text (Geschichte) noch einmal vorlesen. */
     fun speakDiaryEntry(e: DiaryEntry) {
-        if (e.text.isBlank()) return
+        if (!AppNetwork.allowed || _state.value.kidsScreen || e.text.isBlank()) return
         kiloClips.stop()
-        tts?.speak(e.title + ". " + e.text, TextToSpeech.QUEUE_FLUSH, null, "kq-diary-${System.nanoTime()}")
+        tts?.speakLocal(e.title + ". " + e.text, TextToSpeech.QUEUE_FLUSH, "kq-diary-${System.nanoTime()}")
     }
 
     private fun noteCountry(code: String) {
@@ -2083,28 +2038,8 @@ class NavController(private val app: Application) : KidsActions {
         logDiary(DiaryKind.COUNTRY, Locale("", code).getDisplayCountry(Locale.getDefault()), country = code)
     }
 
-    /** Hoergeschichte auf Wunsch: eine laengere Wikipedia-Geschichte zu einem Ort in der Naehe, vorgelesen und im Tagebuch gemerkt. */
-    override fun tellStory() {
-        val pos = _state.value.position
-        if (pos == null) { _state.update { it.copy(storyCard = StoryCard(failed = true)) }; return }
-        _state.update { it.copy(storyCard = StoryCard(loading = true)) }
-        scope.launch {
-            val lang = Locale.getDefault().language
-            var story: Story? = null
-            for (l in listOf(lang, "en").distinct()) {
-                val list = runCatching { WikiStories.parseListen(fetchUrl(WikiStories.buildListenUrl(l, pos.lat, pos.lon))) }.getOrDefault(emptyList())
-                story = pickFresh(list, { "story:" + it.title }) { WikiStories.pick(it, Random.Default) }
-                if (story != null) break
-            }
-            if (story == null) {
-                _state.update { it.copy(storyCard = StoryCard(failed = true)) }
-                return@launch
-            }
-            _state.update { it.copy(storyCard = StoryCard(title = story.title, text = story.text)) }
-            logDiary(DiaryKind.STORY, story.title, story.text, pos = pos)
-            speakQuest(story.title + ". " + story.text)
-        }
-    }
+    /** Older paired clients can still request a story; it always comes from the bundled series. */
+    override fun tellStory() = tellSeries()
 
     override fun dismissStory() {
         tts?.stop()
@@ -2686,12 +2621,7 @@ class NavController(private val app: Application) : KidsActions {
             val q = out[i]
             val along = q.triggerMeters - offset
             if (along in 0.0..route.lengthMeters) {
-                val pos = route.line.points[route.line.indexAtMeters(along)]
-                val resolved = when (q.textKey) {
-                    RouteFacts.PENDING_KEY -> buildFact(q, pos)
-                    WikiStories.PENDING_KEY -> buildStory(q, pos)
-                    else -> buildNature(q, pos)
-                }
+                val resolved = localTravelQuest(q)
                 out[i] = resolved
                 if (adv != null && adv.replaceUpcoming(q, resolved)) publishPlan()
             }
@@ -2892,13 +2822,13 @@ class NavController(private val app: Application) : KidsActions {
         if (foreignActive) endForeign()
         arbiter.navSpoken(System.currentTimeMillis())
         lastNavSpokenAt = System.currentTimeMillis()
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kq-nav-${System.nanoTime()}")
+        tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, "kq-nav-${System.nanoTime()}")
     }
 
     /** Navigationsansage aus Bausteinen: mit aufgenommenen Clips, wenn ALLE Teile vorhanden sind, sonst als Text per Sprachausgabe. */
     private fun speakSpoken(s: Spoken) {
         if (!_state.value.settings.naviVoice) return
-        if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots, VoiceCloudConfig.current.takeIf { _state.value.settings.cloudVoice && it.configured })) { speak(s.text); return }
+        if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots, VoiceCloudConfig.current.takeIf { FamilyVoicePolicy.allowCloud && _state.value.settings.cloudVoice && it.configured })) { speak(s.text); return }
         if (foreignActive) endForeign()
         tts?.stop()
         arbiter.navSpoken(System.currentTimeMillis())
@@ -2909,23 +2839,24 @@ class NavController(private val app: Application) : KidsActions {
         if (!_state.value.settings.kiloVoice || gameActive) return
         // Passt der Text zu einer Aufnahme, spricht Kilo mit der aufgenommenen Stimme, sonst die Sprachausgabe
         if (kiloClips.play(text)) return
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
+        tts?.speakLocal(text, TextToSpeech.QUEUE_ADD, utteranceId)
     }
 
-    private fun onQuestTriggered(q: Quest, pos: LatLon) {
+    private fun onQuestTriggered(candidate: Quest, pos: LatLon) {
+        val q = WikiStories.forFamily(candidate)
         val adv = adventure
+        if (q !== candidate) adv?.replaceActive(q)
         _state.update {
             it.copy(quest = q, feedback = null, newSticker = null, currentPlayer = adv?.currentPlayer ?: 0)
         }
         when {
-            q.textKey == RouteFacts.PENDING_KEY -> resolveQuest(q) { buildFact(q, pos) }
-            q.textKey == WikiStories.PENDING_KEY -> resolveQuest(q) { buildStory(q, pos) }
+            q.textKey == RouteFacts.PENDING_KEY -> resolveQuest(q) { localTravelQuest(q) }
             q.textKey == PlaneSpotting.PENDING_KEY -> resolveQuest(q) { skyQuest(q, pos) }
             q.textKey == LanguageCourses.PENDING_KEY -> resolveQuest(q) {
                 val course = LanguageCourses.forCountry(_state.value.country)
                 if (course == null) RouteFacts.resolve(q, null) else languageQuest(q, course, taughtPhrases.toSet())
             }
-            q.textKey == NatureSpotting.PENDING_KEY -> resolveQuest(q) { buildNature(q, pos) }
+            q.textKey == NatureSpotting.PENDING_KEY -> resolveQuest(q) { localTravelQuest(q) }
             else -> announceQuest(q)
         }
     }
@@ -2933,7 +2864,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Platzhalter-Quest asynchron durch konkrete Quest ersetzen (bei Fehler: Rueckfall-Aufgabe). */
     private fun resolveQuest(q: Quest, build: suspend () -> Quest) {
         scope.launch {
-            val resolved = runCatching { build() }.getOrElse { RouteFacts.resolve(q, null) }
+            val resolved = WikiStories.forFamily(runCatching { build() }.getOrElse { RouteFacts.resolve(q, null) })
             if (adventure?.active?.triggerMeters == q.triggerMeters) {
                 adventure?.replaceActive(resolved)
                 _state.update { it.copy(quest = resolved) }
@@ -2942,8 +2873,8 @@ class NavController(private val app: Application) : KidsActions {
         }
     }
 
-    private fun announceQuest(q: Quest) {
-        if (q.textKey == WikiStories.TEXT_KEY && q.args.size >= 2) logDiary(DiaryKind.STORY, q.args[0], q.args[1])
+    private fun announceQuest(candidate: Quest) {
+        val q = WikiStories.forFamily(candidate)
         val s = _state.value
         val text = buildString {
             if (s.players > 1) append(app.getString(R.string.kids_turn, (s.settings.nameOf(s.currentPlayer) ?: app.getString(R.string.kids_player, s.currentPlayer + 1)))).append(' ')
@@ -2957,37 +2888,10 @@ class NavController(private val app: Application) : KidsActions {
 
     // ---------------------------------------------------------------- Aufgaben vorladen und live ergaenzen
 
-    private suspend fun buildFact(q: Quest, pos: LatLon): Quest {
-        val facts = runCatching {
-            RouteFacts.parse(withContext(Dispatchers.IO) { fetchOverpass(RouteFacts.buildQuery(pos.lat, pos.lon)) })
-        }.getOrDefault(emptyList())
-        return RouteFacts.resolve(q, pickFresh(facts, { "fact:" + it.name }) { RouteFacts.pick(it, Random.Default) })
-    }
-
-    private suspend fun buildStory(q: Quest, pos: LatLon): Quest {
-        val age = _state.value.ageBand
-        val lang = Locale.getDefault().language
-        var story: Story? = null
-        // Erst Geraetesprache, dann Englisch als Rueckfall
-        for (l in listOf(lang, "en").distinct()) {
-            val list = runCatching { WikiStories.parse(fetchUrl(WikiStories.buildUrl(l, pos.lat, pos.lon, age)), age) }
-                .getOrDefault(emptyList())
-            story = pickFresh(list, { "story:" + it.title }) { WikiStories.pick(it, Random.Default) }
-            if (story != null) break
-        }
-        return WikiStories.resolve(q, story)
-    }
-
-    private suspend fun buildNature(q: Quest, pos: LatLon): Quest {
-        val lang = Locale.getDefault().language
-        var picked: app.kiloquest.game.Species? = null
-        for (l in listOf(lang, "en").distinct()) {
-            val list = runCatching { NatureSpotting.parse(fetchUrl(NatureSpotting.buildUrl(pos.lat, pos.lon, l))) }
-                .getOrDefault(emptyList())
-            picked = pickFresh(list, { "nature:" + it.name }) { NatureSpotting.pick(it, Random.Default) }
-            if (picked != null) break
-        }
-        return NatureSpotting.resolve(q, picked)
+    private fun localTravelQuest(q: Quest): Quest = when (q.textKey) {
+        WikiStories.PENDING_KEY, WikiStories.TEXT_KEY, WikiStories.SOURCE_KEY -> WikiStories.forFamily(q)
+        NatureSpotting.PENDING_KEY -> NatureSpotting.resolve(q, null)
+        else -> RouteFacts.resolve(q, null)
     }
 
     private fun publishPlan() {
@@ -3012,14 +2916,9 @@ class NavController(private val app: Application) : KidsActions {
                         q.triggerMeters - questOffset in 0.0..route.lengthMeters && q.triggerMeters !in preloadFailed
                 }
                 if (next == null) { delay(PRELOAD_IDLE_MS); continue }
-                val pos = route.line.points[route.line.indexAtMeters(next.triggerMeters - questOffset)]
-                val resolved = when (next.textKey) {
-                    RouteFacts.PENDING_KEY -> buildFact(next, pos)
-                    WikiStories.PENDING_KEY -> buildStory(next, pos)
-                    else -> buildNature(next, pos)
-                }
-                if (resolved.textKey == RouteFacts.FALLBACK_KEY) preloadFailed += next.triggerMeters
-                else if (adv.replaceUpcoming(next, resolved)) publishPlan()
+                val resolved = localTravelQuest(next)
+                if (adv.replaceUpcoming(next, resolved)) publishPlan()
+                else preloadFailed += next.triggerMeters
                 delay(PRELOAD_GAP_MS)
             }
         }

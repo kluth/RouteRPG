@@ -26,6 +26,7 @@ internal object VoiceCatalog {
             (cursor?.let { "&next_page_token=" + URLEncoder.encode(it, "UTF-8") } ?: "")
 
     suspend fun fetch(key: String, cursor: String?): CatalogResult = withContext(Dispatchers.IO) {
+        if (!FamilyVoicePolicy.allowCloud) return@withContext CatalogResult.Error(CatalogError.NETWORK)
         if (!VoiceProfiles.usableSecret(key)) return@withContext CatalogResult.Error(CatalogError.KEY)
         try {
             val c = URI(url(cursor)).toURL().openConnection() as HttpURLConnection

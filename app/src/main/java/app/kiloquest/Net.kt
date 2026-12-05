@@ -21,7 +21,13 @@ private suspend fun http(
     contentType: String = "application/json",
 ): String =
     withContext(Dispatchers.IO) {
+        check(AppNetwork.allowed) { "Online navigation is disabled on this device" }
         val c = URL(url).openConnection() as HttpURLConnection
+        val cancel = { c.disconnect() }
+        if (!AppNetwork.requests.register(cancel)) {
+            c.disconnect()
+            error("Online navigation is disabled on this device")
+        }
         try {
             c.requestMethod = method
             c.connectTimeout = 10_000
@@ -37,8 +43,10 @@ private suspend fun http(
             val stream = if (code in 200..299) c.inputStream else c.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("HTTP $code: ${text.take(200)}")
+            check(AppNetwork.requests.finish(cancel)) { "Online navigation was disabled during the request" }
             text
         } finally {
+            AppNetwork.requests.finish(cancel)
             c.disconnect()
         }
     }

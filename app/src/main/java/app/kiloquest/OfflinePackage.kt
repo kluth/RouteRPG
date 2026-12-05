@@ -35,8 +35,10 @@ class OfflinePackage(private val context: Context) {
         onProgress: (Double) -> Unit,
         onFinished: (Boolean) -> Unit,
     ) {
+        if (!AppNetwork.allowed) { onFinished(false); return }
         if (boxes.isEmpty()) { onFinished(true); return }
         fun next(i: Int) {
+            if (!AppNetwork.allowed) { onFinished(false); return }
             if (i >= boxes.size) { onFinished(true); return }
             val b = boxes[i]
             val def = OfflineTilePyramidRegionDefinition(
@@ -45,12 +47,15 @@ class OfflinePackage(private val context: Context) {
             )
             manager.createOfflineRegion(def, "kiloquest-trip-$i".toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
                 override fun onCreate(offlineRegion: OfflineRegion) {
+                    if (!AppNetwork.allowed) { onFinished(false); return }
+                    activeDownload = offlineRegion
                     offlineRegion.setObserver(object : OfflineRegion.OfflineRegionObserver {
                         override fun onStatusChanged(status: OfflineRegionStatus) {
                             val frac = if (status.requiredResourceCount > 0) status.completedResourceCount.toDouble() / status.requiredResourceCount else 0.0
                             onProgress((i + frac.coerceIn(0.0, 1.0)) / boxes.size)
                             if (status.isComplete) {
                                 offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                if (activeDownload === offlineRegion) activeDownload = null
                                 next(i + 1)
                             }
                         }
@@ -63,6 +68,13 @@ class OfflinePackage(private val context: Context) {
             })
         }
         next(0)
+    }
+
+    private var activeDownload: OfflineRegion? = null
+
+    fun cancelDownloads() {
+        activeDownload?.setDownloadState(OfflineRegion.STATE_INACTIVE)
+        activeDownload = null
     }
 
     /** Loescht alle Offline-Karten dieser App. */

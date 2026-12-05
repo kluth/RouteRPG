@@ -1003,7 +1003,7 @@
     <string name="plates_not_seen">noch nicht gesehen</string>
     <string name="plates_points">%1$d Punkte</string>
     <string name="wild_title">Was lebt hier?</string>
-    <string name="wild_offline">Tiere von überall, weil es kein Netz gibt.</string>
+    <string name="wild_offline">Tiere von überall. Dieses Quiz funktioniert offline.</string>
     <string name="wild_loading">Kilo schaut sich um …</string>
     <string name="wild_next">Weiter</string>
     <string name="wild_done">Geschafft! Super gemacht!</string>
@@ -1055,7 +1055,7 @@
     <string name="iss_title">Raumstation ISS</string>
     <string name="iss_entry">%1$s: taucht im %2$s auf, verschwindet im %3$s, bis %4$d° hoch, etwa %5$d Min.</string>
     <string name="iss_none">In den nächsten 3 Tagen ist kein Überflug sichtbar.</string>
-    <string name="iss_offline">Kilo braucht einmal Internet, um zu wissen, wo die ISS ist.</string>
+    <string name="iss_offline">Auf diesem Gerät sind keine aktuellen ISS-Bahndaten gespeichert.</string>
     <string name="iss_source">ISS-Bahndaten: CelesTrak. Zeiten sind ungefähr.</string>
     <string name="cmp_n">Norden</string>
     <string name="cmp_ne">Nordosten</string>
@@ -1069,6 +1069,7 @@
     <string name="set_composed_nav_hint">Baut Abbiegeansagen aus kurzen Bausteinen, in der aufgenommenen Stimme, wo es Aufnahmen gibt (sonst die Geräte-Stimme). Straßennamen ohne Aufnahme entfallen.</string>
     <string name="set_voice_server">Stimmenanbieter (Straßennamen)</string>
     <string name="set_voice_server_info">Verwende einen eigenen Stimmen-Server mit HTTPS. Der Zugangstoken geht nur an die eingetragene Adresse.</string>
+    <string name="voice_output_local_only">Nur lokale Stimmen. Wenn keine passende Stimme installiert ist, bleiben Hinweise sichtbar, aber stumm.</string>
     <string name="set_cloud_voice">Kilo spricht Straßennamen (Cloud)</string>
     <string name="set_cloud_voice_hint">Straßennamen für die Route beim ausgewählten Anbieter vertonen. Standardmäßig aus.</string>
     <string name="voice_warn_title">Straßennamen an die Cloud senden?</string>
@@ -1121,4 +1122,15 @@
     <string name="voice_catalog_manual">Stimm-ID manuell eingeben</string>
     <string name="voice_catalog_more">Weitere Stimmen laden</string>
     <string name="voice_catalog_back">Zurück</string>
+    <string name="device_audience_title">Wer nutzt dieses Gerät?</string>
+    <string name="device_audience_body">Ohne Auswahl bleibt Kilo Quest auf diesem Gerät im Offline-Modus. Es wird kein Geburtsdatum gespeichert.</string>
+    <string name="device_audience_child">Ein Kind</string>
+    <string name="device_audience_adult">Eine erwachsene Person</string>
+    <string name="device_audience_later">Später</string>
+    <string name="device_online_title">Online-Navigation aktivieren?</string>
+    <string name="device_online_body">Für die Online-Navigation fragt Kilo Quest nach dem Standort und sendet Standort und Routendaten an Kartendienste. Ohne Aktivierung kannst du die Offline-Ansicht nutzen.</string>
+    <string name="device_online_enable">Online-Navigation aktivieren</string>
+    <string name="device_audience_back">Zurück</string>
+    <string name="device_audience_pair">Geräte verbinden</string>
+    <string name="device_online_car">Aktiviere die Online-Navigation auf dem Handy, wenn du geparkt hast.</string>
 </resources>

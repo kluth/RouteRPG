@@ -49,7 +49,12 @@ private const val ROUTE_AHEAD_METERS = 80_000.0
  * VirtualDisplay gerendert, dessen Oberflaeche das Auto bereitstellt. Darueber liegen Tempolimit, Spuren und
  * Hinweise als Views. Schlaegt das Einrichten fehl, wird auf die einfache Zeichnung ([CarMapRenderer]) zurueckgegriffen.
  */
-class CarMapView(private val carContext: CarContext, private val nav: NavController) {
+class CarMapView(
+    private val carContext: CarContext,
+    private val nav: NavController,
+    private val isOnline: () -> Boolean,
+) {
+    private var closed = false
     private var fallback: CarMapRenderer? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: Presentation? = null
@@ -72,7 +77,7 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
 
     val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-            create(surfaceContainer)
+            if (canRender()) create(surfaceContainer)
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
@@ -81,12 +86,14 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
+            if (!canRender()) return
             visible = visibleArea
             fallback?.surfaceCallback?.onVisibleAreaChanged(visibleArea)
             layoutHud()
         }
 
         override fun onScroll(distanceX: Float, distanceY: Float) {
+            if (!canRender()) return
             val m = map ?: return
             following = false
             // Kartenmitte um die Fingerbewegung (in Pixeln) verschieben
@@ -97,6 +104,7 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
         }
 
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+            if (!canRender()) return
             val m = map ?: return
             following = false
             m.moveCamera(CameraUpdateFactory.zoomBy(ln(scaleFactor.toDouble()) / ln(2.0)))
@@ -137,8 +145,10 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
                 onStart()
                 onResume()
                 getMapAsync { m ->
-                    map = m
-                    loadStyle(m)
+                    if (canRender() && mapView === this) {
+                        map = m
+                        loadStyle(m)
+                    }
                 }
             }
             layoutHud()
@@ -222,6 +232,7 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
         val url = if (carContext.isDarkMode) DARK_STYLE_URL else LIGHT_STYLE_URL
         val dark = carContext.isDarkMode
         m.setStyle(url) { style ->
+            if (!canRender() || map !== m) return@setStyle
             style.addSource(GeoJsonSource("route"))
             style.addLayer(
                 LineLayer("route-casing", "route").withProperties(
@@ -260,11 +271,12 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
 
     /** Bei jeder Zustandsaenderung aufrufen (Hauptthread). */
     fun update() {
+        if (!canRender()) return
         fallback?.redraw()
         val m = map ?: return
         if (!styleReady) return
         val st = nav.state.value
-        m.getStyle { style -> updateSources(style, st) }
+        m.getStyle { style -> if (canRender() && map === m) updateSources(style, st) }
         updateCamera(m, st)
         updateHud(st)
     }
@@ -402,6 +414,14 @@ class CarMapView(private val carContext: CarContext, private val nav: NavControl
     }
 
     // ------------------------------------------------------------------ Abbau
+
+    private fun canRender() = !closed && isOnline()
+
+    internal fun close() {
+        closed = true
+        fallback = null
+        destroy()
+    }
 
     private fun destroy() {
         runCatching {
