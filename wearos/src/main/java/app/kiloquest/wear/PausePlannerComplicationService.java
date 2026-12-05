@@ -12,7 +12,7 @@ import androidx.wear.watchface.complications.data.ShortTextComplicationData;
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceService;
 import androidx.wear.watchface.complications.datasource.ComplicationRequest;
 
-/** Optional watch-face shortcut. It never observes or changes timer state. */
+/** Optional watch-face shortcut. The watch face receives no timer data. */
 public final class PausePlannerComplicationService extends ComplicationDataSourceService {
     private static final int OPEN_PLANNER_REQUEST = 6029;
 
@@ -36,6 +36,7 @@ public final class PausePlannerComplicationService extends ComplicationDataSourc
             new PlainComplicationText.Builder(getString(R.string.pause_complication_description)).build());
         if (tappable) {
             var open = new Intent(this, WearActivity.class)
+                .putExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT, true)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             data.setTapAction(PendingIntent.getActivity(this, OPEN_PLANNER_REQUEST, open,
                 PendingIntent.FLAG_IMMUTABLE));

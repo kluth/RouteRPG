@@ -34,6 +34,7 @@ final class PausePlannerTile {
     static final String RESOURCES_VERSION = "pause-shortcut-1";
     private static final String OPEN_BUTTON = "open_pause_planner";
     private static final String INTERVALS_BUTTON = "open_pause_intervals";
+    static final String EXTRA_SHOW_COCKPIT = "app.kiloquest.wear.SHOW_COCKPIT";
     static final String EXTRA_SHOW_INTERVALS = "app.kiloquest.wear.SHOW_INTERVALS";
     private static final int INK = 0xff0a1217;
     private static final int WHITE = 0xffedf9f7;
@@ -46,7 +47,7 @@ final class PausePlannerTile {
             String action, String actionDescription, String intervals, String intervalsDescription) {
         float width = widthDp > 0 ? Math.min(196, widthDp * .70f) : 134;
         AndroidActivity normal = new AndroidActivity.Builder().setPackageName(packageName)
-            .setClassName(activityName).build();
+            .setClassName(activityName).addKeyToExtraMapping(EXTRA_SHOW_COCKPIT, booleanExtra(true)).build();
         AndroidActivity settings = new AndroidActivity.Builder().setPackageName(packageName)
             .setClassName(activityName).addKeyToExtraMapping(EXTRA_SHOW_INTERVALS, booleanExtra(true))
             .build();

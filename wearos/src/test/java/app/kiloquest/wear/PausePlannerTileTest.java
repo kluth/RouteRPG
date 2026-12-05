@@ -23,7 +23,7 @@ public final class PausePlannerTileTest {
     private static final String DEBUG = RELEASE + ".wear.debug";
 
     @Test
-    public void tileOpensExistingPlannerWithoutAnyTimerArgumentOrPeriodicRefresh() {
+    public void tileOpensReadOnlyCockpitWithoutAnyTimerArgumentOrPeriodicRefresh() {
         for (String packageName : new String[]{RELEASE, DEBUG}) {
             Tile tile = create(192, packageName);
             assertEquals(PausePlannerTile.RESOURCES_VERSION, tile.getResourcesVersion());
@@ -35,7 +35,9 @@ public final class PausePlannerTileTest {
             AndroidActivity target = ((LaunchAction) clickable.getOnClick()).getAndroidActivity();
             assertEquals(packageName, target.getPackageName());
             assertEquals(ACTIVITY, target.getClassName());
-            assertTrue(target.getKeyToExtraMapping().isEmpty());
+            assertEquals(1, target.getKeyToExtraMapping().size());
+            assertTrue(((AndroidBooleanExtra) target.getKeyToExtraMapping()
+                .get(PausePlannerTile.EXTRA_SHOW_COCKPIT)).getValue());
             Box settings = (Box) content.getContents().get(4);
             Clickable settingsClick = settings.getModifiers().getClickable();
             AndroidActivity settingsTarget = ((LaunchAction) settingsClick.getOnClick()).getAndroidActivity();

@@ -4,7 +4,7 @@
     <string name="pause_tile_title">Pausen</string>
     <string name="pause_tile_open">Öffnen</string>
     <string name="pause_tile_intervals">Intervalle</string>
-    <string name="pause_tile_open_description">Pausenplaner öffnen</string>
+    <string name="pause_tile_open_description">Aktive Pause oder Pausenplaner öffnen</string>
     <string name="timer_idle">Pausen planen</string>
     <string name="start_travel">Fahrintervall starten</string>
     <string name="start_break">Pause starten</string>
@@ -61,4 +61,8 @@
         <item quantity="one">%d Sekunde</item>
         <item quantity="other">%d Sekunden</item>
     </plurals>
+    <string name="cockpit_title">Pausen-Cockpit</string>
+    <string name="cockpit_active">Pause läuft</string>
+    <string name="cockpit_idle">Keine aktive Pause</string>
+    <string name="cockpit_planner">Zum Pausenplaner</string>
 </resources>

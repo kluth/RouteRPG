@@ -4,7 +4,7 @@
     <string name="pause_tile_title">Break planner</string>
     <string name="pause_tile_open">Open</string>
     <string name="pause_tile_intervals">Intervals</string>
-    <string name="pause_tile_open_description">Open break planner</string>
+    <string name="pause_tile_open_description">Open active break or break planner</string>
     <string name="timer_idle">Plan your breaks</string>
     <string name="start_travel">Start travel interval</string>
     <string name="start_break">Start break</string>
@@ -63,4 +63,8 @@
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
+    <string name="cockpit_title">Break cockpit</string>
+    <string name="cockpit_active">Break in progress</string>
+    <string name="cockpit_idle">No active break</string>
+    <string name="cockpit_planner">Open break planner</string>
 </resources>

@@ -44,7 +44,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
-    private static final String STARTED_AT = "started_at";
+    static final String STARTED_AT = "started_at";
     private static final long EXTEND_MS = 5 * 60_000L;
     private static final long MAX_BREAK_MS = 30 * 60_000L;
     private static final int INK = 0xff0c151c;
@@ -96,6 +96,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         state = getSharedPreferences(PauseReminder.STORE, MODE_PRIVATE);
+        if (saved == null && openCockpitIfRequested(getIntent())) {
+            finish();
+            return;
+        }
         sensors = getSystemService(SensorManager.class);
 
         ScrollView scroll = new ScrollView(this);
@@ -191,7 +195,17 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        revealIntervalsIfRequested(intent);
+        if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    private boolean openCockpitIfRequested(Intent intent) {
+        if (intent == null || intent.getBooleanExtra(PausePlannerTile.EXTRA_SHOW_INTERVALS, false)
+            || !intent.getBooleanExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT, false)) return false;
+        intent.removeExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT);
+        if (!PauseCockpitState.active(state.getBoolean(PauseReminder.BREAK, false),
+                state.getLong(PauseReminder.END, 0), System.currentTimeMillis())) return false;
+        startActivity(new Intent(this, PauseCockpitActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        return true;
     }
 
     private void revealIntervalsIfRequested(Intent intent) {
@@ -228,6 +242,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     @Override protected void onStart() {
         super.onStart();
+        if (plannerScroll == null) return;
         visible = true;
         // Re-read the clock format on return from system settings.
         displayedEndTime = 0;
@@ -237,6 +252,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     @Override protected void onResume() {
         super.onResume();
+        if (plannerScroll == null) return;
         foreground = true;
         reminderAvailability = PauseReminder.availability(this);
         boolean returned = returningFromAppNotificationSettings;
@@ -250,6 +266,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     @Override protected void onPause() {
+        if (plannerScroll == null) {
+            super.onPause();
+            return;
+        }
         foreground = false;
         closeOneOffBreakChoices();
         pauseDisplayUntilElapsed = 0;
@@ -258,6 +278,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     @Override protected void onStop() {
+        if (plannerScroll == null) {
+            super.onStop();
+            return;
+        }
         visible = false;
         ui.removeCallbacks(tick);
         ui.removeCallbacks(hidePulse);
