@@ -12,6 +12,7 @@ from pathlib import Path
 
 PACKAGE = "cloud.kluth.kiloquest"
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}/edits"
+APP = BASE.removesuffix("/edits")
 UPLOAD = BASE.replace(".com/androidpublisher/", ".com/upload/androidpublisher/")
 CORE_REF = "refs/heads/release/kiloquest-0.2.0"
 WEAR_REF = "refs/heads/feature/wearos-pause-planner"
@@ -74,7 +75,8 @@ class Play:
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def call(self, method, url, data=None, binary=False):
-        require(url.startswith(BASE) or url.startswith(UPLOAD), "invalid API origin")
+        require(url == BASE or url.startswith(BASE + "/") or url.startswith(UPLOAD + "/") or
+                (method == "GET" and re.fullmatch(re.escape(APP) + r"/tracks/(?:wear:)?(?:internal|qa)/releases", url)), "invalid API origin")
         body = data if binary or data is None else json.dumps(data).encode()
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         if body is not None:
@@ -196,6 +198,40 @@ def check_core_access(api, target):
 
 
 
+def diagnose_core(api):
+    """Match the two known private releases. No artifact or track writes."""
+    expected = {"internal": 21, "qa": 21, "wear:internal": 20, "wear:qa": 20}
+    with api.edit() as edit:
+        inventory = api.call("GET", f"{edit.path}/tracks").get("tracks", [])
+        require(isinstance(inventory, list) and all(isinstance(t, dict) for t in inventory),
+                "invalid track inventory")
+        print(f"Edit inventory count: {len(inventory)}", flush=True)
+        for version in (21, 20):
+            hits = [t for t in inventory if version in codes(t)]
+            aliases = sorted({t["track"] for t in hits if t.get("track") in expected})
+            print(f"Build {version}: {len(hits)} inventory matches; recognized labels: {', '.join(aliases) or 'none'}")
+        for name, version in expected.items():
+            try:
+                entry = api.call("GET", f"{edit.path}/tracks/{name}")
+                print(f"{name}: edit lookup returned matching label={entry.get('track') == name}; current build={version in codes(entry)}")
+            except Blocked as error:
+                print(f"{name}: edit lookup: {error}")
+            try:
+                releases = api.call("GET", f"{APP}/tracks/{name}/releases").get("releases", [])
+                matching = [r for r in releases if r.get("releaseLifecycleState") == "RELEASE_LIFECYCLE_STATE_PUBLISHED"
+                            and any(a.get("versionCode") == version for a in r.get("activeArtifacts", []))]
+                returned = sorted({r["track"] for r in matching if r.get("track") in expected})
+                print(f"{name}: lifecycle reports published build {version}={bool(matching)}; recognized labels: {', '.join(returned) or 'none'}")
+            except Blocked as error:
+                print(f"{name}: lifecycle lookup: {error}")
+        try:
+            inventory = api.call("GET", f"{edit.path}/bundles").get("bundles", [])
+            print(f"Bundle inventory: phone21={any(b.get('versionCode') == 21 for b in inventory)}; wear20={any(b.get('versionCode') == 20 for b in inventory)}")
+        except Blocked as error:
+            print(f"Bundle inventory: {error}")
+    print("Diagnostic only: no bundle upload, no track update, no commit.")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--preflight", action="store_true")
@@ -207,7 +243,8 @@ def main():
     target = target_for(os.environ.get("GITHUB_REF"), os.environ.get("GITHUB_EVENT_NAME"))
     api = Play(os.environ.get("PLAY_TOKEN", ""))
     if args.preflight:
-        check_core_access(api, target)
+        require(target != 'production', 'Core diagnosis cannot use production')
+        diagnose_core(api)
         return
     require(os.environ.get("PLAY_CONSOLE_CLEAR") == "true", "Play console change freeze not confirmed")
     sha = os.environ.get("GITHUB_SHA", "")
