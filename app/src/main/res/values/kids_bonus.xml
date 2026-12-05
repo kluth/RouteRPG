@@ -12,7 +12,7 @@
     <string name="kids_memory_finished">You finished every round!</string>
     <string name="kids_memory_restart">Play again</string>
     <string name="kids_memory_progress">%1$d of %2$d animals correct</string>
-    <string name="kids_memory_sequence_item">%1$d. %2$s %3$s</string>
+    <string name="kids_memory_sequence_item">%1$d. %2$s</string>
     <string name="kids_memory_choice">%1$s %2$s</string>
     <string name="kids_memory_fox">Fox</string>
     <string name="kids_memory_rabbit">Rabbit</string>

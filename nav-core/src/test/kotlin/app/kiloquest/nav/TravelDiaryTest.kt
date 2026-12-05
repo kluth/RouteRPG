@@ -79,6 +79,30 @@ class TravelDiaryTest {
         assertEquals(1, TravelDiary.add(emptyList(), odd).size)
     }
 
+    @Test fun oldDiaryWithoutFavoriteDecodesAndMarkersRoundTrip() {
+        val oldJson = """[{"id":"photo","atMs":1,"day":100,"kind":"PHOTO","title":"See","text":"rear.jpg|front.jpg"}]"""
+        val original = TravelDiary.decode(oldJson)
+        assertEquals(1, original.size)
+        assertEquals(false, original.single().favorite)
+        val marked = TravelDiary.setFavorite(original, "photo", true)
+        assertEquals(original.single().copy(favorite = true), marked.single())
+        assertEquals(original.single().photoFiles(), marked.single().photoFiles())
+        assertEquals(TravelDiary.stats(original), TravelDiary.stats(marked))
+        assertEquals(marked, TravelDiary.decode(TravelDiary.encode(marked)))
+    }
+
+    @Test fun favoriteEditsOnlyMatchingEntryIsIdempotentAndCanBeReversed() {
+        val original = listOf(e("a", 1, DiaryKind.STORY), e("b", 2, DiaryKind.QUEST))
+        assertTrue(original === TravelDiary.setFavorite(original, "missing", true))
+        assertTrue(original === TravelDiary.setFavorite(original, "b", false))
+        val marked = TravelDiary.setFavorite(original, "b", true)
+        assertTrue(original.first() === marked.first())
+        assertEquals(listOf("a", "b"), marked.map { it.id })
+        assertTrue(marked === TravelDiary.setFavorite(marked, "b", true))
+        assertEquals(original, TravelDiary.setFavorite(marked, "b", false))
+        assertEquals(listOf(original.first()), TravelDiary.remove(marked, "b"))
+    }
+
     @Test fun flagEmoji() {
         assertEquals("🇩🇪", TravelDiary.flag("de"))
         assertEquals("", TravelDiary.flag("XYZ"))

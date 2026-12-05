@@ -22,6 +22,7 @@ enum class DiaryKind { TRIP_START, COUNTRY, STORY, QUEST, STICKER, ARRIVAL, PHOT
     val meters: Double = 0.0,
     val lat: Double? = null,
     val lon: Double? = null,
+    val favorite: Boolean = false,
 ) {
     val kindOrNull: DiaryKind? get() = runCatching { DiaryKind.valueOf(kind) }.getOrNull()
 
@@ -60,6 +61,13 @@ object TravelDiary {
      * dieselbe Id nie doppelt. Bei mehr als [MAX_ENTRIES] fallen die aeltesten weg.
      */
     fun remove(list: List<DiaryEntry>, id: String): List<DiaryEntry> = list.filterNot { it.id == id }
+
+    /** Sets one existing mark without disturbing order, statistics, or the entry contents. */
+    fun setFavorite(list: List<DiaryEntry>, id: String, favorite: Boolean): List<DiaryEntry> {
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0 || list[index].favorite == favorite) return list
+        return list.toMutableList().apply { set(index, get(index).copy(favorite = favorite)) }
+    }
 
     fun add(list: List<DiaryEntry>, e: DiaryEntry): List<DiaryEntry> {
         if (list.any { it.id == e.id }) return list

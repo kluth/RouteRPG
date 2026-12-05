@@ -1,8 +1,12 @@
 package app.kiloquest
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -23,12 +27,15 @@ import app.kiloquest.nav.TripReminders
 import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -155,16 +162,7 @@ private fun PlanList(state: UiState, nav: NavController) {
                 style = MaterialTheme.typography.headlineMedium,
             )
             if (next != null) {
-                val remaining = next.startDay - today
-                Text(
-                    if (remaining == 0) stringResource(R.string.plans_leaving_today) else
-                        stringResource(R.string.plans_next_status, pluralStringResource(R.plurals.plan_in_days, remaining, remaining)),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                PlanDetails(next, showCountdown = false)
-                Button(onClick = { nav.openPlan(next.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.plans_open_next))
-                }
+                NextPlannedTripCard(next, today, onOpen = { nav.openPlan(next.id) })
             } else {
                 Text(stringResource(R.string.plans_hint), style = MaterialTheme.typography.bodyMedium)
                 if (state.plans.isEmpty()) {
@@ -205,9 +203,41 @@ private fun PlanList(state: UiState, nav: NavController) {
 }
 
 @Composable
-private fun PlanDetails(plan: PlannedTrip, showCountdown: Boolean = true) {
+internal fun NextPlannedTripCard(plan: PlannedTrip, today: Int, onOpen: () -> Unit) {
+    val remaining = plan.startDay - today
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = if (remaining == 0) colors.tertiaryContainer else colors.secondaryContainer,
+                contentColor = if (remaining == 0) colors.onTertiaryContainer else colors.onSecondaryContainer,
+            ) {
+                Text(
+                    if (remaining == 0) stringResource(R.string.plans_leaving_today) else
+                        stringResource(R.string.plans_next_status, pluralStringResource(R.plurals.plan_in_days, remaining, remaining)),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            PlanDetails(plan, showCountdown = false, titleAsHeading = true)
+            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.plans_open_next))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanDetails(plan: PlannedTrip, showCountdown: Boolean = true, titleAsHeading: Boolean = false) {
     Text(
         plan.name.ifBlank { plan.destination?.name ?: stringResource(R.string.plan_unnamed) },
+        modifier = if (titleAsHeading) Modifier.semantics { heading() } else Modifier,
         style = MaterialTheme.typography.titleMedium,
     )
     Text(
@@ -446,16 +476,25 @@ private fun PackingOverview(checklist: PackingChecklist) {
 /** Packliste passend zur Reise mit denselben Items wie in der Statuskarte. */
 @Composable
 private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist) {
-    var onlyUnpacked by rememberSaveable(plan.id) { mutableStateOf(false) }
-    val visibleItems = checklist.visibleItems(onlyUnpacked).groupBy { it.category }
+    // The old slot stored a Boolean. Keep an older saved state out of the enum slot.
+    var filter by key("packing-filter-v2", plan.id) {
+        rememberSaveable { mutableStateOf(PackingFilter.ALL) }
+    }
+    var packingUndo by remember(plan.id) { mutableStateOf<PackingUndo?>(null) }
+    val visibleItems = checklist.visibleItems(filter).groupBy { it.category }
     Text(
         stringResource(R.string.plan_pack_title),
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
     )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
-        Text(stringResource(R.string.plan_camping), Modifier.padding(start = 8.dp))
+    CampingOptionRow(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
+    packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
+        PackingUndoButton(stringResource(packLabel(undo.item))) {
+            if (packingUndo === undo) {
+                packingUndo = null
+                nav.undoPacked(plan.id, undo)
+            }
+        }
     }
     if (checklist.totalCount == 0) {
         PackingListNotice(text = stringResource(R.string.pack_checklist_empty))
@@ -467,17 +506,17 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
         pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
-    FilterChip(
-        selected = onlyUnpacked,
-        onClick = { onlyUnpacked = !onlyUnpacked },
-        label = { Text(stringResource(R.string.pack_checklist_unpacked_only)) },
-    )
+    if (remaining > 0) {
+        CopyOpenPackingButton(checklist)
+    }
+    PackingFilterChips(selected = filter, onSelect = { filter = it })
 
-    if (onlyUnpacked && checklist.allPacked) {
+    if (visibleItems.isEmpty()) {
+        val complete = filter == PackingFilter.OPEN
         PackingListNotice(
-            text = stringResource(R.string.pack_checklist_complete),
-            complete = true,
-            onShowAll = { onlyUnpacked = false },
+            text = stringResource(if (complete) R.string.pack_checklist_complete else R.string.pack_checklist_no_packed),
+            complete = complete,
+            onShowAll = { filter = PackingFilter.ALL },
         )
         return
     }
@@ -487,23 +526,80 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
         if (inCat.isNotEmpty()) {
             key(cat) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        stringResource(packCategoryLabel(cat)),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    PackingCategoryHeader(cat, checklist.categoryProgress(cat))
                     inCat.forEach { item ->
                         key(item) {
                             PackingItemRow(
                                 label = stringResource(packLabel(item)),
                                 packed = checklist.isPacked(item),
-                                onToggle = { nav.togglePacked(item) },
+                                onToggle = {
+                                    nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let {
+                                        packingUndo = it
+                                    }
+                                },
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PackingFilterChips(selected: PackingFilter, onSelect: (PackingFilter) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (filter in PackingFilter.entries) {
+            val label = when (filter) {
+                PackingFilter.ALL -> R.string.pack_checklist_filter_all
+                PackingFilter.OPEN -> R.string.pack_checklist_unpacked_only
+                PackingFilter.PACKED -> R.string.pack_checklist_packed_only
+            }
+            FilterChip(
+                selected = filter == selected,
+                onClick = { onSelect(filter) },
+                label = { Text(stringResource(label)) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PackingUndoButton(label: String, onUndo: () -> Unit) {
+    OutlinedButton(onClick = onUndo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.pack_checklist_undo, label))
+    }
+}
+
+@Composable
+internal fun PackingCategoryHeader(category: PackCategory, progress: PackingCategoryProgress) {
+    Text(
+        stringResource(
+            R.string.pack_checklist_category_progress,
+            stringResource(packCategoryLabel(category)),
+            progress.packedCount,
+            progress.totalCount,
+        ),
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+@Composable
+internal fun CampingOptionRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Switch(checked = checked, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
+        Text(stringResource(R.string.plan_camping))
     }
 }
 
@@ -564,6 +660,24 @@ private fun PackingListNotice(text: String, complete: Boolean = false, onShowAll
             }
         }
     }
+}
+
+/** Copy only localized labels from the open packing list, never trip details. */
+@Composable
+private fun CopyOpenPackingButton(checklist: PackingChecklist) {
+    val context = LocalContext.current
+    val label = stringResource(R.string.pack_checklist_copy_open)
+    OutlinedButton(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        onClick = {
+            val text = checklist.openItemsText { context.getString(packLabel(it)) } ?: return@OutlinedButton
+            val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@OutlinedButton
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                Toast.makeText(context, R.string.pack_checklist_copied, Toast.LENGTH_SHORT).show()
+            }
+        },
+    ) { Text(label) }
 }
 
 /** Kalenderdatei (.ics) erzeugen und ueber das Teilen-Menue anbieten (Kalender-App, Mail, Messenger). */

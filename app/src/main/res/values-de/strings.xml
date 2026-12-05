@@ -171,7 +171,12 @@
     <string name="trip_total">%1$d Etappen · %2$s · %3$s</string>
     <string name="trip_stage">Etappe %1$d: %2$s</string>
     <string name="trip_stage_info">%1$s · %2$s</string>
-    <string name="trip_stage_done_label">erledigt · %1$d Punkte</string>
+    <string name="roadbook_stage_completed">Erledigt</string>
+    <string name="roadbook_stage_upcoming">Später geplant</string>
+    <plurals name="roadbook_stage_points">
+        <item quantity="one">%1$d Punkt</item>
+        <item quantity="other">%1$d Punkte</item>
+    </plurals>
     <string name="trip_long_day">Langer Tag – plant eine zusätzliche Pause ein</string>
     <string name="trip_start_stage">Etappe %1$d starten</string>
     <string name="trip_remove">Entfernen</string>

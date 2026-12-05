@@ -2047,6 +2047,14 @@ class NavController(private val app: Application) : KidsActions {
 
     fun showDiary(show: Boolean) = _state.update { it.copy(diaryScreen = show) }
 
+    fun setDiaryFavorite(id: String, favorite: Boolean) {
+        val current = _state.value.diary
+        val next = TravelDiary.setFavorite(current, id, favorite)
+        if (next === current) return
+        prefs.edit().putString("diary", TravelDiary.encode(next)).apply()
+        _state.update { it.copy(diary = next) }
+    }
+
     /** Einen einzelnen Tagebuch-Eintrag samt eigener Fotos loeschen (Datenschutz). */
     fun deleteDiaryEntry(e: DiaryEntry) {
         e.photoFiles().forEach { n -> PhotoStore.file(app, n)?.delete() }
@@ -2137,8 +2145,22 @@ class NavController(private val app: Application) : KidsActions {
         savePlans(_state.value.plans.map { if (it.id == id) transform(it) else it })
     }
 
-    fun togglePacked(item: PackItem) = updatePlanKeepingResult { p ->
-        p.copy(packed = if (item.name in p.packed) p.packed - item.name else p.packed + item.name)
+    internal fun togglePacked(planId: String, item: PackItem, wasPacked: Boolean): PackingUndo? {
+        val state = _state.value
+        if (state.planOpenId != planId) return null
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return null
+        if ((item.name in plan.packed) != wasPacked) return null
+        val undo = PackingUndo.capture(planId, item, plan.packed)
+        savePlans(state.plans.map { if (it.id == planId) it.copy(packed = undo.after) else it })
+        return undo
+    }
+
+    internal fun undoPacked(planId: String, undo: PackingUndo) {
+        val state = _state.value
+        if (state.planOpenId != planId) return
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return
+        val restored = undo.restoreIfCurrent(planId, plan.packed) ?: return
+        savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
 
     fun setPlanCamping(on: Boolean) = updatePlanKeepingResult { it.copy(camping = on) }

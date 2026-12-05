@@ -21,7 +21,7 @@ class DiaryFilterTest {
             DiaryFilter.TRAVEL to listOf("TRIP_START", "COUNTRY", "ARRIVAL"),
         )
         assignments.forEach { (filter, ids) ->
-            assertEquals(ids, filter.byNewestDay(entries).flatMap { (_, list) -> list.map { it.id } })
+            assertEquals(ids, filter.groupedDays(entries).flatMap { (_, list) -> list.map { it.id } })
         }
     }
 
@@ -35,16 +35,30 @@ class DiaryFilterTest {
         )
         assertEquals(
             listOf(4 to listOf("earlier", "later"), 1 to listOf("oldest")),
-            DiaryFilter.PHOTO.byNewestDay(entries).map { (day, list) -> day to list.map { it.id } },
+            DiaryFilter.PHOTO.groupedDays(entries).map { (day, list) -> day to list.map { it.id } },
         )
+    }
+
+    @Test
+    fun choosingOldestFirstOnlyChangesDayOrderAfterFilteringAndSearch() {
+        val early = entry("early", "STORY", 1, 10).copy(title = "Früher am See")
+        val laterMorning = entry("later-morning", "STORY", 3, 30).copy(title = "Am See")
+        val laterEvening = entry("later-evening", "STORY", 3, 31).copy(text = "See im Abendlicht")
+        val unrelated = entry("unrelated", "STORY", 2, 20)
+        val filteredKind = entry("photo", "PHOTO", 2, 21).copy(title = "See")
+        val rows = listOf(laterEvening, unrelated, early, filteredKind, laterMorning)
+        val ascending = listOf(1 to listOf(early), 3 to listOf(laterMorning, laterEvening))
+
+        assertEquals(ascending, DiaryFilter.STORY.groupedDays(rows, "see", newestFirst = false))
+        assertEquals(ascending.asReversed(), DiaryFilter.STORY.groupedDays(rows, "see"))
     }
 
     @Test
     fun allKeepsUnrecognizedEntriesWhileSpecificFiltersCanBeEmpty() {
         val entry = entry("older-schema", "CUSTOM_EVENT", 1, 10)
-        assertEquals(listOf(1 to listOf(entry)), DiaryFilter.ALL.byNewestDay(listOf(entry)))
-        assertTrue(DiaryFilter.PHOTO.byNewestDay(listOf(entry)).isEmpty())
-        assertTrue(DiaryFilter.ALL.byNewestDay(emptyList()).isEmpty())
+        assertEquals(listOf(1 to listOf(entry)), DiaryFilter.ALL.groupedDays(listOf(entry)))
+        assertTrue(DiaryFilter.PHOTO.groupedDays(listOf(entry)).isEmpty())
+        assertTrue(DiaryFilter.ALL.groupedDays(emptyList()).isEmpty())
     }
     @Test
     fun searchCombinesWordsAcrossTitleAndStoryAndRespectsKindFilter() {
@@ -52,17 +66,30 @@ class DiaryFilterTest {
         val photo = entry("photo", "PHOTO", 3, 30).copy(title = "München")
         val diary = listOf(story, photo)
 
-        assertEquals(listOf(2 to listOf(story)), DiaryFilter.ALL.byNewestDay(diary, " MUNCHEN   STRASSE "))
-        assertEquals(listOf(2 to listOf(story)), DiaryFilter.STORY.byNewestDay(diary, "sterne München"))
-        assertTrue(DiaryFilter.PHOTO.byNewestDay(diary, "sterne").isEmpty())
-        assertEquals(DiaryFilter.ALL.byNewestDay(diary), DiaryFilter.ALL.byNewestDay(diary, "  "))
+        assertEquals(listOf(2 to listOf(story)), DiaryFilter.ALL.groupedDays(diary, " MUNCHEN   STRASSE "))
+        assertEquals(listOf(2 to listOf(story)), DiaryFilter.STORY.groupedDays(diary, "sterne München"))
+        assertTrue(DiaryFilter.PHOTO.groupedDays(diary, "sterne").isEmpty())
+        assertEquals(DiaryFilter.ALL.groupedDays(diary), DiaryFilter.ALL.groupedDays(diary, "  "))
+    }
+
+    @Test
+    fun favoritesIntersectSearchAndCategoryWithoutHidingOtherEntriesByDefault() {
+        val regular = entry("regular", "STORY", 1, 10).copy(title = "Früher am See")
+        val story = entry("story", "STORY", 3, 31).copy(title = "Am See", favorite = true)
+        val photo = entry("photo", "PHOTO", 2, 20).copy(title = "Am See", text = "private.jpg", favorite = true)
+        val rows = listOf(photo, regular, story)
+        assertEquals(listOf(3 to listOf(story), 1 to listOf(regular)), DiaryFilter.STORY.groupedDays(rows, "see"))
+        assertEquals(listOf(3 to listOf(story)), DiaryFilter.STORY.groupedDays(rows, "see", favoritesOnly = true))
+        assertEquals(listOf(2 to listOf(photo), 3 to listOf(story)),
+            DiaryFilter.ALL.groupedDays(rows, "see", newestFirst = false, favoritesOnly = true))
+        assertTrue(DiaryFilter.PHOTO.groupedDays(rows, "private.jpg", favoritesOnly = true).isEmpty())
     }
 
     @Test
     fun photoCanMatchCaptionButNeverInternalFileNames() {
         val photo = entry("photo", "PHOTO", 3, 30).copy(title = "Aachen", text = "rear-123.jpg|front-123.jpg")
 
-        assertEquals(listOf(3 to listOf(photo)), DiaryFilter.PHOTO.byNewestDay(listOf(photo), "AACHEN"))
-        assertTrue(DiaryFilter.ALL.byNewestDay(listOf(photo), "rear-123").isEmpty())
+        assertEquals(listOf(3 to listOf(photo)), DiaryFilter.PHOTO.groupedDays(listOf(photo), "AACHEN"))
+        assertTrue(DiaryFilter.ALL.groupedDays(listOf(photo), "rear-123").isEmpty())
     }
 }

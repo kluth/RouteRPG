@@ -5,16 +5,25 @@ import kotlinx.coroutines.launch
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,9 +38,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -47,6 +59,15 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+internal enum class DiaryDateRange(@StringRes val label: Int, private val dayCount: Int?) {
+    ALL(R.string.diary_date_all, null),
+    LAST_7(R.string.diary_date_last_7, 7),
+    LAST_30(R.string.diary_date_last_30, 30);
+
+    fun includes(day: Int, today: Int): Boolean =
+        dayCount == null || today.toLong() - day.toLong() in 0L until dayCount.toLong()
+}
+
 internal enum class DiaryFilter(@StringRes val label: Int, private vararg val kinds: DiaryKind) {
     ALL(R.string.diary_filter_all),
     PHOTO(R.string.diary_filter_photo, DiaryKind.PHOTO),
@@ -55,12 +76,21 @@ internal enum class DiaryFilter(@StringRes val label: Int, private vararg val ki
     STICKER(R.string.diary_filter_sticker, DiaryKind.STICKER),
     TRAVEL(R.string.diary_filter_travel, DiaryKind.TRIP_START, DiaryKind.ARRIVAL, DiaryKind.COUNTRY);
 
-    fun byNewestDay(entries: List<DiaryEntry>, query: String = ""): List<Pair<Int, List<DiaryEntry>>> {
+    fun groupedDays(
+        entries: List<DiaryEntry>,
+        query: String = "",
+        newestFirst: Boolean = true,
+        favoritesOnly: Boolean = false,
+        dateRange: DiaryDateRange = DiaryDateRange.ALL,
+        today: Int = LocalDate.now().toEpochDay().toInt(),
+    ): List<Pair<Int, List<DiaryEntry>>> {
         val terms = query.searchKey().split(DiarySearchSpaces).filter(String::isNotBlank)
         val matching = entries.filter { entry ->
-            (this == ALL || entry.kindOrNull in kinds) && (terms.isEmpty() || entry.matchesSearch(terms))
+            dateRange.includes(entry.day, today) && (!favoritesOnly || entry.favorite) &&
+                (this == ALL || entry.kindOrNull in kinds) && (terms.isEmpty() || entry.matchesSearch(terms))
         }
-        return TravelDiary.byDay(matching).asReversed()
+        val days = TravelDiary.byDay(matching)
+        return if (newestFirst) days.asReversed() else days
     }
 }
 
@@ -107,7 +137,6 @@ internal fun diaryShareText(ctx: Context, entries: List<DiaryEntry>): String {
 }
 
 /** Reisetagebuch: Zahlen der Reise und alle Erlebnisse Tag fuer Tag; Geschichten lassen sich noch einmal anhoeren. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiaryScreen(state: UiState, nav: NavController) {
     val ctx = LocalContext.current
@@ -116,6 +145,9 @@ fun DiaryScreen(state: UiState, nav: NavController) {
     var building by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(DiaryFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var dateRange by rememberSaveable { mutableStateOf(DiaryDateRange.ALL) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     BackHandler { nav.showDiary(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -123,45 +155,41 @@ fun DiaryScreen(state: UiState, nav: NavController) {
             DiaryHeader(state.diary)
             if (state.diary.isNotEmpty()) {
                 val isSearching = query.isNotBlank()
-                val entriesByDay = remember(state.diary, filter, query) { filter.byNewestDay(state.diary, query) }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.diary_search_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = if (query.isNotEmpty()) {
-                        { TextButton(onClick = { query = "" }) { Text(stringResource(R.string.diary_search_clear)) } }
-                    } else null,
-                )
-
-                Text(stringResource(R.string.diary_filter_title), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DiaryFilter.entries.forEach { option ->
-                        FilterChip(
-                            selected = filter == option,
-                            onClick = { filter = option },
-                            label = { Text(stringResource(option.label)) },
-                        )
-                    }
+                val today = LocalDate.now().toEpochDay().toInt()
+                val isDateFiltered = dateRange != DiaryDateRange.ALL
+                val isFiltered = isSearching || filter != DiaryFilter.ALL || favoritesOnly || isDateFiltered
+                val entriesByDay = remember(state.diary, filter, query, newestFirst, favoritesOnly, dateRange, today) {
+                    filter.groupedDays(state.diary, query, newestFirst, favoritesOnly, dateRange, today)
                 }
+                val hasSeveralDays = remember(state.diary) {
+                    val firstDay = state.diary.firstOrNull()?.day
+                    firstDay != null && state.diary.any { it.day != firstDay }
+                }
+                DiaryFilterPanel(
+                    query = query,
+                    filter = filter,
+                    dateRange = dateRange,
+                    favoritesOnly = favoritesOnly,
+                    newestFirst = newestFirst,
+                    showDayOrder = hasSeveralDays,
+                    onQueryChange = { query = it },
+                    onFilterChange = { filter = it },
+                    onDateRangeChange = { dateRange = it },
+                    onFavoritesOnlyChange = { favoritesOnly = it },
+                    onNewestFirstChange = { newestFirst = it },
+                )
                 if (entriesByDay.isEmpty()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                stringResource(if (isSearching) R.string.diary_search_empty else R.string.diary_filter_empty),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            TextButton(onClick = {
-                                query = ""
-                                filter = DiaryFilter.ALL
-                            }) { Text(stringResource(R.string.diary_filter_reset)) }
-                        }
-                    }
+                    DiaryEmptyResults(
+                        isSearching = isSearching,
+                        favoritesOnly = favoritesOnly,
+                        isDateFiltered = isDateFiltered,
+                        onShowAll = {
+                            query = ""
+                            filter = DiaryFilter.ALL
+                            favoritesOnly = false
+                            dateRange = DiaryDateRange.ALL
+                        },
+                    )
                 } else if (isSearching) {
                     val count = entriesByDay.sumOf { it.second.size }
                     Text(
@@ -174,27 +202,31 @@ fun DiaryScreen(state: UiState, nav: NavController) {
                         dayText(day), style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(top = 6.dp).semantics { heading() },
                     )
-                    // Search may show only some of the day's photos; do not offer a partial day collage.
-                    if (!isSearching && list.any { it.kindOrNull == DiaryKind.PHOTO }) {
+                    // Search and favorites may hide some of a day's photos. Don't offer a partial collage.
+                    if (!isSearching && !favoritesOnly && list.any { it.kindOrNull == DiaryKind.PHOTO }) {
                         TextButton(onClick = { shareCollage(ctx, day, list) }) { Text(stringResource(R.string.photo_collage_share)) }
                     }
                     list.forEach { e ->
                         if (e.kindOrNull == DiaryKind.PHOTO) {
-                            Text(diaryLine(ctx, e), style = MaterialTheme.typography.bodyLarge)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                e.photoFiles().forEach { n ->
-                                    val bmp = remember(n) { PhotoStore.thumbnail(ctx, n, 360) }
-                                    if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.weight(1f).height(140.dp))
-                                }
+                            val photos = e.photoFiles().mapNotNull { name ->
+                                remember(ctx, name) { PhotoStore.thumbnail(ctx, name, 360)?.asImageBitmap() }
                             }
-                            TextButton(onClick = { deleteEntry = e }) { Text(stringResource(R.string.diary_delete_one), color = MaterialTheme.colorScheme.error) }
+                            DiaryPhotoCard(
+                                diaryLine(ctx, e), photos,
+                                favorite = e.favorite, onFavoriteChange = { nav.setDiaryFavorite(e.id, it) },
+                                onDelete = { deleteEntry = e },
+                            )
                             return@forEach
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(diaryLine(ctx, e), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            if (e.kindOrNull == DiaryKind.STORY && e.text.isNotBlank()) {
-                                TextButton(onClick = { nav.speakDiaryEntry(e) }) { Text(stringResource(R.string.diary_listen)) }
+                            val title = diaryLine(ctx, e)
+                            Column(Modifier.weight(1f)) {
+                                Text(title, style = MaterialTheme.typography.bodyLarge)
+                                if (e.kindOrNull == DiaryKind.STORY && e.text.isNotBlank()) {
+                                    TextButton(onClick = { nav.speakDiaryEntry(e) }) { Text(stringResource(R.string.diary_listen)) }
+                                }
                             }
+                            DiaryFavoriteButton(title, e.favorite) { nav.setDiaryFavorite(e.id, it) }
                         }
                     }
                 }
@@ -205,7 +237,7 @@ fun DiaryScreen(state: UiState, nav: NavController) {
                         ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.diary_title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.diary_share)) }
+                ) { Text(stringResource(if (isFiltered) R.string.diary_favorite_share_all else R.string.diary_share)) }
                 Button(
                     enabled = !building,
                     onClick = {
@@ -220,7 +252,11 @@ fun DiaryScreen(state: UiState, nav: NavController) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(if (building) R.string.memory_building else R.string.memory_open)) }
+                ) { Text(stringResource(when {
+                        building -> R.string.memory_building
+                        isFiltered -> R.string.diary_favorite_pdf_all
+                        else -> R.string.memory_open
+                    })) }
                 OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.diary_clear)) }
             }
             OutlinedButton(onClick = { nav.showDiary(false) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.kids_back)) }
@@ -237,6 +273,224 @@ fun DiaryScreen(state: UiState, nav: NavController) {
             stringResource(R.string.diary_clear), stringResource(R.string.diary_clear_msg), stringResource(R.string.dlg_delete), stringResource(R.string.dlg_cancel),
             onConfirm = nav::clearDiary, onDismiss = { confirmClear = false },
         )
+    }
+}
+
+/** Groups the diary controls without changing which entries or exports they affect. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DiaryFilterPanel(
+    query: String,
+    filter: DiaryFilter,
+    dateRange: DiaryDateRange,
+    favoritesOnly: Boolean,
+    newestFirst: Boolean,
+    showDayOrder: Boolean,
+    onQueryChange: (String) -> Unit,
+    onFilterChange: (DiaryFilter) -> Unit,
+    onDateRangeChange: (DiaryDateRange) -> Unit,
+    onFavoritesOnlyChange: (Boolean) -> Unit,
+    onNewestFirstChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                stringResource(R.string.diary_filter_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    label = { Text(stringResource(R.string.diary_search_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Keep the search field's width at large font sizes; clearing stays a separate action.
+                if (query.isNotEmpty()) {
+                    TextButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text(stringResource(R.string.diary_search_clear)) }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiaryFilter.entries.forEach { option ->
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { onFilterChange(option) },
+                            label = { Text(stringResource(option.label)) },
+                        )
+                    }
+                }
+                FilterChip(
+                    selected = favoritesOnly,
+                    onClick = { onFavoritesOnlyChange(!favoritesOnly) },
+                    label = { Text(stringResource(R.string.diary_favorites_only)) },
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DiaryFilterGroupTitle(R.string.diary_date_title)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiaryDateRange.entries.forEach { option ->
+                        FilterChip(
+                            selected = dateRange == option,
+                            onClick = { onDateRangeChange(option) },
+                            label = { Text(stringResource(option.label)) },
+                        )
+                    }
+                }
+            }
+            if (showDayOrder) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DiaryFilterGroupTitle(R.string.diary_sort_title)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = newestFirst,
+                            onClick = { onNewestFirstChange(true) },
+                            label = { Text(stringResource(R.string.diary_sort_newest)) },
+                        )
+                        FilterChip(
+                            selected = !newestFirst,
+                            onClick = { onNewestFirstChange(false) },
+                            label = { Text(stringResource(R.string.diary_sort_oldest)) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiaryFilterGroupTitle(@StringRes title: Int) {
+    Text(
+        stringResource(title),
+        modifier = Modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+/** Groups the title, locally loaded pictures and existing confirmation entry point. */
+@Composable
+internal fun DiaryPhotoCard(
+    title: String,
+    photos: List<ImageBitmap>,
+    favorite: Boolean = false,
+    onFavoriteChange: ((Boolean) -> Unit)? = null,
+    onDelete: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                title,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (photos.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth < 280.dp || photos.size == 1) 1 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        photos.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { photo ->
+                                    Image(
+                                        bitmap = photo,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.weight(1f).height(144.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(colors.surfaceContainerHighest),
+                                    )
+                                }
+                                if (row.size < columns) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onFavoriteChange != null) {
+                    DiaryFavoriteButton(title, favorite, onFavoriteChange)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDelete) {
+                    Text(stringResource(R.string.diary_delete_one), color = colors.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DiaryFavoriteButton(title: String, favorite: Boolean, onFavoriteChange: (Boolean) -> Unit) {
+    IconToggleButton(checked = favorite, onCheckedChange = onFavoriteChange) {
+        Icon(
+            painterResource(if (favorite) R.drawable.ic_diary_favorite else R.drawable.ic_diary_favorite_outline),
+            contentDescription = stringResource(R.string.diary_favorite_entry, title),
+        )
+    }
+}
+
+/** Empty results share the same reset action. */
+@Composable
+internal fun DiaryEmptyResults(
+    isSearching: Boolean,
+    favoritesOnly: Boolean = false,
+    isDateFiltered: Boolean = false,
+    onShowAll: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(when {
+                    isSearching -> R.string.diary_search_empty_title
+                    isDateFiltered -> R.string.diary_date_empty_title
+                    favoritesOnly -> R.string.diary_favorite_empty_title
+                    else -> R.string.diary_filter_empty_title
+                }),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                stringResource(when {
+                    isSearching -> R.string.diary_search_empty
+                    isDateFiltered -> R.string.diary_date_empty_body
+                    favoritesOnly -> R.string.diary_favorite_empty_body
+                    else -> R.string.diary_filter_empty
+                }),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FilledTonalButton(onClick = onShowAll, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.diary_filter_reset))
+            }
+        }
     }
 }
 

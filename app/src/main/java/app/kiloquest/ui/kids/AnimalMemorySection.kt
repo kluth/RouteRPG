@@ -2,8 +2,12 @@ package app.kiloquest.ui.kids
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,8 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import app.kiloquest.R
 import app.kiloquest.game.AnimalMemory
@@ -48,8 +54,7 @@ internal fun AnimalMemorySection(style: KidsStyle) {
     var phase by rememberSaveable { mutableStateOf(MemoryPhase.LOOK) }
     val sequence = remember(seed, round) { AnimalMemory.sequence(seed, round) }
 
-    Text(stringResource(R.string.kids_memory_round, round + 1, AnimalMemory.ROUND_COUNT),
-        style = kidsText(20), color = style.text)
+    val roundLabel = stringResource(R.string.kids_memory_round, round + 1, AnimalMemory.ROUND_COUNT)
     val instruction = when (phase) {
         MemoryPhase.LOOK -> R.string.kids_memory_look
         MemoryPhase.PLAY -> R.string.kids_memory_play
@@ -57,16 +62,14 @@ internal fun AnimalMemorySection(style: KidsStyle) {
         MemoryPhase.COMPLETE -> R.string.kids_memory_complete
         MemoryPhase.FINISHED -> R.string.kids_memory_finished
     }
-    Text(stringResource(instruction), modifier = Modifier.politeLive(), style = kidsText(22), color = style.text)
+    if (phase != MemoryPhase.LOOK) {
+        Text(roundLabel, style = kidsText(20), color = style.text)
+        Text(stringResource(instruction), modifier = Modifier.politeLive(), style = kidsText(22), color = style.text)
+    }
 
     when (phase) {
         MemoryPhase.LOOK -> {
-            sequence.forEachIndexed { index, animal ->
-                Text(
-                    stringResource(R.string.kids_memory_sequence_item, index + 1, animal.symbol, stringResource(animal.nameRes)),
-                    style = kidsText(22), color = style.text,
-                )
-            }
+            AnimalMemoryLookCard(roundLabel, sequence, style)
             BigActionButton(stringResource(R.string.kids_memory_ready), {
                 position = 0
                 phase = MemoryPhase.PLAY
@@ -111,5 +114,40 @@ internal fun AnimalMemorySection(style: KidsStyle) {
             position = 0
             phase = MemoryPhase.LOOK
         }, style, Modifier.fillMaxWidth())
+    }
+}
+
+/** A static, top-to-bottom cue card; the ordered names are the only spoken rows. */
+@Composable
+internal fun AnimalMemoryLookCard(roundLabel: String, sequence: List<Animal>, style: KidsStyle) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = style.container) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = style.accent, contentColor = style.onAccent) {
+                Text(roundLabel, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = kidsText(16))
+            }
+            Surface(shape = RoundedCornerShape(16.dp), color = style.bg, contentColor = style.text) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.kids_memory_look),
+                        modifier = Modifier.asHeading().politeLive(),
+                        style = kidsText(22),
+                    )
+                    sequence.forEachIndexed { index, animal ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(animal.symbol, modifier = Modifier.clearAndSetSemantics {}, style = kidsText(24))
+                            Text(
+                                stringResource(R.string.kids_memory_sequence_item, index + 1, stringResource(animal.nameRes)),
+                                modifier = Modifier.weight(1f),
+                                style = kidsText(20),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

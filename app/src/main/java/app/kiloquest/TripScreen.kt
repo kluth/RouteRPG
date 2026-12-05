@@ -1,6 +1,10 @@
 package app.kiloquest
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -42,6 +47,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.kiloquest.ui.screenColumn
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.kiloquest.nav.TripApi
@@ -49,6 +55,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.annotation.StringRes
 import app.kiloquest.nav.LodgingKind
+import kotlinx.coroutines.launch
 
 @StringRes
 private fun lodgingKindLabel(k: LodgingKind): Int = when (k) {
@@ -74,7 +81,7 @@ private fun durationText(seconds: Double): String {
  * Mehrtagesreise: Etappenziele setzen, Laenge/Dauer je Etappe sehen, Etappe starten.
  * Jede Etappe ist eine eigene Route mit eigenem Abenteuer (Punkte pro Tag).
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TripScreen(state: UiState, nav: NavController) {
     var query by remember { mutableStateOf("") }
@@ -82,6 +89,12 @@ fun TripScreen(state: UiState, nav: NavController) {
     val trip = state.trip
     val stageCount = trip?.stops?.size ?: 0
     val completedCount = (trip?.currentStage ?: 0).coerceIn(0, stageCount)
+    val nextStageIndex = roadbookPlanningJumpIndex(
+        stageCount, trip?.currentStage, state.navigating, state.speedKmh,
+    )
+    val stageRequester = remember(nextStageIndex) {
+        nextStageIndex?.let { BringIntoViewRequester() }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.screenColumn().padding(16.dp),
@@ -92,6 +105,7 @@ fun TripScreen(state: UiState, nav: NavController) {
             TripPlanHeader(
                 completed = completedCount,
                 total = stageCount,
+                stageRequester = stageRequester,
                 remaining = remainingRoute?.let {
                     stringResource(R.string.trip_remaining, distanceText(it.lengthMeters), durationText(it.durationSeconds))
                 },
@@ -130,32 +144,41 @@ fun TripScreen(state: UiState, nav: NavController) {
             }
 
             trip?.stops?.forEachIndexed { i, stop ->
-                val done = i < trip.currentStage
+                val stageStatus = when {
+                    i < trip.currentStage -> RoadbookStageStatus.COMPLETED
+                    i == trip.currentStage -> RoadbookStageStatus.NEXT
+                    else -> RoadbookStageStatus.UPCOMING
+                }
+                val done = stageStatus == RoadbookStageStatus.COMPLETED
                 if (done && !showCompleted) return@forEachIndexed
-                val current = i == trip.currentStage
+                val current = stageStatus == RoadbookStageStatus.NEXT
                 // legs beginnen bei der aktuellen Etappe
                 val leg = trip.legs.getOrNull(i - trip.currentStage)
+                val colors = MaterialTheme.colorScheme
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    shape = MaterialTheme.shapes.large,
+                    color = if (current) colors.secondaryContainer else colors.surfaceContainer,
+                    contentColor = if (current) colors.onSecondaryContainer else colors.onSurface,
+                    border = BorderStroke(1.dp, if (current) colors.secondary else colors.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            StageMarker(i + 1, current)
-                            Column(Modifier.weight(1f)) {
-                                if (current) {
-                                    Text(stringResource(R.string.trip_current_stage), style = MaterialTheme.typography.labelMedium)
-                                }
+                        RoadbookStageHeading(
+                            number = i + 1,
+                            destination = stop.name,
+                            status = stageStatus,
+                            titleModifier = if (i == nextStageIndex && stageRequester != null) {
+                                Modifier.bringIntoViewRequester(stageRequester)
+                            } else Modifier,
+                        )
+                        when {
+                            done -> {
+                                val points = trip.stagePoints.getOrElse(i) { 0 }
                                 Text(
-                                    stringResource(R.string.trip_stage, i + 1, stop.name),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.semantics { heading() },
+                                    pluralStringResource(R.plurals.roadbook_stage_points, points, points),
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
-                        }
-                        when {
-                            done -> Text(stringResource(R.string.trip_stage_done_label, trip.stagePoints.getOrElse(i) { 0 }))
                             leg != null -> {
                                 Text(stringResource(R.string.trip_stage_info, distanceText(leg.lengthMeters), durationText(leg.durationSeconds)))
                                 if (TripApi.isLongStage(leg)) {
@@ -292,8 +315,14 @@ fun TripScreen(state: UiState, nav: NavController) {
 }
 
 /** Decorative route motif, progress and remaining distance in a single planning landmark. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TripPlanHeader(completed: Int, total: Int, remaining: String?) {
+private fun TripPlanHeader(
+    completed: Int,
+    total: Int,
+    remaining: String?,
+    stageRequester: BringIntoViewRequester?,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -334,9 +363,21 @@ private fun TripPlanHeader(completed: Int, total: Int, remaining: String?) {
                         trackColor = colors.onPrimaryContainer.copy(alpha = 0.22f),
                     )
                     if (remaining != null) Text(remaining, style = MaterialTheme.typography.bodyMedium)
+                    RoadbookNextStageButton(stageRequester)
                 }
             }
         }
+    }
+}
+
+/** A planning shortcut only; it never invokes route actions or changes trip state. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun RoadbookNextStageButton(requester: BringIntoViewRequester?) {
+    if (requester == null) return
+    val scope = rememberCoroutineScope()
+    OutlinedButton(onClick = { scope.launch { requester.bringIntoView() } }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.roadbook_jump_to_next_stage))
     }
 }
 
@@ -377,6 +418,44 @@ internal fun RoadbookStageSearch(
             ) {
                 field(Modifier.weight(1f))
                 action(Modifier)
+            }
+        }
+    }
+}
+
+internal enum class RoadbookStageStatus(@StringRes val label: Int) {
+    COMPLETED(R.string.roadbook_stage_completed),
+    NEXT(R.string.trip_current_stage),
+    UPCOMING(R.string.roadbook_stage_upcoming),
+}
+
+@Composable
+internal fun RoadbookStageHeading(
+    number: Int,
+    destination: String,
+    status: RoadbookStageStatus,
+    titleModifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val (badgeColor, badgeContent) = when (status) {
+        RoadbookStageStatus.COMPLETED -> colors.tertiaryContainer to colors.onTertiaryContainer
+        RoadbookStageStatus.NEXT -> colors.secondary to colors.onSecondary
+        RoadbookStageStatus.UPCOMING -> colors.surfaceVariant to colors.onSurfaceVariant
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        StageMarker(number, status == RoadbookStageStatus.NEXT)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.trip_stage, number, destination),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = titleModifier.semantics { heading() },
+            )
+            Surface(shape = MaterialTheme.shapes.small, color = badgeColor, contentColor = badgeContent) {
+                Text(
+                    stringResource(status.label),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
         }
     }
