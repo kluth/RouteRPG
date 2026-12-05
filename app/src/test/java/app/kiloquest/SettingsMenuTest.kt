@@ -95,7 +95,7 @@ class SettingsMenuTest {
     }
 
     @Test
-    fun cloudRecognitionCancellationDoesNotEnableEitherCloudSetting() {
+    fun voiceSettingsKeepNavigationCloudVoiceSeparateFromRecognition() {
         val nav = NavController(rule.activity.application)
         rule.setContent {
             val state by nav.state.collectAsState()
@@ -103,11 +103,10 @@ class SettingsMenuTest {
         }
         open("VOICE")
         text(R.string.set_cloud_voice).performScrollTo().assertIsNotEnabled()
-        text(R.string.set_cloud_speech).performScrollTo().performClick()
-        text(R.string.dlg_cancel).performClick()
+        rule.onNodeWithText("Speech recognition without offline pack").assertDoesNotExist()
+        rule.onNodeWithText("Spracherkennung ohne Offline-Paket").assertDoesNotExist()
         page("VOICE").assertIsDisplayed()
         rule.runOnIdle {
-            assertFalse(nav.state.value.settings.cloudSpeech)
             assertFalse(nav.state.value.settings.cloudVoice)
         }
     }

@@ -443,7 +443,7 @@ class NavController(private val app: Application) : KidsActions {
     private var autoStartAfterRoute = false
     private var countryChecking = false
     private val usedRiddles = HashSet<String>()
-    private val voice = VoiceAnswers(app).also { VoiceAnswers.allowCloud = prefs.getBoolean("set_cloud_speech", false) }
+    private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
     private val packStore by lazy { OfflineStore(app) }
     private var countryTimeline: CountryTimeline? = null
@@ -728,7 +728,6 @@ class NavController(private val app: Application) : KidsActions {
         val next = transform(_state.value.settings)
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
-        VoiceAnswers.allowCloud = next.cloudSpeech
         val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
         _state.update { it.copy(settings = next, voiceAvailable = VoiceAnswers.isAvailable(app)) }
         if (cloudChanged) _state.value.route?.let(::prepareVoicePack)

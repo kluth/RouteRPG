@@ -21,7 +21,7 @@ class SettingsStoreTest {
     @Test fun roundTrip() {
         val s = AppSettings(
             theme = ThemeMode.DARK, naviVoice = false, kiloVoice = false, keepScreenOn = false, showSpeedLimit = false,
-            laneHints = false, detourSuggestions = false, weatherHints = false, breakSuggestions = false, liveQuests = false, toiletCorridorKm = 4, powerSaver = app.kiloquest.nav.PowerSaverMode.ON, cloudSpeech = true, dynamicNotifIcons = false, calmView = true, playerNames = listOf("Mia", "", "Ben"), carParkedGames = true, composedNavVoice = false, cloudVoice = true,
+            laneHints = false, detourSuggestions = false, weatherHints = false, breakSuggestions = false, liveQuests = false, toiletCorridorKm = 4, powerSaver = app.kiloquest.nav.PowerSaverMode.ON, dynamicNotifIcons = false, calmView = true, playerNames = listOf("Mia", "", "Ben"), carParkedGames = true, composedNavVoice = false, cloudVoice = true,
         )
         SettingsStore.save(prefs, s)
         assertEquals(s, SettingsStore.load(prefs))
@@ -44,8 +44,13 @@ class SettingsStoreTest {
         assertEquals(false, SettingsStore.load(prefs).carParkedGames)
     }
 
-    @Test fun cloudSpeechIsOffByDefault() {
-        assertEquals(false, SettingsStore.load(prefs).cloudSpeech)
+    @Test fun oldCloudRecognitionPreferenceIsIgnoredAndRetired() {
+        prefs.edit().putBoolean("set_cloud_speech", true).putBoolean("set_cloud_voice", true).apply()
+        val saved = SettingsStore.load(prefs)
+        assertEquals(AppSettings(cloudVoice = true), saved)
+        SettingsStore.save(prefs, saved)
+        assertEquals(false, prefs.contains("set_cloud_speech"))
+        assertEquals(true, SettingsStore.load(prefs).cloudVoice)
     }
 
     @Test fun unknownThemeFallsBackToSystem() {

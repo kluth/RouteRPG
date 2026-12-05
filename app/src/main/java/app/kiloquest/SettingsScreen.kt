@@ -99,7 +99,7 @@ private fun SettingsDestination(page: SettingsPage, onSelect: (SettingsPage) -> 
     }
 }
 
-private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OFFLINE, RECENTS, MEMORY, RESET, PRIVACY, LICENSES, SERVER, POWER, STORAGE, VOICE_HELP, CLOUD_WARN, APP_ICON, NAMES, SELFTEST, VOICE_SERVER, VOICE_WARN }
+private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OFFLINE, RECENTS, MEMORY, RESET, PRIVACY, LICENSES, SERVER, POWER, STORAGE, VOICE_HELP, APP_ICON, NAMES, SELFTEST, VOICE_SERVER, VOICE_WARN }
 
 /** Einstellungen: alles, was sich dauerhaft einstellen laesst, mit Abfragen vor dem Loeschen. */
 @Composable
@@ -234,10 +234,6 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                                 if (!on) nav.setVoiceMode(false)
                                 else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) nav.setVoiceMode(true)
                                 else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                            }
-                            SettingDivider()
-                            SettingSwitch(stringResource(R.string.set_cloud_speech), stringResource(R.string.set_cloud_speech_hint), s.cloudSpeech) { v ->
-                                if (v) dialog = Dlg.CLOUD_WARN else nav.updateSettings { it.copy(cloudSpeech = false) }
                             }
                         }
                     }
@@ -410,12 +406,7 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                     }
                 },
                 dismissButton = {
-                    Row {
-                        if (st == VoiceAnswers.Status.NO_ON_DEVICE || st == VoiceAnswers.Status.OLD_ANDROID) {
-                            androidx.compose.material3.TextButton(onClick = { dialog = Dlg.CLOUD_WARN }) { Text(stringResource(R.string.voice_help_cloud)) }
-                        }
-                        androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(close) }
-                    }
+                    androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(close) }
                 },
             )
         }
@@ -465,13 +456,6 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 }
             },
             dismiss = { dialog = Dlg.NONE },
-        )
-        Dlg.CLOUD_WARN -> androidx.compose.material3.AlertDialog(
-            onDismissRequest = { dialog = Dlg.NONE },
-            title = { Text(stringResource(R.string.cloud_warn_title)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(stringResource(R.string.cloud_warn_text), style = MaterialTheme.typography.bodyMedium) } },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { nav.updateSettings { it.copy(cloudSpeech = true) }; dialog = Dlg.NONE }) { Text(stringResource(R.string.cloud_warn_allow), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
         )
         Dlg.POWER -> ChoiceDialog(
             stringResource(R.string.set_power),

@@ -43,8 +43,6 @@ data class AppSettings(
     val tripReminders: Boolean = true,
     /** Akku-Sparmodus: automatisch bei wenig Akku oder Energiesparmodus, immer oder nie. */
     val powerSaver: PowerSaverMode = PowerSaverMode.AUTO,
-    /** Spracherkennung auch ohne Offline-Paket ueber den normalen Dienst des Geraets (Audio kann an dessen Server gehen). Nur nach Warnhinweis. */
-    val cloudSpeech: Boolean = false,
     /** Benachrichtigungs-Icon wechselt je nach Anlass, Tageszeit und Ort; aus = immer Pin mit Stern in der Farbe des gewaehlten App-Icons. */
     val dynamicNotifIcons: Boolean = true,
     /** Ruhige Ansicht fuer Kinder: kein Huepfen, Konfetti oder bewegte Figuren. */
@@ -96,7 +94,6 @@ internal object SettingsStore {
             toiletCorridorKm = p.getInt(P + "toilet_corridor", d.toiletCorridorKm).takeIf { it in setOf(1, 2, 4) } ?: d.toiletCorridorKm,
             dailyDriveHours = p.getInt(P + "daily_hours", d.dailyDriveHours).takeIf { it in setOf(4, 6, 8, 10) } ?: d.dailyDriveHours,
             tripReminders = p.getBoolean(P + "trip_reminders", d.tripReminders),
-            cloudSpeech = p.getBoolean(P + "cloud_speech", d.cloudSpeech),
             dynamicNotifIcons = p.getBoolean(P + "dyn_notif_icons", d.dynamicNotifIcons),
             calmView = p.getBoolean(P + "calm_view", d.calmView),
             composedNavVoice = p.getBoolean(P + "composed_nav", d.composedNavVoice),
@@ -136,7 +133,7 @@ internal object SettingsStore {
             .putInt(P + "daily_hours", s.dailyDriveHours)
             .putBoolean(P + "trip_reminders", s.tripReminders)
             .putString(P + "power_saver", s.powerSaver.name)
-            .putBoolean(P + "cloud_speech", s.cloudSpeech)
+            .remove(P + "cloud_speech")
             .putBoolean(P + "dyn_notif_icons", s.dynamicNotifIcons)
             .putBoolean(P + "calm_view", s.calmView)
             .putBoolean(P + "composed_nav", s.composedNavVoice)
