@@ -51,6 +51,22 @@ internal fun VoiceProviderDialog(
     var elevenSecret by remember { mutableStateOf("") }
     var customSecret by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<VoiceSave?>(null) }
+    var catalogOpen by remember { mutableStateOf(false) }
+    var manualId by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<CatalogVoice?>(null) }
+    if (catalogOpen) {
+        VoiceCatalogDialog(
+            key = elevenSecret.trim().ifBlank { initial.elevenKey },
+            onSelect = { voice ->
+                elevenId = voice.id
+                chosen = voice
+                error = null
+                catalogOpen = false
+            },
+            onBack = { catalogOpen = false },
+        )
+        return
+    }
     val eleven = provider == VoiceProvider.ELEVENLABS
     val currentDescription = if (eleven) elevenDesc else customDesc
     AlertDialog(
@@ -72,9 +88,19 @@ internal fun VoiceProviderDialog(
                 }
                 Text(stringResource(if (eleven) R.string.voice_eleven_info else R.string.set_voice_server_info),
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
+                if (eleven) {
+                    TextButton(onClick = { catalogOpen = true }) { Text(stringResource(R.string.voice_choose)) }
+                    if (elevenId.isNotBlank()) {
+                        Text(stringResource(R.string.voice_catalog_picked, chosen?.name ?: elevenId),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { manualId = !manualId }) {
+                        Text(stringResource(if (manualId) R.string.voice_catalog_hide_id else R.string.voice_catalog_manual))
+                    }
+                }
+                if (!eleven || manualId) OutlinedTextField(
                     value = if (eleven) elevenId else customUrl,
-                    onValueChange = { if (eleven) elevenId = it.take(120) else customUrl = it.take(512); error = null },
+                    onValueChange = { if (eleven) { elevenId = it.take(120); chosen = null } else customUrl = it.take(512); error = null },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(if (eleven) R.string.voice_id else R.string.set_server_url)) },
