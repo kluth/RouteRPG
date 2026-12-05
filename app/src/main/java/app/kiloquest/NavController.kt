@@ -2360,7 +2360,7 @@ class NavController(private val app: Application) : KidsActions {
         val t = _state.value.trip ?: return
         val stop = t.stops.getOrNull(stage) ?: return
         autoStartAfterRoute = true
-        _state.update { it.copy(destination = stop, results = emptyList(), tripScreen = false, kidsScreen = false) }
+        _state.update { it.copy(destination = stop, results = emptyList(), tripScreen = false, plansScreen = false, kidsScreen = false) }
         calculateRoute()
     }
 

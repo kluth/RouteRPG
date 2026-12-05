@@ -20,6 +20,8 @@ import app.kiloquest.ui.LaneStrip
 import app.kiloquest.ui.ManeuverCard
 import app.kiloquest.ui.SpeedSign
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -54,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -187,7 +191,10 @@ internal fun BoxScope.AppOverlays(state: UiState, vm: NavController) {
     ) {
         app.kiloquest.ui.ToiletRequestCard(state.toiletRequest, vm::toiletAlarm, vm::dismissToiletRequest, Modifier.padding(bottom = 8.dp))
         app.kiloquest.ui.ToiletStatusCard(state.toilet, vm::resumeAfterToilet, Modifier.padding(bottom = 8.dp))
-        if (!state.navigating) { UpcomingTripCard(state, vm, Modifier.padding(bottom = 8.dp)); SearchPanel(state, vm) }
+        if (!state.navigating && overlays) {
+            UpcomingTripCard(state, vm, Modifier.padding(bottom = 8.dp))
+            SearchPanel(state, vm)
+        }
         state.proposal?.let { ProposalCard(it, vm) }
         if (state.proposal == null) BreakCard(state, vm)
         if (state.route != null && !state.kidsScreen) WeatherCard(state, vm)
@@ -231,7 +238,7 @@ internal fun BoxScope.AppOverlays(state: UiState, vm: NavController) {
 
     if (state.kidsScreen) KidsScreen(state, vm)
     if (state.tripScreen) TripScreen(state, vm)
-    if (state.plansScreen) PlansScreen(state, vm)
+    if (state.plansScreen && !state.tripScreen) PlansScreen(state, vm)
     if (state.diaryScreen) DiaryScreen(state, vm)
     if (state.riddleScreen) RiddleScreen(state, vm)
     if (state.parentScreen) ParentScreen(state, vm)
@@ -452,7 +459,7 @@ private fun SearchPanel(state: UiState, vm: NavController) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(stringResource(R.string.search_hint)) },
+                label = { Text(stringResource(R.string.home_search_destination)) },
                 leadingIcon = { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_search), contentDescription = null) },
                 singleLine = true,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
@@ -467,17 +474,11 @@ private fun SearchPanel(state: UiState, vm: NavController) {
                 androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_open))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.FilledTonalButton(onClick = { vm.showTrip(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.trip_open), maxLines = 1)
-            }
-            androidx.compose.material3.FilledTonalButton(onClick = { vm.showPlans(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.plans_open), maxLines = 1)
-            }
-            androidx.compose.material3.FilledTonalButton(onClick = { vm.showParent(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.parent_open), maxLines = 1)
-            }
-        }
+        HomeDestinations(
+            onTrips = { vm.showPlans(true) },
+            onPassenger = { vm.showParent(true) },
+            onDiary = { vm.showDiary(true) },
+        )
         val list = if (state.results.isEmpty() && query.isBlank()) state.recents else state.results
         list.forEachIndexed { i, place ->
             if (i > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -489,6 +490,27 @@ private fun SearchPanel(state: UiState, vm: NavController) {
                 androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_place), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(place.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HomeDestinations(onTrips: () -> Unit, onPassenger: () -> Unit, onDiary: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.home_map), Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        androidx.compose.material3.TextButton(onClick = onTrips, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.home_trips))
+        }
+        androidx.compose.material3.TextButton(onClick = onPassenger, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.home_passenger))
+        }
+        androidx.compose.material3.TextButton(onClick = onDiary, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.home_diary))
         }
     }
 }

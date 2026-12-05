@@ -84,6 +84,10 @@ private fun durationText(seconds: Double): String {
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TripScreen(state: UiState, nav: NavController) {
+    androidx.activity.compose.BackHandler(enabled = !state.navigating) {
+        nav.showTrip(false)
+        nav.clearResults()
+    }
     var query by remember { mutableStateOf("") }
     var showCompleted by rememberSaveable { mutableStateOf(true) }
     val trip = state.trip

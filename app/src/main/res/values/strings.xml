@@ -160,7 +160,7 @@
     <string name="nature_mammal">Animals living around here: %1$s. Maybe you will spot one!</string>
     <string name="nature_source">Data: iNaturalist community</string>
     <string name="trip_open">Trip</string>
-    <string name="trip_title">Trip planner</string>
+    <string name="trip_title">Current trip</string>
     <string name="trip_planner_eyebrow">KILO QUEST · ROADBOOK</string>
     <string name="trip_completed_count">%1$d of %2$d stages complete</string>
     <string name="trip_remaining">Remaining route · %1$s · %2$s</string>
@@ -529,7 +529,7 @@
     <string name="plan_detour_none">Your bookings lie on the way, no real detour.</string>
     <string name="plan_night_open">%1$s: night still open near %2$s</string>
     <string name="plan_on_route">the route</string>
-    <string name="plan_book">Book here</string>
+    <string name="plan_book">Add to trip plan</string>
     <string name="plan_use_as_trip">Use as current trip</string>
     <string name="plan_delete">Delete trip</string>
     <string name="dlg_ok">OK</string>
@@ -1057,4 +1057,11 @@
     <string name="st_auto_service_hint">The car service is not registered. Please reinstall the app.</string>
     <string name="st_auto_source">Android Auto and app source</string>
     <string name="st_auto_source_hint">This app was not installed from the Play Store. Android Auto only shows such apps if you turn on “Unknown sources”: open Android Auto settings, tap the version number 10 times, open the menu (three dots) › Developer settings › switch on “Unknown sources”, then reconnect the car.</string>
+    <string name="home_map">Map</string>
+    <string name="home_trips">Trips</string>
+    <string name="home_passenger">Passenger</string>
+    <string name="home_diary">Journal</string>
+    <string name="home_active_trip">Current trip</string>
+    <string name="home_search_destination">Find a destination</string>
+    <string name="plan_lodging_local_only">This adds the stay to your plan. It does not make a reservation.</string>
 </resources>

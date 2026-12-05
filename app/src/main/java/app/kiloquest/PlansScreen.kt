@@ -113,6 +113,9 @@ private fun DateField(label: String, day: Int, onPick: (Int) -> Unit, modifier: 
 @Composable
 fun PlansScreen(state: UiState, nav: NavController) {
     val open = state.plans.firstOrNull { it.id == state.planOpenId }
+    androidx.activity.compose.BackHandler(enabled = !state.navigating) {
+        if (open == null) nav.showPlans(false) else nav.openPlan(null)
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.screenColumn().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (open == null) PlanList(state, nav) else PlanEditor(state, nav, open)
@@ -129,10 +132,13 @@ fun PlansScreen(state: UiState, nav: NavController) {
                         ui.failed -> Text(stringResource(R.string.lodging_failed))
                         ui.options.isEmpty() -> Text(stringResource(R.string.lodging_none))
                     }
+                    if (!ui.loading && !ui.failed && ui.options.isNotEmpty()) {
+                        Text(stringResource(R.string.plan_lodging_local_only), style = MaterialTheme.typography.bodySmall)
+                    }
                     ui.options.take(6).forEach { o ->
                         Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(o.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                Text(o.name, style = MaterialTheme.typography.bodyMedium)
                                 TextButton(onClick = { nav.chooseLodging(o) }) { Text(stringResource(R.string.plan_book)) }
                             }
                         }
@@ -169,6 +175,11 @@ private fun PlanList(state: UiState, nav: NavController) {
                     Text(stringResource(R.string.plans_empty), style = MaterialTheme.typography.bodyLarge)
                 }
             }
+        }
+    }
+    if (!state.navigating) {
+        OutlinedButton(onClick = { nav.showTrip(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.home_active_trip))
         }
     }
     val otherPlans = state.plans.filterNot { it.id == next?.id }.sortedBy { it.startDay }

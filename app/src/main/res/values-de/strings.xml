@@ -160,7 +160,7 @@
     <string name="nature_mammal">Hier leben: %1$s. Vielleicht entdeckt ihr eins!</string>
     <string name="nature_source">Daten: iNaturalist-Community</string>
     <string name="trip_open">Reise</string>
-    <string name="trip_title">Reiseplaner</string>
+    <string name="trip_title">Aktuelle Reise</string>
     <string name="trip_planner_eyebrow">KILO QUEST · ROADBOOK</string>
     <string name="trip_completed_count">%1$d von %2$d Etappen geschafft</string>
     <string name="trip_remaining">Verbleibende Route · %1$s · %2$s</string>
@@ -529,7 +529,7 @@
     <string name="plan_detour_none">Deine Buchungen liegen auf dem Weg, kein nennenswerter Umweg.</string>
     <string name="plan_night_open">%1$s: Nacht noch offen bei %2$s</string>
     <string name="plan_on_route">der Route</string>
-    <string name="plan_book">Hier buchen</string>
+    <string name="plan_book">Zum Reiseplan hinzufügen</string>
     <string name="plan_use_as_trip">Als aktuelle Reise übernehmen</string>
     <string name="plan_delete">Reise löschen</string>
     <string name="dlg_ok">OK</string>
@@ -1057,4 +1057,11 @@
     <string name="st_auto_service_hint">Der Auto-Dienst ist nicht registriert. Bitte die App neu installieren.</string>
     <string name="st_auto_source">Android Auto und App-Quelle</string>
     <string name="st_auto_source_hint">Diese App stammt nicht aus dem Play Store. Android Auto zeigt solche Apps nur, wenn „Unbekannte Quellen“ eingeschaltet ist: Android-Auto-Einstellungen öffnen, 10-mal auf die Versionsnummer tippen, Menü (drei Punkte) › Entwicklereinstellungen › „Unbekannte Quellen“ einschalten, danach das Auto neu verbinden.</string>
+    <string name="home_map">Karte</string>
+    <string name="home_trips">Reisen</string>
+    <string name="home_passenger">Mitfahren</string>
+    <string name="home_diary">Tagebuch</string>
+    <string name="home_active_trip">Aktuelle Reise</string>
+    <string name="home_search_destination">Ziel suchen</string>
+    <string name="plan_lodging_local_only">Hier wird nichts gebucht. Die Unterkunft wird nur in deinem Reiseplan gespeichert.</string>
 </resources>
