@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="diary_favorite_entry">Favorite: %1$s</string>
-    <string name="diary_favorites_only">Favorites only</string>
-    <string name="diary_favorite_empty_title">No favorites in this view</string>
-    <string name="diary_favorite_empty_body">Show all entries to find and mark your favorites.</string>
-    <string name="diary_favorite_share_all">Share the whole diary</string>
-    <string name="diary_favorite_pdf_all">Create a PDF of the whole diary</string>
-</resources>

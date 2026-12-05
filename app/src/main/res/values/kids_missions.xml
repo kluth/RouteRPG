@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="kids_home_mission_current">Your mission</string>
-    <string name="kids_home_mission_result">Mission result</string>
-    <string name="kids_home_mission_waiting">Between missions</string>
-</resources>

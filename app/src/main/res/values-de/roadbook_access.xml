@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="roadbook_empty_title">Noch keine Etappen</string>
-    <string name="roadbook_empty_hint">Suche dein erstes Ziel und füge es als Etappe hinzu.</string>
-    <string name="roadbook_search_label">Reiseziel suchen</string>
-</resources>

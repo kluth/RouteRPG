@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="roadbook_empty_title">No stages yet</string>
-    <string name="roadbook_empty_hint">Search for your first destination, then add it as a stage.</string>
-    <string name="roadbook_search_label">Search for a destination</string>
-</resources>
