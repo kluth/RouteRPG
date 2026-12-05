@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from publish import BASE, UPLOAD, PACKAGE, CORE_REF, WEAR_REF, PROD_REF, Blocked, Play, push_core, push_production, target_for
+from publish import BASE, UPLOAD, PACKAGE, CORE_REF, WEAR_REF, PROD_REF, Blocked, Play, check_core_access, push_core, push_production, target_for
 
 SHA = "a" * 40
 
@@ -56,6 +56,22 @@ class PublisherTests(unittest.TestCase):
     def proof(self, code=21):
         return {"source_sha": SHA, "package": PACKAGE, "track": "qa", "version_code": code,
                 "aab_sha256": "b" * 64, "outcome": "committed-and-verified"}
+
+    def test_preflight_reads_inventory_and_discards_without_any_mutation(self):
+        for target in ("qa", "wear:qa"):
+            fake = FakePlay()
+            check_core_access(fake, target)
+            self.assertEqual([op for op, _ in fake.log], ["POST", "GET", "DELETE"])
+            self.assertTrue(fake.log[1][1].endswith("/tracks"))
+            self.assertEqual(fake.mutations(), [])
+
+    def test_missing_expected_track_never_guesses_or_writes(self):
+        fake = FakePlay()
+        del fake.current["qa"]
+        with self.assertRaisesRegex(Blocked, "expected target qa"):
+            check_core_access(fake, "qa")
+        self.assertEqual([op for op, _ in fake.log], ["POST", "GET", "DELETE"])
+        self.assertEqual(fake.mutations(), [])
 
     def test_exact_push_refs_only(self):
         for ref, track in [(CORE_REF, "qa"), (WEAR_REF, "wear:qa"), (PROD_REF, "production")]:

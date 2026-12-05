@@ -85,7 +85,18 @@ class Play:
                 raw = result.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
-            raise Blocked(f"Play returned HTTP {error.code} for {method}; no automatic retry") from None
+            # Public CI logs: emit only protocol status/reason codes, never an API error body.
+            tags = []
+            try:
+                payload = json.loads(error.read(65536)).get("error", {})
+                for tag in [payload.get("status"), *[d.get("reason") for k in ("errors", "details")
+                                                    for d in payload.get(k, []) if isinstance(d, dict)]]:
+                    if isinstance(tag, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,60}", tag):
+                        tags.append(tag)
+            except (ValueError, TypeError, AttributeError):
+                pass
+            reason = f" ({', '.join(dict.fromkeys(tags))})" if tags else ""
+            raise Blocked(f"Play returned HTTP {error.code} for {method}{reason}; no automatic retry") from None
         except (OSError, ValueError):
             raise Blocked(f"Invalid or unavailable Play API response for {method}; no automatic retry") from None
 
@@ -165,6 +176,26 @@ def push_production(api, proof, sha):
         active_release(check.track("production"), version)
 
 
+def check_core_access(api, target):
+    require(target in ("qa", "wear:qa"), "preflight only supports the Core identity")
+    with api.edit() as edit:
+        print("Created a disposable Play edit.", flush=True)
+        try:
+            response = api.call("GET", f"{edit.path}/tracks")
+        except Blocked as error:
+            raise Blocked(f"tracks.list in disposable edit: {error}") from None
+        tracks = response.get("tracks")
+        require(isinstance(tracks, list) and all(isinstance(t, dict) for t in tracks),
+                "tracks.list did not provide a valid inventory")
+        for name in ("qa", "wear:qa"):
+            exists = any(t.get("track") == name for t in tracks)
+            print(f"Track {name} visible: {str(exists).lower()}")
+        require(sum(t.get("track") == target for t in tracks) == 1,
+                f"tracks.list did not return exactly one expected target {target}; no track assumed")
+    print(f"Core identity can read {target}; no upload or commit performed.")
+
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--preflight", action="store_true")
@@ -176,12 +207,7 @@ def main():
     target = target_for(os.environ.get("GITHUB_REF"), os.environ.get("GITHUB_EVENT_NAME"))
     api = Play(os.environ.get("PLAY_TOKEN", ""))
     if args.preflight:
-        require(target != "production", "preflight only supports the Core identity")
-        with api.edit() as edit:
-            edit.track(target)
-            response = api.call("GET", f"{edit.path}/tracks")
-            require(any(t.get("track") == target for t in response.get("tracks", [])), "target absent from Play track inventory")
-        print(f"Core identity can read {target}; no upload or commit performed.")
+        check_core_access(api, target)
         return
     require(os.environ.get("PLAY_CONSOLE_CLEAR") == "true", "Play console change freeze not confirmed")
     sha = os.environ.get("GITHUB_SHA", "")
