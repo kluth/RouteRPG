@@ -5,6 +5,7 @@ import static app.kiloquest.wear.FamilyPitstopStore.Status.*;
 import static org.junit.Assert.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
@@ -70,16 +71,16 @@ public class FamilyPitstopStoreTest {
 
     @Test public void corruptSnapshotIsNeverReplacedWithFreshState() throws IOException {
         Path path = temp.newFolder().toPath().resolve("pitstop");
-        Files.writeString(path, "invalid");
+        Files.write(path, "invalid".getBytes(StandardCharsets.US_ASCII));
         var state = new FamilyPitstopStore(FamilyPitstopStore.atomicFile(path));
         assertEquals(NOT_CONFIRMED, state.load().status());
         assertEquals(NOT_CONFIRMED, state.begin(0).status());
-        assertEquals("invalid", Files.readString(path));
+        assertEquals("invalid", new String(Files.readAllBytes(path), StandardCharsets.US_ASCII));
     }
 
     @Test public void oversizedSnapshotDoesNotReadAsMissing() throws IOException {
         Path path = temp.newFolder().toPath().resolve("pitstop");
-        Files.writeString(path, "1:0:0:0" + "0".repeat(26));
+        Files.write(path, ("1:0:0:0" + "0".repeat(26)).getBytes(StandardCharsets.US_ASCII));
         var state = new FamilyPitstopStore(FamilyPitstopStore.atomicFile(path));
         assertEquals(NOT_CONFIRMED, state.load().status());
         assertEquals(NOT_CONFIRMED, state.begin(0).status());
