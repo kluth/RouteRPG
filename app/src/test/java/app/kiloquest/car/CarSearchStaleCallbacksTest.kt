@@ -19,11 +19,13 @@ import app.kiloquest.NavController
 import app.kiloquest.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -58,8 +60,8 @@ class CarSearchStaleCallbacksTest {
             val staleReplies = HostReplies()
             requireNotNull(oldTemplate.searchCallbackDelegate)
                 .sendSearchSubmitted("Fixture blocked query", staleReplies)
-            // Main.immediate sets busy before I/O, so this detects even a submit that then
-            // fails closed at the transport, with no pumping of pending work in between.
+            // Flush main dispatches. A stale search must leave neither a busy state nor an error.
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(before, nav.state.value)
             requireNotNull(row.onClickDelegate).sendClick(staleReplies)
             assertEquals(before, nav.state.value)
@@ -79,16 +81,32 @@ class CarSearchStaleCallbacksTest {
             assertEquals(recent, nav.state.value.destination?.name)
             assertEquals(1, car.pops)
 
-            // Positive control: the same search delegate starts work while its session is open.
-            // AppNetwork still denies transport; paused main delivery cannot clear the busy flag yet.
+            // Observe the completed local denial, not the transient busy flag.
+            assertNotEquals(R.string.error_search, nav.state.value.error)
             requireNotNull(freshTemplate.searchCallbackDelegate)
                 .sendSearchSubmitted("Fixture allowed query", freshReplies)
             assertEquals(2, freshReplies.successes)
-            assertTrue(nav.state.value.busy)
+            awaitDeniedSearch(nav)
         } finally {
             AppNetwork.configure { false }
             prefs.edit().remove("recents").commit()
         }
+    }
+
+    private fun awaitDeniedSearch(nav: NavController) {
+        val main = shadowOf(Looper.getMainLooper())
+        // The real IO dispatcher runs independently of the Robolectric main looper.
+        val deadline = System.nanoTime() + 5_000_000_000L
+        do {
+            main.idle()
+            val state = nav.state.value
+            if (state.error == R.string.error_search) {
+                assertFalse(state.busy)
+                return
+            }
+            Thread.sleep(10)
+        } while (System.nanoTime() < deadline)
+        error("Allowed callback must reach the local network guard. State: busy=${nav.state.value.busy}, error=${nav.state.value.error}")
     }
 
     private fun SearchTemplate.singleRecent() = requireNotNull(itemList).items.single() as Row
