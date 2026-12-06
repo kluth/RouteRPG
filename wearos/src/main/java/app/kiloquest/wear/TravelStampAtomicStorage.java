@@ -34,9 +34,18 @@ final class TravelStampAtomicStorage implements TravelStampJournal.Storage {
     private final AtomicFile atomic;
 
     static TravelStampAtomicStorage open(Context context) throws IOException {
-        File directory = context.getNoBackupFilesDir();
-        if (directory == null) throw new IOException("Local stamp directory unavailable");
-        return new TravelStampAtomicStorage(directory);
+        synchronized (STORE_LOCK) {
+            File root = context.getDataDir();
+            File directory = context.getNoBackupFilesDir();
+            if (root == null || !new File(root, "no_backup").equals(directory)) {
+                throw new IOException("Local stamp directory unavailable");
+            }
+            // Android may have just created no_backup. Persist its directory entry
+            // in the already provisioned app data root before any save can succeed.
+            syncDirectory(directory);
+            syncDirectory(root);
+            return new TravelStampAtomicStorage(directory);
+        }
     }
 
     private TravelStampAtomicStorage(File directory) {
@@ -49,7 +58,7 @@ final class TravelStampAtomicStorage implements TravelStampJournal.Storage {
         synchronized (STORE_LOCK) {
             List<TravelStampJournal.Stamp> current = readSnapshot();
             // Includes recovery after a replacement whose directory sync was not acknowledged.
-            syncDirectory();
+            syncDirectory(directory);
             return current;
         }
     }
@@ -78,7 +87,7 @@ final class TravelStampAtomicStorage implements TravelStampJournal.Storage {
             // Do not call failWrite after finishWrite: publication may already
             // have happened. Sync parent metadata and check the committed bytes.
             atomic.finishWrite(stream);
-            syncDirectory();
+            syncDirectory(directory);
             return candidate.equals(readSnapshot());
         }
     }
@@ -106,7 +115,7 @@ final class TravelStampAtomicStorage implements TravelStampJournal.Storage {
         }
     }
 
-    private void syncDirectory() throws IOException {
+    private static void syncDirectory(File directory) throws IOException {
         try {
             FileDescriptor fd = Os.open(directory.getPath(),
                     OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
