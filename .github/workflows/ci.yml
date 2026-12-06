@@ -27,3 +27,31 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 7
+
+      - name: Verify installable Bluetooth QA APK, separate from Play
+        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/android-link-age-privacy'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          aapt="$(find "${ANDROID_HOME:?}/build-tools" -type f -name aapt -print | sort -V | tail -1)"
+          test -x "$aapt"
+          badging="$("$aapt" dump badging "$apk")"
+          grep -q "^package: name='app\.kiloquest' " <<< "$badging"
+          (
+            cd "$(dirname "$apk")"
+            sha256sum "$(basename "$apk")" > app-debug.apk.sha256
+            printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+          )
+      - name: Keep installable Bluetooth QA APK for device testing only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/qa/android-link-age-privacy'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kiloquest-bluetooth-device-qa-only
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/debug/source-commit.txt
+          if-no-files-found: error
+          retention-days: 7
