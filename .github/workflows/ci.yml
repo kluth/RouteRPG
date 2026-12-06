@@ -14,7 +14,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test release guards with local fixtures only
         run: python3 -m unittest discover -s tools/play-ci -p 'test_*.py'
+      - name: Restore pinned Robolectric SDK artifacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/kiloquest-robolectric-sdks
+          key: ${{ runner.os }}-kiloquest-robolectric-${{ hashFiles('tools/ci/setup-robolectric-sdks.sh') }}
+      - name: Verify Robolectric SDKs, fetching only if needed
+        shell: bash
+        run: bash tools/ci/setup-robolectric-sdks.sh "$RUNNER_TEMP/kiloquest-robolectric-sdks"
       - name: Run Android, engine and local device-link tests and lint
+        env:
+          JAVA_TOOL_OPTIONS: >-
+            -Drobolectric.offline=true
+            -Drobolectric.dependency.dir=${{ runner.temp }}/kiloquest-robolectric-sdks
         run: ./gradlew :game-engine:test :nav-core:test :link-core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - name: Validate unsigned Play candidate
         if: github.ref_name == 'release/google-play-readiness'
