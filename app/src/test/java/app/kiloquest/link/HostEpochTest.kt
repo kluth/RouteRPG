@@ -41,12 +41,19 @@ class HostEpochTest {
     @Test fun capturedConsentIsNotReusableForAReplacementOrChangedRequest() {
         val previous = BtHost.Peer("phone")
         val replacement = BtHost.Peer("phone")
-        val request = JoinRequest("phone", "Test phone", "MID")
+        val roster = DeviceRoster()
+        fun receive(ageBand: String): JoinRequest {
+            roster.onHello("phone", ClientMsg.Hello("Test phone", ageBand))
+            return roster.pendingRequests().single()
+        }
+        val request = receive("EXPLORER")
         val shown = PendingDeviceUi(request, previous)
         assertTrue(shown.matches(request, previous))
         assertFalse(shown.matches(request, replacement))
-        assertFalse(shown.matches(request.copy(ageBand = "MINI"), previous))
+        assertTrue(shown.matches(receive("EXPLORER"), previous))
+        assertFalse(shown.matches(receive("MINI"), previous))
         assertFalse(shown.matches(request, null))
         assertFalse(shown.matches(null, previous))
     }
 }
+
