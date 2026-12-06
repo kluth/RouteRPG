@@ -2,6 +2,7 @@ package app.kiloquest.wear;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -40,7 +41,7 @@ final class TravelStampJournal {
         Objects.requireNonNull(requested, "requested");
         synchronized (storage) {
             try {
-                List<Stamp> current = List.copyOf(storage.read());
+                List<Stamp> current = immutableCopy(storage.read());
                 for (Stamp entry : current) {
                     if (entry.requestId().equals(requested.requestId())) {
                         return new Result(Status.ALREADY_SAVED, entry);
@@ -48,7 +49,7 @@ final class TravelStampJournal {
                 }
                 List<Stamp> next = new ArrayList<>(current);
                 next.add(requested);
-                if (storage.replace(List.copyOf(next))) {
+                if (storage.replace(immutableCopy(next))) {
                     return new Result(Status.SAVED, requested);
                 }
             } catch (IOException ignored) {
@@ -56,5 +57,12 @@ final class TravelStampJournal {
             }
             return new Result(Status.NOT_CONFIRMED, null);
         }
+    }
+
+    /** Keep defensive, null-rejecting copies without requiring Android API 31. */
+    private static List<Stamp> immutableCopy(List<Stamp> source) {
+        List<Stamp> copy = new ArrayList<>(source.size());
+        for (Stamp entry : source) copy.add(Objects.requireNonNull(entry));
+        return Collections.unmodifiableList(copy);
     }
 }
