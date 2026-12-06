@@ -17,7 +17,14 @@ class KiloQuestApp : Application() {
     val link: app.kiloquest.link.LinkController by linkDelegate
     /** Dieses Geraet als Kinder-/Beifahrer-Geraet eines Hauptgeraets. */
     val linkClient: app.kiloquest.link.BtClient by lazy {
-        app.kiloquest.link.BtClient(this, appScope, audience::onChildLink)
+        app.kiloquest.link.BtClient(
+            this, appScope, audience::onChildLink,
+            isOfflineChild = {
+                val access = audience.state.value
+                access.audience == DeviceAudience.CHILD && !access.allowsNetwork
+            },
+            currentAgeBand = { nav.state.value.ageBand.name },
+        )
     }
 
     override fun onCreate() {

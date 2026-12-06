@@ -170,7 +170,7 @@ fun LinkClientCard(ageBand: AgeBand) {
         knownHosts = client.associatedHosts()
         if (address != null) {
             if (BtHost.canConnect(ctx) && cdm.isAssociated(address)) {
-                client.connect(address, deviceName, ageBand.name)
+                client.connect(address, deviceName)
             } else error = true
         }
     }
@@ -182,7 +182,7 @@ fun LinkClientCard(ageBand: AgeBand) {
             return
         }
         val ask = BtHost.connectPermissions(ctx)
-        if (ask.isEmpty()) client.connect(address, deviceName, ageBand.name)
+        if (ask.isEmpty()) client.connect(address, deviceName)
         else {
             selectedForPermission = address
             if (runCatching { permissions.launch(ask.toTypedArray()) }.isFailure) {
