@@ -1138,4 +1138,25 @@
     <string name="stopdata_operator">Ausstattung laut Betreiber</string>
     <string name="stopdata_check_date">Zuletzt geprüft laut OpenStreetMap: %1$s</string>
     <string name="stopdata_note">Öffnungszeiten und Ausstattung wurden nicht live geprüft.</string>
+    <string name="parking_title">Parkplatz</string>
+    <string name="parking_empty">Nichts gemerkt. Merke dir, wo ihr geparkt habt, nur im Stand.</string>
+    <string name="parking_save">Merken</string>
+    <string name="parking_replace">Neu merken</string>
+    <string name="parking_delete">Löschen</string>
+    <string name="parking_overwrite_title">Gemerkten Platz ersetzen?</string>
+    <string name="parking_overwrite_msg">Es wird nur ein Platz gespeichert. Der alte wird gelöscht.</string>
+    <string name="parking_overwrite_ok">Ersetzen</string>
+    <string name="parking_note_label">Notiz (zum Beispiel Ebene 3, Säule B)</string>
+    <string name="parking_note_hint">Optional. Eine Notiz geht auch ohne Standort.</string>
+    <string name="parking_add_position">Meine Position hinzufügen</string>
+    <string name="parking_no_permission">Der Standort ist für diese App nicht erlaubt, deshalb geht nur eine Notiz.</string>
+    <string name="parking_acc_good">Position ungefähr %1$d m genau.</string>
+    <string name="parking_acc_weak">Nur ungefähr %1$d m genau. Im Parkhaus hilft eine Notiz mehr als die Position.</string>
+    <string name="parking_acc_none">Keine aktuelle Position. Eine Notiz kannst du trotzdem speichern.</string>
+    <string name="parking_moving">Nur möglich, wenn das Auto steht.</string>
+    <string name="parking_saved_position_acc">Position gemerkt, ungefähr %1$d m genau</string>
+    <string name="parking_saved_position_noacc">Position gemerkt, Genauigkeit nicht gemeldet</string>
+    <string name="parking_saved_note_only">Nur Notiz, keine Position</string>
+    <string name="parking_saved_at">Gemerkt: %1$s</string>
+    <string name="parking_local_hint">Bleibt nur auf diesem Gerät. Wird nicht geteilt, nicht exportiert und nicht in die Route übernommen.</string>
 </resources>

@@ -115,6 +115,8 @@ fun ParentScreen(state: UiState, nav: NavController) {
                 }
             }
 
+            app.kiloquest.ui.ParkingCard(state, nav)
+
             OutlinedButton(onClick = { nav.showParent(false); nav.showSettings(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_settings), contentDescription = null)
                 Text(stringResource(R.string.settings_open), Modifier.padding(start = 8.dp))

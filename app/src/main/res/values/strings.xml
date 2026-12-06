@@ -1138,4 +1138,25 @@
     <string name="stopdata_operator">Facilities according to the road operator</string>
     <string name="stopdata_check_date">Last checked according to OpenStreetMap: %1$s</string>
     <string name="stopdata_note">Opening hours and facilities were not checked live.</string>
+    <string name="parking_title">Parking spot</string>
+    <string name="parking_empty">Nothing saved. Save where you parked, only when you stand still.</string>
+    <string name="parking_save">Save</string>
+    <string name="parking_replace">Save a new one</string>
+    <string name="parking_delete">Delete</string>
+    <string name="parking_overwrite_title">Replace the saved spot?</string>
+    <string name="parking_overwrite_msg">Only one spot is kept. The old one will be deleted.</string>
+    <string name="parking_overwrite_ok">Replace</string>
+    <string name="parking_note_label">Note (for example level 3, pillar B)</string>
+    <string name="parking_note_hint">Optional. A note works without location.</string>
+    <string name="parking_add_position">Add my position</string>
+    <string name="parking_no_permission">Location is not allowed for this app, so only a note is possible.</string>
+    <string name="parking_acc_good">Position accurate to about %1$d m.</string>
+    <string name="parking_acc_weak">Only accurate to about %1$d m. In a car park a note helps more than the position.</string>
+    <string name="parking_acc_none">No current position. You can still save a note.</string>
+    <string name="parking_moving">Only possible when the car is standing still.</string>
+    <string name="parking_saved_position_acc">Position saved, accurate to about %1$d m</string>
+    <string name="parking_saved_position_noacc">Position saved, accuracy not reported</string>
+    <string name="parking_saved_note_only">Note only, no position</string>
+    <string name="parking_saved_at">Saved: %1$s</string>
+    <string name="parking_local_hint">Stays on this device only. Not shared, not exported, not added to the route.</string>
 </resources>

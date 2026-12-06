@@ -59,6 +59,8 @@ import app.kiloquest.nav.SpeechArbiter
 import kotlin.random.Random
 import kotlinx.coroutines.withContext
 import app.kiloquest.nav.AnnouncementPlanner
+import app.kiloquest.nav.Parking
+import app.kiloquest.nav.ParkingMark
 import app.kiloquest.nav.StopData
 import app.kiloquest.nav.StopDataStamp
 import app.kiloquest.nav.StopSource
@@ -272,6 +274,12 @@ data class UiState(
     val navigating: Boolean = false,
     val guidance: GuidanceState? = null,
     val position: LatLon? = null,
+    /** Vom Geraet gemeldete ungefaehre Genauigkeit des letzten Fixes in Metern; null = nicht gemeldet. */
+    val accuracyMeters: Double? = null,
+    /** Zeit des letzten Fixes (elapsedRealtime in ms, monoton); 0 = noch keiner. */
+    val fixElapsedMs: Long = 0,
+    /** Gemerkter Parkplatz (nur lokal, nie geteilt oder exportiert). */
+    val parking: ParkingMark? = null,
     val busy: Boolean = false,
     @StringRes val error: Int? = null,
     val quest: Quest? = null,
@@ -465,6 +473,7 @@ class NavController(private val app: Application) : KidsActions {
         UiState(
             ageBand = runCatching { AgeBand.valueOf(prefs.getString("age", null) ?: "EXPLORER") }.getOrDefault(AgeBand.EXPLORER),
             players = prefs.getInt("players", 1).coerceIn(1, 4),
+            parking = Parking.decode(prefs.getString("parking_mark", null)),
             realMap = prefs.getBoolean("real_map", true),
             settings = SettingsStore.load(prefs),
             avatar = prefs.getString("avatar", null)?.let { Avatars.sanitizeCustom(it) } ?: Avatars.DEFAULT,
@@ -932,7 +941,13 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun onLocation(loc: Location) {
         val pos = LatLon(loc.latitude, loc.longitude)
-        _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
+        _state.update {
+            it.copy(
+                position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing,
+                accuracyMeters = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null,
+                fixElapsedMs = loc.elapsedRealtimeNanos / 1_000_000L,
+            )
+        }
         val eng = engine ?: return
         if (!_state.value.navigating) return
         val g = eng.update(pos)
@@ -2471,6 +2486,26 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     /** Beifahrer-Wunsch: jetzt eine Pause vorschlagen (nur waehrend der Fahrt und ohne offenen Vorschlag). */
+    /**
+     * Merkt den Parkplatz (Issue #11): nur auf bewusste Aktion und nur im Stand, keine Hintergrundaufzeichnung. Mit [includePosition]
+     * wird der letzte frische Fix samt gemeldeter Genauigkeit gespeichert, sonst nur die Notiz (ohne Standortfreigabe nutzbar).
+     * Gespeichert wird nur auf diesem Geraet; kein Teilen, kein Export, keine Route. Rueckgabe false: nichts gespeichert.
+     */
+    fun saveParking(note: String?, includePosition: Boolean): Boolean {
+        val s = _state.value
+        if (!Parking.canSaveWhileMoving(s.speedKmh)) return false
+        val ageMs = if (s.fixElapsedMs > 0) android.os.SystemClock.elapsedRealtime() - s.fixElapsedMs else null
+        val mark = Parking.build(note, includePosition, s.position, s.accuracyMeters, ageMs, System.currentTimeMillis()) ?: return false
+        prefs.edit().putString("parking_mark", Parking.encode(mark)).apply()
+        _state.update { it.copy(parking = mark) }
+        return true
+    }
+
+    fun deleteParking() {
+        prefs.edit().remove("parking_mark").apply()
+        _state.update { it.copy(parking = null) }
+    }
+
     /** Ergebnis einer Pausenanfrage (Beifahrer-Geraet, Issue #3). */
     enum class BreakRequestResult { STARTED, BUSY, NOT_POSSIBLE }
 
