@@ -534,13 +534,11 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopOnlineActivity() {
-        val listeningWasActive = listening || packageJob?.isActive == true
         if (listening) runCatching { locationManager.removeUpdates(listener) }
         listening = false
         if (_state.value.navigating || _state.value.route != null) stopNavigation()
         else tts?.stop() // An old diary entry can still be speaking without an active route.
         packageJob?.cancel()
-        if (listeningWasActive) offline.cancelDownloads()
         _state.update { it.copy(position = null, bearing = null, results = emptyList()) }
     }
 
@@ -2521,8 +2519,9 @@ class NavController(private val app: Application) : KidsActions {
         val mapOk = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
             offline.download(
                 Corridor.boxes(route), PACKAGE_MIN_ZOOM, PACKAGE_MAX_ZOOM,
-                onProgress = { set(PackagePhase.MAP, it) },
+                onProgress = { if (cont.isActive) set(PackagePhase.MAP, it) },
                 onFinished = { ok -> if (cont.isActive) cont.resume(ok, null) },
+                registerCancellation = { cancel -> cont.invokeOnCancellation { cancel() } },
             )
         }
         if (!mapOk) { set(PackagePhase.ERROR, 0.0); return false }
