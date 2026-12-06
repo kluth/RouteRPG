@@ -10,6 +10,14 @@ data class GuidanceState(
     val arrived: Boolean,
 )
 
+private const val NEAR_BEHIND_M = 300.0
+private const val NEAR_AHEAD_M = 400.0
+private const val JUMP_MARGIN_M = 15.0
+private const val AMBIGUITY_M = 120.0
+private const val JUMP_CONSISTENCY_M = 250.0
+private const val JUMP_CONFIRM_FIXES = 3
+private const val ANY_CHECK_EVERY = 5
+
 /** Verfolgt den Fortschritt auf einer Route anhand von GPS-Positionen. */
 class GuidanceEngine(
     private val route: Route,
@@ -19,15 +27,54 @@ class GuidanceEngine(
     private var lastSegment = 0
     private var progress = 0.0
 
-    fun update(position: LatLon): GuidanceState {
-        var proj = route.line.project(position, lastSegment, window = 150)
-        // Wenn lokal weit weg: global suchen (z. B. nach Abkuerzung / GPS-Sprung)
-        if (proj.offsetMeters > offRouteThresholdMeters) {
-            val global = route.line.project(position)
-            if (global.offsetMeters < proj.offsetMeters) proj = global
+    // Vorwaertssprung auf einen weit entfernten Streckenabschnitt wird erst nach mehreren zusammenpassenden Fixes uebernommen
+    private var pendingAlong = -1.0
+    private var pendingCount = 0
+    private var fixCounter = 0
+
+    /** Segmentindex, in dem die kumulierte Strecke [along] liegt. */
+    private fun segmentAt(along: Double): Int {
+        val c = route.line.cumulative
+        var lo = 0
+        var hi = c.size - 2
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (c[mid] <= along) lo = mid else hi = mid - 1
         }
-        val off = proj.offsetMeters > offRouteThresholdMeters
-        if (!off) {
+        return lo
+    }
+
+    fun update(position: LatLon): GuidanceState {
+        // Nahbereich: kurz hinter bis wenige hundert Meter vor dem bisherigen Fortschritt
+        val from = segmentAt((progress - NEAR_BEHIND_M).coerceAtLeast(0.0))
+        val to = segmentAt(progress + NEAR_AHEAD_M)
+        val near = route.line.project(position, from, window = (to - from).coerceAtLeast(1))
+        // Gesamtstrecke nur bei Bedarf (teuer): abseits der Spur, waehrend einer Bestaetigung und stichprobenartig
+        val needAny = near.offsetMeters > offRouteThresholdMeters || pendingCount > 0 || fixCounter++ % ANY_CHECK_EVERY == 0
+        val any = if (needAny) route.line.project(position) else null
+
+        var proj = near
+        var confirmedJump = false
+        var heldJump = false
+        if (any != null) {
+            // Mehrdeutig: Die Position passt auch zu einem weit voraus liegenden Abschnitt (Hin-/Rueckfahrbahn, Schleife, Kreuz), und
+            // dieser passt deutlich besser als der erwartete. Einen solchen Sprung nach vorn erst nach mehreren passenden Fixes uebernehmen.
+            val ambiguous = any.offsetMeters <= offRouteThresholdMeters && any.alongMeters > progress + NEAR_AHEAD_M &&
+                near.offsetMeters <= AMBIGUITY_M && any.offsetMeters + JUMP_MARGIN_M < near.offsetMeters
+            if (ambiguous) {
+                pendingCount = if (pendingAlong >= 0 && kotlin.math.abs(any.alongMeters - pendingAlong) <= JUMP_CONSISTENCY_M) pendingCount + 1 else 1
+                pendingAlong = any.alongMeters
+                if (pendingCount >= JUMP_CONFIRM_FIXES) { proj = any; confirmedJump = true } else heldJump = near.offsetMeters > offRouteThresholdMeters
+            } else {
+                pendingCount = 0; pendingAlong = -1.0
+                // Weit weg vom erwarteten Abschnitt (z. B. nach Funkloch/Tunnel oder Abkuerzung): die naechste Stelle der Route gilt
+                if (any.offsetMeters < near.offsetMeters && near.offsetMeters > offRouteThresholdMeters) proj = any
+            }
+        }
+        if (confirmedJump) { pendingCount = 0; pendingAlong = -1.0 }
+        // Haelt ein Sprung-Kandidat nur zurueck, liegt das Fahrzeug trotzdem auf der Route (nur nicht dort, wo wir es vermuten): kein Abweichen melden
+        val off = if (heldJump) false else proj.offsetMeters > offRouteThresholdMeters
+        if (!off && !heldJump) {
             lastSegment = proj.segmentIndex
             // Fortschritt nie rueckwaerts (GPS-Rauschen)
             progress = maxOf(progress, proj.alongMeters)
@@ -41,7 +88,7 @@ class GuidanceEngine(
         val arrived = remaining <= arrivalThresholdMeters && !off
         return GuidanceState(
             alongMeters = progress,
-            offRouteMeters = proj.offsetMeters,
+            offRouteMeters = if (heldJump) (any?.offsetMeters ?: proj.offsetMeters) else proj.offsetMeters,
             isOffRoute = off,
             nextManeuverIndex = next,
             metersToNextManeuver = toNext.coerceAtLeast(0.0),

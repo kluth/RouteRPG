@@ -37,6 +37,8 @@ data class ClientState(
     /** Offene Foto-Bitte des Hauptgeraets (nur Beifahrer). */
     val photoRequest: HostMsg.PhotoRequest? = null,
     val hostName: String? = null,
+    /** Zeit (monoton, elapsedRealtime) der letzten Live-Meldung des Hauptgeraets (Schnappschuss, Position, Fahrt); 0 = noch keine. */
+    val liveAtMillis: Long = 0,
 )
 
 data class NearbyDevice(val address: String, val name: String, val bonded: Boolean)
@@ -147,10 +149,10 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope) {
             is HostMsg.Denied -> _state.update {
                 it.copy(status = when (m.reason) { DenyReason.REFUSED -> ClientStatus.REFUSED; DenyReason.FULL -> ClientStatus.FULL; DenyReason.VERSION -> ClientStatus.VERSION })
             }
-            is HostMsg.SnapshotMsg -> _state.update { it.copy(snapshot = m.snapshot) }
+            is HostMsg.SnapshotMsg -> _state.update { it.copy(snapshot = m.snapshot, liveAtMillis = android.os.SystemClock.elapsedRealtime()) }
             is HostMsg.RouteMsg -> _state.update { it.copy(route = m.route) }
-            is HostMsg.PositionMsg -> _state.update { it.copy(pos = m.pos) }
-            is HostMsg.DriveMsg -> _state.update { it.copy(drive = m.drive) }
+            is HostMsg.PositionMsg -> _state.update { it.copy(pos = m.pos, liveAtMillis = android.os.SystemClock.elapsedRealtime()) }
+            is HostMsg.DriveMsg -> _state.update { it.copy(drive = m.drive, liveAtMillis = android.os.SystemClock.elapsedRealtime()) }
             is HostMsg.ExtrasMsg -> _state.update { it.copy(extras = m.extras) }
             is HostMsg.PhotoRequest -> _state.update { it.copy(photoRequest = m) }
             HostMsg.Bye -> { wanted = false; _state.update { ClientState() } }

@@ -178,3 +178,17 @@ class LinkTest {
         assertFalse(r.allows(Role.COPILOT, ClientMsg.Cmd("rm_rf")), "unbekannte Befehle werden abgelehnt")
     }
 }
+
+class LiveFreshnessTest {
+    @kotlin.test.Test fun freshStaleAndNeverSeen() {
+        kotlin.test.assertFalse(LiveFreshness.isStale(100_000, 110_000, navigating = true))
+        kotlin.test.assertFalse(LiveFreshness.isStale(100_000, 115_000, navigating = true)) // genau 15 s: noch aktuell
+        kotlin.test.assertTrue(LiveFreshness.isStale(100_000, 115_001, navigating = true))
+        kotlin.test.assertTrue(LiveFreshness.isStale(0, 1_000, navigating = true)) // noch nie etwas empfangen
+    }
+
+    @kotlin.test.Test fun withoutNavigationNeverStale() {
+        kotlin.test.assertFalse(LiveFreshness.isStale(1, 10_000_000, navigating = false))
+        kotlin.test.assertFalse(LiveFreshness.isStale(0, 10_000_000, navigating = false))
+    }
+}

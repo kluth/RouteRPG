@@ -1121,4 +1121,6 @@
     <string name="voice_catalog_manual">Enter voice ID manually</string>
     <string name="voice_catalog_more">Load more voices</string>
     <string name="voice_catalog_back">Back</string>
+    <string name="kids_data_stale">Drive data is not up to date right now – the quests still work.</string>
+    <string name="copilot_data_stale">The drive data is not up to date right now.</string>
 </resources>

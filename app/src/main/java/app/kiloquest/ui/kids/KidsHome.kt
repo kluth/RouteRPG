@@ -131,7 +131,7 @@ private fun KidsMain(
             if (state.questsTotal > 0 && !calm) ProgressTrail(state.questsDone, state.questsTotal, style)
         }
 
-        if (state.linkLost) LinkLostBanner(style)
+        if (state.linkLost) LinkLostBanner(style, R.string.kids_link_lost) else if (state.liveStale) LinkLostBanner(style, R.string.kids_data_stale)
 
         val mainContent: @Composable () -> Unit = {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -165,11 +165,11 @@ private fun KidsMain(
 
 /** Verbindung zum Auto weg: ruhiger Hinweis, kein Fehlerton; der Spielstand bleibt sichtbar, die App verbindet sich von selbst neu. */
 @Composable
-private fun LinkLostBanner(style: KidsStyle) {
+private fun LinkLostBanner(style: KidsStyle, textRes: Int) {
     Surface(shape = RoundedCornerShape(24.dp), color = style.container, contentColor = style.text, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).politeLive()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KiloAvatar(KiloMood.SLEEPY, 56.dp)
-            Text(stringResource(R.string.kids_link_lost), style = kidsText(if (style.band == AgeBand.MINI) 22 else 18), color = style.text, modifier = Modifier.weight(1f))
+            Text(stringResource(textRes), style = kidsText(if (style.band == AgeBand.MINI) 22 else 18), color = style.text, modifier = Modifier.weight(1f))
         }
     }
 }

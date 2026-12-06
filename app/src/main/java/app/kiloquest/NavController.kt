@@ -283,6 +283,8 @@ data class UiState(
     val remote: Boolean = false,
     /** Kinder-Geraet: Verbindung zum Hauptgeraet weg, wird neu aufgebaut (zeigt einen ruhigen Hinweis, Spielstand bleibt sichtbar). */
     val linkLost: Boolean = false,
+    /** Kinder-/Beifahrer-Geraet: waehrend einer Fahrt seit laenger als 15 s keine Live-Meldung vom Hauptgeraet; Fahrtdaten nicht als aktuell zeigen. */
+    val liveStale: Boolean = false,
     /** Figur, die die eigene Position auf der Karte zeigt (Emoji, frei waehlbar). */
     val avatar: String = Avatars.DEFAULT,
     /** Kinderkarte mit echten Kacheln (sonst schematisch); faellt ohne Netz von selbst auf schematisch zurueck. */

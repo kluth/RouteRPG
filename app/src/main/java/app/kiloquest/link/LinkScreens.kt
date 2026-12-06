@@ -21,6 +21,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -184,7 +186,7 @@ fun LinkClientCard(ageBand: AgeBand) {
 
 /** Beifahrer-Geraet: Umfahrung und Pause entscheiden, sonst nur Status. */
 @Composable
-fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto?, photoRequest: HostMsg.PhotoRequest?, pos: PosDto?, mapState: app.kiloquest.UiState?, onMenu: () -> Unit) {
+fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto?, photoRequest: HostMsg.PhotoRequest?, pos: PosDto?, mapState: app.kiloquest.UiState?, stale: Boolean = false, onMenu: () -> Unit) {
     val ctx = LocalContext.current
     val client = (ctx.applicationContext as KiloQuestApp).linkClient
     val gallery = (ctx.applicationContext as KiloQuestApp).nav.state.collectAsState().value.settings.photosToGallery
@@ -200,7 +202,9 @@ fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.screenColumn().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.parent_title), style = MaterialTheme.typography.headlineMedium)
-            DriveCard(if (snapshot?.navigating == true) drive else null)
+            // Veraltete Fahrtdaten (seit > 15 s keine Meldung) nicht als aktuell zeigen
+            if (stale) Text(stringResource(R.string.copilot_data_stale), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            DriveCard(if (snapshot?.navigating == true && !stale) drive else null)
             // Karte mit Route und Position (Kartenansicht der Kinder, hier fuer den Beifahrer)
             if (snapshot?.navigating == true && mapState?.route != null) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 260.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))) {

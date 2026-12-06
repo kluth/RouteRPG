@@ -247,6 +247,10 @@ internal fun BoxScope.AppOverlays(state: UiState, vm: NavController) {
     val linkApp = LocalContext.current.applicationContext as? KiloQuestApp
     if (linkApp != null) {
         val client by linkApp.linkClient.state.collectAsState()
+        // Sekundentakt: veraltete Live-Daten erkennen (nur waehrend der Fahrt, siehe LiveFreshness)
+        var nowMs by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); nowMs = android.os.SystemClock.elapsedRealtime() } }
+        val liveStale = client.status == app.kiloquest.link.ClientStatus.CONNECTED && app.kiloquest.link.LiveFreshness.isStale(client.liveAtMillis, nowMs, client.snapshot?.navigating == true)
         val connected = client.status == app.kiloquest.link.ClientStatus.CONNECTED
         // Kinder-Geraet: nach Verbindungsabbruch die Kinderansicht behalten (mit freundlichem Hinweis), statt in die Hauptkarte zu fallen
         val kidReconnecting = !connected && client.snapshot != null && client.role == app.kiloquest.link.Role.KID &&
@@ -254,9 +258,9 @@ internal fun BoxScope.AppOverlays(state: UiState, vm: NavController) {
         if ((connected || kidReconnecting) && !state.parentScreen && !state.settingsScreen) {
             val snap = client.snapshot
             if (client.role == app.kiloquest.link.Role.COPILOT) {
-                app.kiloquest.link.CopilotRemoteScreen(snap, client.drive, client.extras, client.photoRequest, client.pos, snap?.toUiStateFor(state.ageBand, state.avatar, state.realMap, client.route, client.pos)) { vm.showParent(true) }
+                app.kiloquest.link.CopilotRemoteScreen(snap, client.drive, client.extras, client.photoRequest, client.pos, snap?.toUiStateFor(state.ageBand, state.avatar, state.realMap, client.route, client.pos), stale = liveStale) { vm.showParent(true) }
             } else if (snap != null) {
-                KidsScreen(snap.toUiStateFor(state.ageBand, state.avatar, state.realMap, client.route, client.pos).copy(linkLost = kidReconnecting, settings = state.settings), app.kiloquest.link.RemoteActions(linkApp.linkClient, vm))
+                KidsScreen(snap.toUiStateFor(state.ageBand, state.avatar, state.realMap, client.route, client.pos).copy(linkLost = kidReconnecting, liveStale = liveStale, settings = state.settings), app.kiloquest.link.RemoteActions(linkApp.linkClient, vm))
             }
         }
     }

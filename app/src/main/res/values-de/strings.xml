@@ -1121,4 +1121,6 @@
     <string name="voice_catalog_manual">Stimm-ID manuell eingeben</string>
     <string name="voice_catalog_more">Weitere Stimmen laden</string>
     <string name="voice_catalog_back">Zurück</string>
+    <string name="kids_data_stale">Die Fahrtdaten sind gerade nicht aktuell – die Aufgaben gehen trotzdem.</string>
+    <string name="copilot_data_stale">Die Fahrtdaten sind gerade nicht aktuell.</string>
 </resources>
