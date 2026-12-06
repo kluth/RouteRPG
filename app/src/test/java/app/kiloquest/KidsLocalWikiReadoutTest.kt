@@ -1,6 +1,7 @@
 package app.kiloquest
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,7 +19,7 @@ import app.kiloquest.link.QuestDto
 import app.kiloquest.link.Snapshot
 import app.kiloquest.link.toUiState
 import app.kiloquest.ui.KiloQuestTheme
-import java.time.Duration
+import app.kiloquest.ui.kids.Debouncer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,10 +27,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp-port-notnight-xxhdpi")
 class KidsLocalWikiReadoutTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -66,11 +68,24 @@ class KidsLocalWikiReadoutTest {
         for (rawText in listOf(rawTitle, rawExtract, rawOption)) {
             rule.onNodeWithText(rawText, substring = true).assertDoesNotExist()
         }
-        // This card deliberately ignores taps during its 400 ms debounce window.
-        rule.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(401)) }
-        rule.onNodeWithContentDescription(readAloud)
+        val readButton = rule.onNodeWithContentDescription(readAloud)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .performClick()
+        val debounceProbe = rule.runOnIdle {
+            assertEquals(emptyList<String>(), spoken)
+            // Constructed after the visible card, this probe uses the very same clock and gap.
+            Debouncer()
+        }
+        // Advance the paused Android clock. If the JVM wall clock drives the product here,
+        // wait only until the same debounce implementation confirms that its gap has elapsed.
+        rule.runOnIdle { SystemClock.sleep(500) }
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.runOnUiThread {
+                var ready = false
+                debounceProbe.run { ready = true }
+                ready
+            }
+        }
+        readButton.performClick()
         rule.runOnIdle { assertEquals(listOf(fallback), spoken) }
     }
 }
