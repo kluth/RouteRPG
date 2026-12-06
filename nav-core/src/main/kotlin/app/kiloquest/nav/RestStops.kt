@@ -22,7 +22,17 @@ data class RestStop(
     val toiletsNearby: Boolean,
     /** Ausstattung vom Betreiber bestaetigt (Autobahn GmbH) statt aus OpenStreetMap geschlossen. */
     val verified: Boolean = false,
-)
+    /**
+     * Ein WC ist fuer diesen Platz belegt: Betreiberangabe, ausdruecklich `toilets=yes` am Eintrag oder ein WC-Eintrag in
+     * [RestStops.WC_KNOWN_METERS]. false heisst NUR "unbekannt", nie "kein WC".
+     */
+    val wcKnown: Boolean = false,
+    /** `check_date` des OSM-Eintrags (JJJJ-MM-TT), falls vorhanden: wann ein Mapper den Ort zuletzt geprueft hat. */
+    val checkDate: String? = null,
+) {
+    /** Geschaetzter Umweg in Minuten (hin und zurueck, ca. 40 km/h abseits der Hauptstrasse), mindestens 1. */
+    val detourMinutes: Int get() = Math.ceil(offsetMeters * 2.0 / (40_000.0 / 60.0)).toInt().coerceAtLeast(1)
+}
 
 /** Rast- und Spielplaetze entlang der Route aus OpenStreetMap (Overpass). Kein Netzwerkcode hier. */
 object RestStops {
@@ -46,7 +56,12 @@ object RestStops {
             ");out center tags 80;"
     }
 
-    private data class Item(val kind: StopKind, val name: String?, val pos: LatLon)
+    /** Ein WC-Eintrag gilt nur in dieser Naehe als sicheres WC dieses Platzes (enger als die Wertung toiletsNearby). */
+    const val WC_KNOWN_METERS = 100.0
+
+    private val CHECK_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    private data class Item(val kind: StopKind, val name: String?, val pos: LatLon, val wcTag: Boolean = false, val checkDate: String? = null)
 
     fun parse(
         body: String,
@@ -66,7 +81,8 @@ object RestStops {
             if (proj.offsetMeters > maxOffsetMeters || proj.alongMeters < fromMeters || proj.alongMeters > toMeters) continue
             val pg = it.kind == StopKind.PLAYGROUND || playgrounds.any { p -> haversine(p.pos, it.pos) <= nearbyMeters }
             val wc = it.kind == StopKind.TOILETS || toilets.any { t -> haversine(t.pos, it.pos) <= nearbyMeters }
-            result += RestStop(it.kind, it.name, it.pos, proj.alongMeters, proj.offsetMeters, pg, wc)
+            val wcKnown = it.kind == StopKind.TOILETS || it.wcTag || toilets.any { t -> haversine(t.pos, it.pos) <= WC_KNOWN_METERS }
+            result += RestStop(it.kind, it.name, it.pos, proj.alongMeters, proj.offsetMeters, pg, wc, wcKnown = wcKnown, checkDate = it.checkDate)
         }
         // Dubletten (gleiche Art, < 150 m) entfernen
         val dedup = ArrayList<RestStop>()
@@ -88,7 +104,7 @@ object RestStops {
         }
         val lat = o["lat"]?.jsonPrimitive?.doubleOrNull ?: o["center"]?.jsonObject?.get("lat")?.jsonPrimitive?.doubleOrNull ?: return null
         val lon = o["lon"]?.jsonPrimitive?.doubleOrNull ?: o["center"]?.jsonObject?.get("lon")?.jsonPrimitive?.doubleOrNull ?: return null
-        return Item(kind, tag("name"), LatLon(lat, lon))
+        return Item(kind, tag("name"), LatLon(lat, lon), wcTag = tag("toilets") == "yes", checkDate = tag("check_date")?.takeIf { CHECK_DATE.matches(it) })
     }
 
     /** Betreiberdaten und OpenStreetMap-Treffer zusammen; OSM-Treffer unter [mergeMeters] neben einem Betreiber-Eintrag entfallen (derselbe Ort). */

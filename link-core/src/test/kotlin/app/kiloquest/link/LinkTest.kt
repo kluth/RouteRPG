@@ -255,3 +255,20 @@ class BreakRequestTest {
         kotlin.test.assertEquals(BreakPhase.IDLE, BreakRequestState().reply("a", BreakStatus.ACCEPTED).phase)
     }
 }
+
+class BreakDtoCompatTest {
+    @kotlin.test.Test fun oldBreakDtoWithoutDataStampStillDecodes() {
+        // Ein aelteres Geraet sendet nur die zwei Pflichtfelder; neue Felder haben sichere Vorgaben
+        val dto = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(BreakDto.serializer(), "{\"aheadMeters\":5000.0,\"stopText\":\"Rastplatz\"}")
+        kotlin.test.assertEquals(0, dto.detourMinutes)
+        kotlin.test.assertFalse(dto.wcKnown) // unbekannt, nie "kein WC"
+        kotlin.test.assertEquals(0L, dto.fetchedAtMs)
+        kotlin.test.assertNull(dto.checkDate)
+    }
+
+    @kotlin.test.Test fun dataStampRoundtrip() {
+        val d = BreakDto(5000.0, "Rastplatz", detourMinutes = 3, wcKnown = true, fetchedAtMs = 1_700_000_000_000, osmBaseMs = 1_699_999_000_000, operatorData = false, checkDate = "2026-11-02")
+        val json = kotlinx.serialization.json.Json { encodeDefaults = false }
+        kotlin.test.assertEquals(d, json.decodeFromString(BreakDto.serializer(), json.encodeToString(BreakDto.serializer(), d)))
+    }
+}

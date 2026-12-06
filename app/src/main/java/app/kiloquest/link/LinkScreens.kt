@@ -254,6 +254,7 @@ fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto
             if (bp != null) {
                 SectionCard {
                     Text(stringResource(R.string.break_banner, if (bp.aheadMeters >= 1000) stringResource(R.string.unit_km, bp.aheadMeters / 1000.0) else stringResource(R.string.unit_m, bp.aheadMeters.toInt()), bp.stopText), style = MaterialTheme.typography.titleSmall)
+                    app.kiloquest.ui.StopDataLines(bp.detourMinutes, bp.wcKnown, bp.fetchedAtMs, bp.osmBaseMs, bp.operatorData, bp.checkDate)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { client.send(ClientMsg.Break(true)) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_accept)) }
                         OutlinedButton(onClick = { client.send(ClientMsg.Break(false)) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_later)) }

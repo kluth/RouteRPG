@@ -31,7 +31,22 @@ data class FeedbackDto(val correct: Boolean, val points: Int, val correctOptionK
 data class RerouteDto(val savedMinutes: Int, val blocked: Boolean, val incidentType: String, val road: String)
 
 @Serializable
-data class BreakDto(val aheadMeters: Double, val stopText: String)
+data class BreakDto(
+    val aheadMeters: Double,
+    val stopText: String,
+    /** Geschaetzter Umweg in Minuten; 0 = unbekannt (aeltere Geraete). */
+    val detourMinutes: Int = 0,
+    /** WC fuer diesen Platz belegt; false heisst nur "unbekannt", nie "kein WC". */
+    val wcKnown: Boolean = false,
+    /** Abrufzeit der Daten (Epochenmillisekunden), 0 = unbekannt. */
+    val fetchedAtMs: Long = 0,
+    /** Datenstand von OpenStreetMap laut Quelle (Epochenmillisekunden), 0 = unbekannt. */
+    val osmBaseMs: Long = 0,
+    /** Ausstattung stammt vom Betreiber (Autobahn GmbH). */
+    val operatorData: Boolean = false,
+    /** `check_date` des OSM-Eintrags (JJJJ-MM-TT) oder null. */
+    val checkDate: String? = null,
+)
 
 /** Route fuer die Karte der Kinder: vereinfachte Linie (Polyline, 6 Nachkommastellen) und Ziel; [id] erkennt Neuberechnungen. */
 @Serializable

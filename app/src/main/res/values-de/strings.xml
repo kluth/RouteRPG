@@ -1128,4 +1128,14 @@
     <string name="copilot_break_busy">Eine Pausenanfrage läuft bereits.</string>
     <string name="copilot_break_unavailable">Gerade keine Pause möglich (keine Fahrt).</string>
     <string name="copilot_break_timeout">Nicht bestätigt. Die Anfrage ist vielleicht nicht angekommen, oder das Hauptgerät hat nicht geantwortet. Bei Bedarf bewusst erneut senden.</string>
+    <string name="stopdata_detour">Umweg etwa %1$d Min.</string>
+    <string name="stopdata_wc_known">WC: bekannt</string>
+    <string name="stopdata_wc_unknown">WC: unbekannt (das heißt nicht, dass es keins gibt)</string>
+    <string name="stopdata_fetched">Daten abgerufen: %1$s</string>
+    <string name="stopdata_stored">Gespeicherter Stand von %1$s (nicht live)</string>
+    <string name="stopdata_time_unknown">Zeitpunkt der Daten: unbekannt</string>
+    <string name="stopdata_osm_base">OpenStreetMap-Daten Stand: %1$s</string>
+    <string name="stopdata_operator">Ausstattung laut Betreiber</string>
+    <string name="stopdata_check_date">Zuletzt geprüft laut OpenStreetMap: %1$s</string>
+    <string name="stopdata_note">Öffnungszeiten und Ausstattung wurden nicht live geprüft.</string>
 </resources>

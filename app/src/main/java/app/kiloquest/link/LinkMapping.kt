@@ -34,7 +34,12 @@ fun UiState.toSnapshot(role: Role, yourPlayer: Int, seq: Long, stopText: (app.ki
     reroute = if (role == Role.COPILOT) proposal?.let {
         RerouteDto(it.savedMinutes, it.blocked, it.incident.incident.type.name, it.incident.incident.road)
     } else null,
-    breakProposal = if (role == Role.COPILOT) breakProposal?.let { BreakDto(it.aheadMeters, stopText(it.stop)) } else null,
+    breakProposal = if (role == Role.COPILOT) breakProposal?.let {
+        BreakDto(
+            it.aheadMeters, stopText(it.stop), detourMinutes = it.stop.detourMinutes, wcKnown = it.stop.wcKnown,
+            fetchedAtMs = it.stamp?.fetchedAtMs ?: 0, osmBaseMs = it.stamp?.osmBaseMs ?: 0, operatorData = it.stop.verified, checkDate = it.stop.checkDate,
+        )
+    } else null,
     toilet = toilet?.let { ToiletDto(it.phase.name, it.label, it.seconds, it.meters) },
     toiletRequest = if (role == Role.COPILOT) toiletRequest else null,
 )

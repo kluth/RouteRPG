@@ -242,6 +242,7 @@ object AutobahnRestAreas {
                 kind = if (s.kind == ToiletKind.SERVICES) StopKind.SERVICES else StopKind.REST_AREA,
                 name = s.name, position = s.position, alongMeters = pr.alongMeters, offsetMeters = pr.offsetMeters,
                 playgroundNearby = StopFeature.PLAYGROUND in s.features, toiletsNearby = StopFeature.TOILET in s.features, verified = true,
+                wcKnown = StopFeature.TOILET in s.features,
             )
         }
 

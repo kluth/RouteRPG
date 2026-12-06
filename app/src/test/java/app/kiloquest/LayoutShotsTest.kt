@@ -156,6 +156,16 @@ class LayoutShotsTest {
         }
     })
 
+    @Config(qualifiers = "w390dp-h400dp-port-notnight-xxhdpi")
+    @Test fun stopDataShot() = shot("stopdata-390x400", 390, 400, state = { mini }, custom = { _ ->
+        androidx.compose.material3.Surface {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp)) {
+                androidx.compose.material3.Text("Rastplatz Eifelblick (mit Spielplatz)", style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                app.kiloquest.ui.StopDataLines(3, false, 1_700_000_000_000, 1_699_990_000_000, false, "2026-11-02", nowMs = 1_700_000_300_000)
+            }
+        }
+    })
+
     @Test fun miniDarkShot() = shot("mini-dark-390x844", 390, 844, dark = true, state = { mini }, screen = true)
 
     @Config(qualifiers = "w360dp-h780dp-port-notnight-xxhdpi")

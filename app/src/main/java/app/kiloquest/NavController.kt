@@ -59,6 +59,9 @@ import app.kiloquest.nav.SpeechArbiter
 import kotlin.random.Random
 import kotlinx.coroutines.withContext
 import app.kiloquest.nav.AnnouncementPlanner
+import app.kiloquest.nav.StopData
+import app.kiloquest.nav.StopDataStamp
+import app.kiloquest.nav.StopSource
 import app.kiloquest.nav.VoicePack
 import app.kiloquest.nav.Spoken
 import app.kiloquest.nav.SpokenLang
@@ -219,7 +222,7 @@ enum class ToiletPhase { SEARCHING, HEADING, ARRIVED, NONE }
 data class ToiletState(val phase: ToiletPhase, val label: String = "", val seconds: Double? = null, val meters: Double? = null)
 
 /** Vorgeschlagene Pause voraus. */
-data class BreakProposal(val stop: RestStop, val aheadMeters: Double)
+data class BreakProposal(val stop: RestStop, val aheadMeters: Double, val stamp: StopDataStamp? = null)
 
 /** Route samt Spurinformation. */
 /** Unterkunftssuche fuer die Uebernachtung am Ende von Etappe [stopIndex]. */
@@ -2491,9 +2494,10 @@ class NavController(private val app: Application) : KidsActions {
             try {
                 val from = along + 4_000.0
                 val to = minOf(route.lengthMeters - 1_000.0, along + 45_000.0)
-                val osm = runCatching {
-                    RestStops.parse(withContext(Dispatchers.IO) { fetchOverpass(RestStops.buildQuery(route, from, to)) }, route, from, to)
-                }.getOrDefault(emptyList())
+                val fetchedAt = System.currentTimeMillis()
+                val body = runCatching { withContext(Dispatchers.IO) { fetchOverpass(RestStops.buildQuery(route, from, to)) } }.getOrNull()
+                val osmBase = body?.let { StopData.osmBaseMillis(it) }
+                val osm = body?.let { runCatching { RestStops.parse(it, route, from, to) }.getOrDefault(emptyList()) }.orEmpty()
                 // Autobahn-Rastplaetze mit bestaetigter Ausstattung (Spielplatz, WC) auf unserer Fahrbahn; sie gehen vor OSM-Treffern
                 val official = AutobahnRestAreas.toRestStops(
                     autobahnRestAreas(route, along).filter { AutobahnRestAreas.onOurSide(route, it) }, route, from, to,
@@ -2504,7 +2508,10 @@ class NavController(private val app: Application) : KidsActions {
                     breakPlanner.snooze()
                 } else {
                     val ahead = best.alongMeters - along
-                    _state.update { it.copy(breakProposal = BreakProposal(best, ahead)) }
+                    // Datenstand ehrlich festhalten: OSM-Abruf jetzt (plus OSM-Stand, falls geliefert); Betreiberdaten stammen ggf. aus dem Cache
+                    val stamp = if (best.verified) StopDataStamp(StopSource.OPERATOR, restAreaDataAtMs.takeIf { it > 0 } ?: fetchedAt)
+                    else StopDataStamp(StopSource.OSM, fetchedAt, osmBase)
+                    _state.update { it.copy(breakProposal = BreakProposal(best, ahead, stamp)) }
                     speakQuest(app.getString(R.string.break_speech, distanceText(ahead), stopText(best)))
                 }
             } finally {
@@ -3191,20 +3198,28 @@ class NavController(private val app: Application) : KidsActions {
     /** Autobahn-Rastplaetze mit bestaetigter Toilette fuer die Autobahnen auf dem weiteren Weg (je Autobahn 12 Stunden gemerkt). */
     private val restAreaCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ToiletStop>>>()
 
+    /** Zeitpunkt (Epochenmillisekunden) der aeltesten Betreiberdaten, die der letzte Aufruf von [autobahnRestAreas] genutzt hat; 0 = keine. */
+    private var restAreaDataAtMs = 0L
+
     private suspend fun autobahnRestAreas(route: Route, along: Double): List<ToiletStop> {
         val names = route.maneuvers.filter { it.atMeters + it.lengthMeters >= along }.flatMap { it.streetNames }
         val roads = AutobahnApi.roadsFromNames(names).take(4)
         if (roads.isEmpty()) return emptyList()
         val now = System.currentTimeMillis()
-        return kotlinx.coroutines.coroutineScope {
+        val results = kotlinx.coroutines.coroutineScope {
             roads.map { r ->
                 async(Dispatchers.IO) {
-                    restAreaCache[r]?.takeIf { now - it.first < 12 * 3_600_000L }?.second
-                        ?: runCatching { AutobahnRestAreas.parse(fetchUrl(AutobahnRestAreas.url(r)), requireToilet = false) }.getOrNull()?.also { restAreaCache[r] = now to it }
-                        ?: emptyList()
+                    val cached = restAreaCache[r]?.takeIf { now - it.first < 12 * 3_600_000L }
+                    if (cached != null) cached.first to cached.second
+                    else {
+                        val fresh = runCatching { AutobahnRestAreas.parse(fetchUrl(AutobahnRestAreas.url(r)), requireToilet = false) }.getOrNull()
+                        if (fresh != null) { restAreaCache[r] = now to fresh; now to fresh } else now to emptyList()
+                    }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
+        restAreaDataAtMs = results.minOfOrNull { it.first } ?: 0L
+        return results.flatMap { it.second }
     }
 
     private suspend fun findToiletAhead(route: Route, along: Double, pos: LatLon, corridorMeters: Double): ToiletChoice? {

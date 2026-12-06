@@ -105,6 +105,9 @@ fun ParentScreen(state: UiState, nav: NavController) {
             if (bp != null) {
                 Card(MaterialTheme.colorScheme.secondaryContainer) {
                     Text(stringResource(R.string.break_banner, formatKm(bp.aheadMeters), nav.stopText(bp.stop)), style = MaterialTheme.typography.titleSmall)
+                    app.kiloquest.ui.StopDataLines(
+                        bp.stop.detourMinutes, bp.stop.wcKnown, bp.stamp?.fetchedAtMs ?: 0, bp.stamp?.osmBaseMs ?: 0, bp.stop.verified, bp.stop.checkDate,
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = nav::acceptBreak, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_accept)) }
                         OutlinedButton(onClick = nav::laterBreak, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_later)) }

@@ -1128,4 +1128,14 @@
     <string name="copilot_break_busy">A break request is already running.</string>
     <string name="copilot_break_unavailable">No break possible right now (no trip running).</string>
     <string name="copilot_break_timeout">Not confirmed. The request may not have arrived, or the main device did not answer. Send again on purpose if you want to.</string>
+    <string name="stopdata_detour">Detour about %1$d min</string>
+    <string name="stopdata_wc_known">Toilet: known</string>
+    <string name="stopdata_wc_unknown">Toilet: unknown (this does not mean there is none)</string>
+    <string name="stopdata_fetched">Data fetched: %1$s</string>
+    <string name="stopdata_stored">Saved data from %1$s (not live)</string>
+    <string name="stopdata_time_unknown">Time of the data: unknown</string>
+    <string name="stopdata_osm_base">OpenStreetMap data as of: %1$s</string>
+    <string name="stopdata_operator">Facilities according to the road operator</string>
+    <string name="stopdata_check_date">Last checked according to OpenStreetMap: %1$s</string>
+    <string name="stopdata_note">Opening hours and facilities were not checked live.</string>
 </resources>
