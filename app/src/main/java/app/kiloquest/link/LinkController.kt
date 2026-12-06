@@ -364,13 +364,25 @@ class LinkController(private val app: Application, private val nav: NavControlle
         prefs.edit().putString("devices", arr.toString()).apply()
     }
 
-    private fun loadDevices(): List<Device> = runCatching {
-        val arr = JSONArray(prefs.getString("devices", "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Device(o.getString("a"), o.getString("n"), Role.valueOf(o.getString("r")), o.getInt("p"), o.getString("g"))
+    private fun loadDevices(): List<Device> {
+        val raw = runCatching { prefs.getString("devices", null) }.getOrNull() ?: return emptyList()
+        val decoded = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Device(o.getString("a"), o.getString("n"), Role.valueOf(o.getString("r")), o.getInt("p"), o.getString("g"))
+            }
+        }.getOrNull() ?: return emptyList()
+        // Best-effort, idempotent and only for this exact preference. An I/O or
+        // migration failure must not discard the decoded pairing list on this run.
+        runCatching {
+            val sanitized = LegacyCopilotAgeMigration.sanitizedDevicesOrNull(raw)
+            if (sanitized != null && prefs.getString("devices", null) == raw) {
+                prefs.edit().putString("devices", sanitized).apply()
+            }
         }
-    }.getOrDefault(emptyList())
+        return decoded // DeviceRoster.restore normalizes the in-memory co-pilot band.
+    }
 
     private companion object { const val MAP_POINTS = 500 }
 }
