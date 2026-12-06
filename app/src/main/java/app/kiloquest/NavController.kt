@@ -2468,13 +2468,21 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     /** Beifahrer-Wunsch: jetzt eine Pause vorschlagen (nur waehrend der Fahrt und ohne offenen Vorschlag). */
-    fun suggestBreakNow() {
+    /** Ergebnis einer Pausenanfrage (Beifahrer-Geraet, Issue #3). */
+    enum class BreakRequestResult { STARTED, BUSY, NOT_POSSIBLE }
+
+    /** Sucht jetzt einen Rastplatz voraus. Bei offenem Vorschlag, laufender Suche oder aktivem Pausenziel: BUSY (idempotent, nichts doppelt). */
+    fun requestBreak(): BreakRequestResult {
         val s = _state.value
-        val route = s.route ?: return
-        val along = s.guidance?.alongMeters ?: return
-        if (!s.navigating || breakPlanning || s.breakTarget != null || s.breakProposal != null) return
+        val route = s.route ?: return BreakRequestResult.NOT_POSSIBLE
+        val along = s.guidance?.alongMeters ?: return BreakRequestResult.NOT_POSSIBLE
+        if (!s.navigating) return BreakRequestResult.NOT_POSSIBLE
+        if (breakPlanning || s.breakTarget != null || s.breakProposal != null) return BreakRequestResult.BUSY
         planBreak(route, along)
+        return BreakRequestResult.STARTED
     }
+
+    fun suggestBreakNow() { requestBreak() }
 
     private fun planBreak(route: Route, along: Double) {
         if (route.lengthMeters - along < 8_000.0) { breakPlanner.snooze(); return }

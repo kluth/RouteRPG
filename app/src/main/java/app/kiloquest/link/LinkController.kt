@@ -1,5 +1,6 @@
 package app.kiloquest.link
 
+import app.kiloquest.NavController.BreakRequestResult
 import android.app.Application
 import app.kiloquest.KeepAliveService
 import app.kiloquest.NavController
@@ -148,7 +149,17 @@ class LinkController(private val app: Application, private val nav: NavControlle
             ClientMsg.Next -> nav.dismissFeedback()
             is ClientMsg.Reroute -> if (st.proposal != null) { if (msg.accept) nav.acceptReroute() else nav.dismissReroute() }
             is ClientMsg.Break -> if (st.breakProposal != null) { if (msg.accept) nav.acceptBreak() else nav.laterBreak() }
-            ClientMsg.BreakRequest -> nav.suggestBreakNow()
+            is ClientMsg.BreakRequest -> {
+                val result = nav.requestBreak()
+                // Antwort nur, wenn das Geraet eine Nummer mitgeschickt hat (aeltere Geraete erwarten keine); Annahme heisst nicht "Halt bestaetigt"
+                msg.id?.let { id ->
+                    host.send(address, HostMsg.BreakReply(id, when (result) {
+                        BreakRequestResult.STARTED -> BreakStatus.ACCEPTED
+                        BreakRequestResult.BUSY -> BreakStatus.BUSY
+                        BreakRequestResult.NOT_POSSIBLE -> BreakStatus.UNAVAILABLE
+                    }))
+                }
+            }
             is ClientMsg.PhotoAnswer -> nav.photoAnswered(msg.taken)
             ClientMsg.ToiletAlarm -> nav.toiletAlarm()
             ClientMsg.ToiletResume -> nav.resumeAfterToilet()

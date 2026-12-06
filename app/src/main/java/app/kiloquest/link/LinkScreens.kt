@@ -264,7 +264,18 @@ fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto
                 OutlinedButton(onClick = { shooting = null to null }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.photo_now)) }
             }
             if (snapshot?.navigating == true && snapshot.breakProposal == null && snapshot.toilet == null) {
-                OutlinedButton(onClick = { client.send(ClientMsg.BreakRequest) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
+                val br = client.state.collectAsState().value.breakRequest
+                OutlinedButton(onClick = client::sendBreakRequest, enabled = br.canSend, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
+                // Ehrliche Rueckmeldung: "zugestellt" heisst nur angenommen, kein bestaetigter Halt
+                val statusRes = when (br.phase) {
+                    BreakPhase.IDLE -> null
+                    BreakPhase.WAITING -> R.string.copilot_break_waiting
+                    BreakPhase.DELIVERED -> R.string.copilot_break_delivered
+                    BreakPhase.BUSY -> R.string.copilot_break_busy
+                    BreakPhase.UNAVAILABLE -> R.string.copilot_break_unavailable
+                    BreakPhase.TIMED_OUT -> R.string.copilot_break_timeout
+                }
+                if (statusRes != null) Text(stringResource(statusRes), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
             }
             extras?.let {
                 app.kiloquest.ui.ExtrasPanel(it, CopilotExtrasActions(client), snapshot?.navigating == true, micOnThisDevice = false)

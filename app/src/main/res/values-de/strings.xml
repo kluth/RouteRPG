@@ -1123,4 +1123,9 @@
     <string name="voice_catalog_back">Zurück</string>
     <string name="kids_data_stale">Die Fahrtdaten sind gerade nicht aktuell – die Aufgaben gehen trotzdem.</string>
     <string name="copilot_data_stale">Die Fahrtdaten sind gerade nicht aktuell.</string>
+    <string name="copilot_break_waiting">Warte auf Bestätigung …</string>
+    <string name="copilot_break_delivered">Zugestellt: Das Hauptgerät hat die Anfrage angenommen. Das ist noch kein bestätigter Halt.</string>
+    <string name="copilot_break_busy">Eine Pausenanfrage läuft bereits.</string>
+    <string name="copilot_break_unavailable">Gerade keine Pause möglich (keine Fahrt).</string>
+    <string name="copilot_break_timeout">Nicht bestätigt. Die Anfrage ist vielleicht nicht angekommen, oder das Hauptgerät hat nicht geantwortet. Bei Bedarf bewusst erneut senden.</string>
 </resources>

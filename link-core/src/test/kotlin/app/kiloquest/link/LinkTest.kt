@@ -144,9 +144,11 @@ class LinkTest {
 
     @Test fun breakRequestIsForCopilotsOnly() {
         val r = DeviceRoster()
-        assertTrue(r.allows(Role.COPILOT, ClientMsg.BreakRequest))
-        assertFalse(r.allows(Role.KID, ClientMsg.BreakRequest))
-        assertEquals(ClientMsg.BreakRequest, Wire.decodeClient(Wire.encode(ClientMsg.BreakRequest)))
+        assertTrue(r.allows(Role.COPILOT, ClientMsg.BreakRequest()))
+        assertTrue(r.allows(Role.COPILOT, ClientMsg.BreakRequest("a1")))
+        assertFalse(r.allows(Role.KID, ClientMsg.BreakRequest("a1")))
+        assertEquals(ClientMsg.BreakRequest("a1"), Wire.decodeClient(Wire.encode(ClientMsg.BreakRequest("a1"))))
+        assertEquals(ClientMsg.BreakRequest(), Wire.decodeClient(Wire.encode(ClientMsg.BreakRequest())))
     }
 
     @Test fun photoMessagesRoundTripAndPermissions() {
@@ -190,5 +192,66 @@ class LiveFreshnessTest {
     @kotlin.test.Test fun withoutNavigationNeverStale() {
         kotlin.test.assertFalse(LiveFreshness.isStale(1, 10_000_000, navigating = false))
         kotlin.test.assertFalse(LiveFreshness.isStale(0, 10_000_000, navigating = false))
+    }
+}
+
+class BreakRequestTest {
+    private val send = "{\"t\":\"break_request\",\"id\":\"x1\"}"
+
+    @kotlin.test.Test fun wireCompatibilityBothWays() {
+        // alte Anfrage ohne Nummer wird weiter gelesen (id = null)
+        kotlin.test.assertEquals(ClientMsg.BreakRequest(null), Wire.decodeClient("{\"t\":\"break_request\"}"))
+        // neue Anfrage und unbekannte kuenftige Felder werden toleriert
+        kotlin.test.assertEquals(ClientMsg.BreakRequest("x1"), Wire.decodeClient(send))
+        kotlin.test.assertEquals(ClientMsg.BreakRequest("x1"), Wire.decodeClient("{\"t\":\"break_request\",\"id\":\"x1\",\"future\":1}"))
+        // ohne Nummer wird nichts Ueberfluessiges gesendet
+        kotlin.test.assertFalse(Wire.encode(ClientMsg.BreakRequest()).contains("\"id\""))
+    }
+
+    @kotlin.test.Test fun replyRoundtripAndUnknownHostMessageIsIgnored() {
+        val m = HostMsg.BreakReply("x1", BreakStatus.BUSY)
+        kotlin.test.assertEquals(m, Wire.decodeHost(Wire.encode(m)))
+        // ein aelteres Geraet kennt den Typ nicht: der Dekoder liefert null statt zu scheitern
+        kotlin.test.assertNull(Wire.decodeHost("{\"t\":\"break_reply_from_the_future\",\"id\":\"x\"}"))
+    }
+
+    @kotlin.test.Test fun deliveredOnlyAfterMatchingReply() {
+        var s = BreakRequestState().send("a", 1_000)
+        kotlin.test.assertEquals(BreakPhase.WAITING, s.phase)
+        s = s.reply("zzz", BreakStatus.ACCEPTED) // falsche Nummer
+        kotlin.test.assertEquals(BreakPhase.WAITING, s.phase)
+        s = s.reply("a", BreakStatus.ACCEPTED)
+        kotlin.test.assertEquals(BreakPhase.DELIVERED, s.phase)
+    }
+
+    @kotlin.test.Test fun busyAndUnavailableAreShownHonestly() {
+        kotlin.test.assertEquals(BreakPhase.BUSY, BreakRequestState().send("a", 0).reply("a", BreakStatus.BUSY).phase)
+        kotlin.test.assertEquals(BreakPhase.UNAVAILABLE, BreakRequestState().send("a", 0).reply("a", BreakStatus.UNAVAILABLE).phase)
+    }
+
+    @kotlin.test.Test fun timeoutAfterTenSecondsAndNoLateConfirmation() {
+        var s = BreakRequestState().send("a", 5_000)
+        kotlin.test.assertEquals(BreakPhase.WAITING, s.tick(14_999).phase)
+        s = s.tick(15_000)
+        kotlin.test.assertEquals(BreakPhase.TIMED_OUT, s.phase)
+        // eine verspaetete Bestaetigung der alten Anfrage zaehlt nicht
+        kotlin.test.assertEquals(BreakPhase.TIMED_OUT, s.reply("a", BreakStatus.ACCEPTED).phase)
+    }
+
+    @kotlin.test.Test fun noSilentReplacementWhileWaitingButManualRetryWithNewId() {
+        val waiting = BreakRequestState().send("a", 0)
+        kotlin.test.assertFalse(waiting.canSend)
+        kotlin.test.assertSame(waiting, waiting.send("b", 1))
+        val timedOut = waiting.tick(10_000)
+        kotlin.test.assertTrue(timedOut.canSend)
+        val retry = timedOut.send("b", 20_000)
+        kotlin.test.assertEquals("b", retry.id)
+        kotlin.test.assertEquals(BreakPhase.WAITING, retry.phase)
+        // eine Antwort mit der alten Nummer erledigt die neue Anfrage nicht
+        kotlin.test.assertEquals(BreakPhase.WAITING, retry.reply("a", BreakStatus.ACCEPTED).phase)
+    }
+
+    @kotlin.test.Test fun replyWithoutOpenRequestIsIgnored() {
+        kotlin.test.assertEquals(BreakPhase.IDLE, BreakRequestState().reply("a", BreakStatus.ACCEPTED).phase)
     }
 }

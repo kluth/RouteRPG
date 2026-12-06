@@ -159,7 +159,8 @@ sealed interface ClientMsg {
     /** Kind: "Ich muss mal" (loest nichts aus, fragt nur den Beifahrer). */
     @Serializable @SerialName("toilet_request") data object ToiletRequest : ClientMsg
     /** Beifahrer: jetzt eine Pause vorschlagen lassen (Rastplatz voraus), statt auf den Pausentakt zu warten. */
-    @Serializable @SerialName("break_request") data object BreakRequest : ClientMsg
+    /** [id] = Nummer der Anfrage; ohne Nummer (aeltere Geraete) gibt es keine Antwort. */
+    @Serializable @SerialName("break_request") data class BreakRequest(val id: String? = null) : ClientMsg
     /** Beifahrer: Antwort auf eine Foto-Bitte ([taken] = Foto gemacht, sonst "Spaeter"); die Bitte hat die Nummer [id]. */
     @Serializable @SerialName("photo_answer") data class PhotoAnswer(val id: String, val taken: Boolean) : ClientMsg
     /** Beifahrer: Befehl an das Hauptgeraet (Name siehe [Cmds]), optional mit Nummer (z. B. Stopp Nr. 2). Das Hauptgeraet spricht und hoert zu. */
@@ -197,6 +198,8 @@ sealed interface HostMsg {
     /** Reise-Extras (nur fuer Beifahrer-Geraete). */
     @Serializable @SerialName("extras") data class ExtrasMsg(val extras: ExtrasDto) : HostMsg
     @Serializable @SerialName("photo_request") data class PhotoRequest(val id: String, val reason: String, val place: String? = null) : HostMsg
+    /** Antwort auf eine Pausenanfrage mit Nummer (siehe [BreakStatus]). Aeltere Geraete kennen sie nicht und ignorieren sie. */
+    @Serializable @SerialName("break_reply") data class BreakReply(val id: String, val status: BreakStatus) : HostMsg
     @Serializable @SerialName("bye") data object Bye : HostMsg
 }
 

@@ -39,6 +39,8 @@ data class ClientState(
     val hostName: String? = null,
     /** Zeit (monoton, elapsedRealtime) der letzten Live-Meldung des Hauptgeraets (Schnappschuss, Position, Fahrt); 0 = noch keine. */
     val liveAtMillis: Long = 0,
+    /** Zustand der letzten Pausenanfrage (nur Beifahrer). */
+    val breakRequest: BreakRequestState = BreakRequestState(),
 )
 
 data class NearbyDevice(val address: String, val name: String, val bonded: Boolean)
@@ -155,7 +157,22 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope) {
             is HostMsg.DriveMsg -> _state.update { it.copy(drive = m.drive, liveAtMillis = android.os.SystemClock.elapsedRealtime()) }
             is HostMsg.ExtrasMsg -> _state.update { it.copy(extras = m.extras) }
             is HostMsg.PhotoRequest -> _state.update { it.copy(photoRequest = m) }
+            is HostMsg.BreakReply -> _state.update { it.copy(breakRequest = it.breakRequest.reply(m.id, m.status)) }
             HostMsg.Bye -> { wanted = false; _state.update { ClientState() } }
+        }
+    }
+
+    /** Pausenanfrage mit eigener Nummer senden; waehrend des Wartens wird nichts gesendet. Ohne Antwort nach 10 s: "nicht bestaetigt", keine Wiederholung. */
+    fun sendBreakRequest() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val current = _state.value.breakRequest
+        if (!current.canSend) return
+        val id = java.util.UUID.randomUUID().toString().take(8)
+        _state.update { it.copy(breakRequest = it.breakRequest.send(id, now)) }
+        send(ClientMsg.BreakRequest(id))
+        scope.launch {
+            kotlinx.coroutines.delay(BreakRequestState.TIMEOUT_MS)
+            _state.update { it.copy(breakRequest = it.breakRequest.tick(android.os.SystemClock.elapsedRealtime())) }
         }
     }
 

@@ -1123,4 +1123,9 @@
     <string name="voice_catalog_back">Back</string>
     <string name="kids_data_stale">Drive data is not up to date right now – the quests still work.</string>
     <string name="copilot_data_stale">The drive data is not up to date right now.</string>
+    <string name="copilot_break_waiting">Waiting for confirmation …</string>
+    <string name="copilot_break_delivered">Delivered: the main device accepted the request. This is not a confirmed stop.</string>
+    <string name="copilot_break_busy">A break request is already running.</string>
+    <string name="copilot_break_unavailable">No break possible right now (no trip running).</string>
+    <string name="copilot_break_timeout">Not confirmed. The request may not have arrived, or the main device did not answer. Send again on purpose if you want to.</string>
 </resources>
