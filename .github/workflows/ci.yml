@@ -12,6 +12,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: Test release guards with local fixtures only
+        run: python3 -m unittest discover -s tools/play-ci -p 'test_*.py'
       - name: Run Android, engine and local device-link tests and lint
         run: ./gradlew :game-engine:test :nav-core:test :link-core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
       - name: Validate unsigned Play candidate
