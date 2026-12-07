@@ -125,7 +125,7 @@ class NavLaneSpeechBoundaryTest {
                 run(f)
             }
         } finally {
-            ShadowMediaPlayer.setMediaInfoProvider(null)
+            ShadowMediaPlayer.resetStaticState()
             Locale.setDefault(priorLocale)
         }
     }
@@ -182,6 +182,9 @@ class NavLaneSpeechBoundaryTest {
             fix(120.0)
             assertStep(0, lane)
             if (composed) {
+                for (id in listOf("nav_in_200m", "nav_left")) {
+                    app.assets.openFd("kilo_voice/de/$id.ogg").use { assertTrue(it.length > 0) }
+                }
                 val clip = currentClip()
                 assertNotNull("ordinary turn must use packaged local audio, not fallback TTS", clip)
                 assertTrue(clip!!.isPlaying)
