@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.SystemClock
 import app.kiloquest.nav.LatLon
@@ -88,9 +89,15 @@ class NavPreviewLegacyOriginTest {
             run(nav)
         } finally {
             AppNetwork.configure { false }
-            nav.stopOnlineActivity()
-            val scope = NavController::class.java.getDeclaredField("scope").apply { isAccessible = true }
-            (scope.get(nav) as CoroutineScope).cancel()
+            // Test owns only this registration. The whole-app shutdown initializes the
+            // native offline renderer, which is not an input to this Robolectric fixture.
+            try {
+                val field = NavController::class.java.getDeclaredField("listener").apply { isAccessible = true }
+                app.getSystemService(LocationManager::class.java)?.removeUpdates(field.get(nav) as LocationListener)
+            } finally {
+                val field = NavController::class.java.getDeclaredField("scope").apply { isAccessible = true }
+                (field.get(nav) as CoroutineScope).cancel()
+            }
         }
     }
 }
