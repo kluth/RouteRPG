@@ -27,6 +27,7 @@ android {
     defaultConfig {
         applicationId = playApplicationId ?: "app.kiloquest"
         minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
         // Release: -PversionCode=N -PversionName=x.y.z (Play verlangt je Upload einen hoeheren versionCode)
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
@@ -107,4 +108,6 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
