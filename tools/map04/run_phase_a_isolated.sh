@@ -150,13 +150,39 @@ device reverse --no-rebind tcp:18404 tcp:18404
 reverse_created=1
 device reverse --list | grep -Eq '(^|[[:space:]])tcp:18404[[:space:]]+tcp:18404$' ||
   die 'expected guest reverse mapping missing'
-printf 'GET /fixture/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' |
-  device shell -T toybox nc -w 3 127.0.0.1 18404 |
-  python3 -c 'import json,sys; head, body=sys.stdin.buffer.read().split(b"\r\n\r\n",1)
-assert head.splitlines()[0].split()[1] == b"200"
-data=json.loads(body)
-assert data["a_requested"] == 0 and data["b_requested"] == 0 and data["b_released"] is False' ||
-  die 'fixture not positively verified from guest'
+# Write on the guest itself. Keep the writer open briefly so toybox nc cannot
+# see stdin EOF and tear down the adb reverse socket ahead of the HTTP reply.
+if ! device shell -T \
+  '{ printf "GET /fixture/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"; sleep 5; } | toybox nc -w 3 127.0.0.1 18404' \
+  >"$work/guest-http.bin"; then
+  die "guest probe transport failed or timed out ($(wc -c <"$work/guest-http.bin") bytes)"
+fi
+python3 - "$work/guest-http.bin" <<'PY' || die 'fixture not positively verified from guest'
+import http.client
+import io
+import json
+from pathlib import Path
+import sys
+
+raw = Path(sys.argv[1]).read_bytes()
+print(f"MAP-04 guest HTTP received {len(raw)} bytes")
+if not 0 < len(raw) <= 8192:
+    raise SystemExit("fixture HTTP response is empty or oversized")
+
+class ProbeSocket:
+    def makefile(self, mode):
+        return io.BytesIO(raw)
+
+response = http.client.HTTPResponse(ProbeSocket())
+response.begin()
+if response.status != 200 or response.headers.get_content_type() != "application/json":
+    raise SystemExit("fixture HTTP status or content type did not match")
+data = json.loads(response.read())
+if not (type(data.get("a_requested")) is int and data["a_requested"] == 0
+        and type(data.get("b_requested")) is int and data["b_requested"] == 0
+        and data.get("b_released") is False):
+    raise SystemExit("fixture was not in the expected initial state")
+PY
 # Do not probe a real third-party address. Nonzero connection results plus the
 # structural host proof establish the fail-closed guest path.
 if device shell toybox nc -w 2 192.0.2.1 18404 </dev/null; then
