@@ -669,7 +669,7 @@ class NavController(private val app: Application) : KidsActions {
         engine = GuidanceEngine(l.route)
         planner = AnnouncementPlanner(l.route, spokenLang = SpokenLang.of(Locale.getDefault().language))
         prepareVoicePack(l.route)
-        laneAnnouncer = LaneAnnouncer(l.lanes)
+        laneAnnouncer = LaneAnnouncer(l.route, l.lanes)
         currentLanes = l.lanes
         offlineToilets = emptyList()
         curveProfile = CurveProfile(l.route)
@@ -679,7 +679,7 @@ class NavController(private val app: Application) : KidsActions {
         speedRetryAt = 0L
         countryTimeline = null
         packageJob?.cancel()
-        _state.update { it.copy(pkg = PackageState(estimatedMb = estimateMb(l.route))) }
+        _state.update { it.copy(pkg = PackageState(estimatedMb = estimateMb(l.route)), lanes = null) }
         scanTripInfo(l.route)
     }
 
@@ -937,7 +937,9 @@ class NavController(private val app: Application) : KidsActions {
         val eng = engine ?: return
         if (!_state.value.navigating) return
         val g = eng.update(pos)
-        _state.update { it.copy(guidance = g) }
+        _state.update {
+            it.copy(guidance = g, lanes = if (it.settings.laneHints) laneAnnouncer?.current(g) else null)
+        }
         if (g.arrived) {
             // Klo-Alarm: am Halt bleibt die Navigation offen, bis der Beifahrer "Weiter" tippt (Kinder brauchen Zeit)
             _state.value.toilet?.let { t ->
@@ -955,7 +957,7 @@ class NavController(private val app: Application) : KidsActions {
         }
         // Zusammengesetzte Ansage (Bausteine, ggf. aufgenommen) nur, wenn eingeschaltet; sonst der Text von Valhalla
         if (_state.value.settings.composedNavVoice) planner?.nextSpoken(g)?.let(::speakSpoken) else planner?.next(g)?.let(::speak)
-        updateDrivingAssist(loc, g.alongMeters)
+        updateDrivingAssist(loc, g)
         maybePromptPhoto(g)
         val now0 = System.currentTimeMillis()
         val curvy = _state.value.sicknessMode && curveProfile?.isCurvy(g.alongMeters) == true
@@ -2681,17 +2683,16 @@ class NavController(private val app: Application) : KidsActions {
 
     // ---------------------------------------------------------------- Tempolimit & Spuren
 
-    private fun updateDrivingAssist(loc: Location, along: Double) {
+    private fun updateDrivingAssist(loc: Location, guidance: GuidanceState) {
         val route = _state.value.route ?: return
+        val along = guidance.alongMeters
         val kmh = if (loc.hasSpeed()) loc.speed * 3.6 else null
         val limit = speedProfile.limitAt(along)
-        val laneNow = if (_state.value.settings.laneHints) laneAnnouncer?.current(along) else null
         _state.update {
             it.copy(
                 speedKmh = kmh?.toInt(),
                 speedLimit = limit,
                 overspeed = kmh != null && SpeedProfile.isOverspeed(kmh, limit),
-                lanes = laneNow,
             )
         }
         if (_state.value.settings.overspeedWarning) {
@@ -2700,7 +2701,11 @@ class NavController(private val app: Application) : KidsActions {
                 speak(app.getString(R.string.overspeed_warning, it.limitKmh))
             }
         } else overspeed.reset()
-        if (_state.value.settings.laneHints) laneAnnouncer?.next(along)?.let { g ->
+        // Lane hints are optional; speak() would otherwise flush a just-started normal turn.
+        val voice = _state.value.settings
+        if (voice.laneHints && voice.naviVoice && tts?.isSpeaking == false && !kiloClips.isPlaying &&
+            !foreignActive && System.currentTimeMillis() - lastNavSpokenAt >= 2_000
+        ) laneAnnouncer?.next(guidance)?.let { g ->
             val res = when (g.hint()) {
                 LaneHint.LEFT -> R.string.lane_hint_left
                 LaneHint.RIGHT -> R.string.lane_hint_right
