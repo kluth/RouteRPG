@@ -36,7 +36,7 @@ jobs:
       - name: Verify the exact QA source
         run: |
           set -euo pipefail
-          base=bdd64e7668abab834fb61dcc33873f9400beb1c9
+          base=c22a83fc10f5351a329728e61999f61a8dad25ce
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$base"
           test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/map04-native-phase-a.yml"
@@ -69,6 +69,11 @@ jobs:
           sudo -n apt-get update -qq
           sudo -n apt-get install -y --no-install-recommends libpulse0
           "$sdk/emulator/emulator" -version
+          # ip-netns config parent is absent on some disposable runner images.
+          test ! -L /etc/netns
+          if [[ ! -d /etc/netns ]]; then
+            sudo -n install -d -m 0755 /etc/netns
+          fi
 
       - name: Build only the local debug APK and its instrumentation APK
         timeout-minutes: 10
