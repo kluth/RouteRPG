@@ -67,9 +67,12 @@ final class FamilyPitstop {
             long revision = Long.parseLong(parts[1]);
             int active = Integer.parseInt(parts[2]);
             int checks = Integer.parseInt(parts[3]);
+            int checkedCount = Integer.bitCount(checks);
+            // After begin, every check change flips one bit. One extra mutation over the
+            // minimum cannot have the required parity; a prior complete stop costs at least two.
             if (revision < 0 || active < 0 || active > 1 || checks < 0 || checks > ALL_BITS
                     || (active == 0 && (checks != 0 || revision == 1))
-                    || (active == 1 && revision <= Integer.bitCount(checks))) {
+                    || (active == 1 && (revision <= checkedCount || revision == checkedCount + 2))) {
                 return Optional.empty();
             }
             FamilyPitstop restored = new FamilyPitstop(revision, active == 1, checks);

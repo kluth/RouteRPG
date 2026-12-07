@@ -3,6 +3,9 @@ package app.kiloquest.wear;
 import static org.junit.Assert.*;
 import static app.kiloquest.wear.FamilyPitstop.Check.*;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.Test;
 
 public final class FamilyPitstopTest {
@@ -68,6 +71,36 @@ public final class FamilyPitstopTest {
         assertFalse(restored.isChecked(EVERYONE_BACK));
         assertSame(restored, restored.setChecked(Long.MAX_VALUE, TOILET, true));
         assertSame(restored, restored.end(Long.MAX_VALUE));
+    }
+
+    @Test public void restoreAcceptsExactlyReachableSmallCanonicalStates() {
+        var fresh = FamilyPitstop.fresh();
+        Map<String, FamilyPitstop> reachable = Map.of(fresh.encode(), fresh);
+        for (long revision = 0; revision <= 32; revision++) {
+            for (int active = 0; active <= 1; active++) {
+                for (int checks = 0; checks <= 7; checks++) {
+                    var encoded = "1:" + revision + ":" + active + ":" + checks;
+                    var restored = FamilyPitstop.restore(encoded);
+                    assertEquals(encoded, reachable.containsKey(encoded), restored.isPresent());
+                    if (restored.isPresent()) assertEquals(encoded, restored.orElseThrow().encode());
+                }
+            }
+
+            Map<String, FamilyPitstop> next = new HashMap<>();
+            for (var state : reachable.values()) {
+                var moves = new ArrayList<FamilyPitstop>();
+                moves.add(state.begin(revision));
+                moves.add(state.end(revision));
+                for (var check : FamilyPitstop.Check.values()) {
+                    moves.add(state.setChecked(revision, check, true));
+                    moves.add(state.setChecked(revision, check, false));
+                }
+                for (var move : moves) {
+                    if (move.revision() == revision + 1) next.put(move.encode(), move);
+                }
+            }
+            reachable = next;
+        }
     }
 
     @Test public void malformedStateDoesNotBecomeAUsableFreshStopAndRevisionCannotWrap() {
