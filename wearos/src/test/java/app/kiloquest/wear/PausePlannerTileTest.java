@@ -75,6 +75,25 @@ public final class PausePlannerTileTest {
         }
     }
 
+    @Test
+    public void missingAndLargeHostWidthsKeepBothTileActionTargetsUsable() {
+        int[] widths = {-1, 0, 279, 280, 320};
+        float[] expected = {134f, 134f, 195.3f, 196f, 196f};
+        for (int i = 0; i < widths.length; i++) {
+            Column content = content(create(widths[i], RELEASE));
+            assertEquals("content width at host width " + widths[i], expected[i],
+                ((DpProp) content.getWidth()).getValue(), .01);
+            for (int index : new int[]{2, 4}) {
+                Box button = (Box) content.getContents().get(index);
+                Clickable clickable = button.getModifiers().getClickable();
+                assertEquals(48, clickable.getMinimumClickableHeight().getValue(), .01);
+                assertEquals(48, clickable.getMinimumClickableWidth().getValue(), .01);
+                Box reservedTarget = (Box) button.getContents().get(0);
+                assertEquals(48, ((DpProp) reservedTarget.getHeight()).getValue(), .01);
+            }
+        }
+    }
+
     private static Tile create(int width, String packageName) {
         return PausePlannerTile.create(width, packageName, ACTIVITY,
             "Pausen", "Öffnen", "Pausenplaner öffnen", "Intervalle", "Intervalle anpassen");
