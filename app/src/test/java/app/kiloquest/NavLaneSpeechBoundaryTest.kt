@@ -118,6 +118,26 @@ class NavLaneSpeechBoundaryTest {
         assertEquals(listOf(f.app.getString(R.string.lane_hint_left) to TextToSpeech.QUEUE_FLUSH), f.tts.calls)
     }
 
+    @Test fun laneIsHiddenAndSilentOffRouteEvenWhenPreviousManeuverIndexRemains() = composedScenario { f ->
+        f.ageLastSpeech()
+        f.finishClip()
+        f.finishClip()
+        assertNull(f.currentClip())
+        assertFalse(f.tts.busy)
+
+        // Stay near step A along the route but move >100 m across it. Cooldown keeps the
+        // synthetic scenario out of the rerouting provider; an off-route fix must still hide lanes.
+        f.fixOffRoute(131.0)
+        f.assertStep(0, null)
+        assertTrue(f.isOffRoute())
+        assertTrue("idle audio must not announce an off-route lane", f.tts.calls.isEmpty())
+
+        f.fix(132.0)
+        f.assertStep(0, f.lane)
+        assertFalse(f.isOffRoute())
+        assertEquals(listOf(f.app.getString(R.string.lane_hint_left) to TextToSpeech.QUEUE_FLUSH), f.tts.calls)
+    }
+
     private fun composedScenario(run: (Fixture) -> Unit) {
         val priorLocale = Locale.getDefault()
         Locale.setDefault(Locale.GERMAN)
@@ -211,10 +231,20 @@ class NavLaneSpeechBoundaryTest {
             nav.field("lastNavSpokenAt").setLong(nav, System.currentTimeMillis() - 60_000)
         }
 
-        fun fix(meters: Double) {
+        fun isOffRoute(): Boolean = checkNotNull(nav.state.value.guidance).isOffRoute
+
+        fun fixOffRoute(meters: Double) {
+            val cooldown = System.currentTimeMillis()
+            val lastReroute = nav.field("lastReroute")
+            lastReroute.setLong(nav, cooldown)
+            fix(meters, latitudeDegrees = 0.001)
+            assertEquals("the off-route case must stay within the reroute cooldown", cooldown, lastReroute.getLong(nav))
+        }
+
+        fun fix(meters: Double, latitudeDegrees: Double = 0.0) {
             ShadowSystemClock.advanceBy(Duration.ofMillis(1))
             onLocation.invoke(nav, Location("synthetic").apply {
-                latitude = 0.0
+                latitude = latitudeDegrees
                 longitude = 0.02 * meters / route.lengthMeters
                 time = System.currentTimeMillis()
                 elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
