@@ -58,11 +58,14 @@ class LanesSpeedTest {
     @Test
     fun `lane announcer speaks each hint once`() {
         val l1 = LaneGuidance(1000.0, listOf(Lane(listOf("left"), true, true), Lane(listOf("straight"), false, false)))
-        val a = LaneAnnouncer(listOf(l1), distanceMeters = 700.0)
-        assertNull(a.next(100.0))
-        assertEquals(l1, a.next(400.0))
-        assertNull(a.next(450.0))
-        assertEquals(l1, a.current(450.0))
+        val line = Polyline(listOf(LatLon(51.0, 7.0), LatLon(51.02, 7.0)))
+        val route = Route(line, listOf(Maneuver(15, "Links", null, null, emptyList(), 1000.0, 100.0)), line.lengthMeters, 120.0)
+        val a = LaneAnnouncer(route, listOf(l1), distanceMeters = 700.0)
+        fun fix(along: Double) = GuidanceState(along, 0.0, false, 0, 1000.0 - along, line.lengthMeters - along, false)
+        assertNull(a.next(fix(100.0)))
+        assertEquals(l1, a.next(fix(400.0)))
+        assertNull(a.next(fix(450.0)))
+        assertEquals(l1, a.current(fix(450.0)))
     }
 
     @Test
