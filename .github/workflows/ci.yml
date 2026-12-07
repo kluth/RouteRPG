@@ -4,6 +4,7 @@ on:
   pull_request:
 jobs:
   build:
+    if: github.ref != 'refs/heads/qa/wear-cockpit-full-debug'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,3 +25,29 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 7
+
+  verify-wear:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/wear-cockpit-full-debug'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: git diff --exit-code 1c6cfe182e3fce83b52d697281f267c3aa74321b HEAD -- wearos gradle gradlew
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Run Wear tests, lint, and debug build without Play
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          javac -d "$dir" wearos/src/main/java/app/kiloquest/wear/PausePlan.java wearos/PausePlanTest.java
+          java -cp "$dir" app.kiloquest.wear.PausePlanTest
+          ./gradlew -p wearos testDebugUnitTest lintDebug assembleDebug
+          find wearos/build/outputs/apk/debug -maxdepth 1 -name "*-debug.apk" -size +0c -print -quit | grep -q .
