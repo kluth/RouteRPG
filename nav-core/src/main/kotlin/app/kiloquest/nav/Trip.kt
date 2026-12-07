@@ -14,8 +14,9 @@ object TripApi {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Eine Anfrage fuer die ganze Reise (Start + alle Etappenziele); nur die Summen je Etappe werden gelesen. */
-    fun buildRequest(start: LatLon, stops: List<LatLon>, languageTag: String): String =
-        ValhallaApi.buildRequest(listOf(start) + stops, languageTag)
+    fun buildRequest(start: LatLon, stops: List<LatLon>, languageTag: String,
+        avoid: Set<RouteAvoid> = emptySet()): String =
+        ValhallaApi.buildRequest(listOf(start) + stops, languageTag, avoid = avoid)
 
     fun parseLegs(body: String): List<LegSummary> {
         val trip = json.parseToJsonElement(body).jsonObject["trip"]?.jsonObject ?: return emptyList()

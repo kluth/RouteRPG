@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -70,6 +75,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -80,6 +86,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 
 /** OpenFreeMap: freie Vektorkacheln ohne API-Key (nur fuer Entwicklung/privat; spaeter Offline-PMTiles). */
 private const val STYLE_URL = MAP_STYLE_URL
@@ -162,7 +170,12 @@ private fun AppScreen(vm: NavController) {
         view.keepScreenOn = state.navigating && state.settings.keepScreenOn
         onDispose { view.keepScreenOn = false }
     }
-    val win = app.kiloquest.ui.rememberWindowInfo()
+    val route = state.route
+    val currentGuidance = state.guidance?.takeUnless { it.isOffRoute || it.arrived }
+    val nextPhoneTurn = route?.let { active ->
+        val maneuver = currentGuidance?.let { active.maneuvers.getOrNull(it.nextManeuverIndex) }
+        maneuver?.let { active.line.points.getOrNull(active.line.indexAtMeters(it.atMeters)) }
+    }
     // Statusleiste (Benachrichtigungen, Uhr) und Ausschnitte/Kameraloch bleiben frei: nichts wird darunter gezeichnet
     Box(
         Modifier
@@ -175,6 +188,11 @@ private fun AppScreen(vm: NavController) {
             route = state.route?.line?.points,
             position = state.position,
             follow = state.navigating,
+            fix = state.cameraFix,
+            metersToTurn = currentGuidance?.metersToNextManeuver,
+            nextTurn = nextPhoneTurn,
+            showRecenter = !state.tripScreen && !state.plansScreen && !state.diaryScreen &&
+                !state.riddleScreen && !state.parentScreen && !state.settingsScreen,
             incidents = state.incidents.map { it.incident.position },
             avatar = state.avatar,
             bearing = state.bearing,
@@ -543,14 +561,26 @@ private fun formatDuration(seconds: Double): String {
 }
 
 @Composable
-private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, incidents: List<LatLon>, avatar: String, bearing: Float?) {
+private fun MapScreen(
+    route: List<LatLon>?,
+    position: LatLon?,
+    follow: Boolean,
+    fix: CameraFix?,
+    metersToTurn: Double?,
+    nextTurn: LatLon?,
+    showRecenter: Boolean,
+    incidents: List<LatLon>,
+    avatar: String,
+    bearing: Float?,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
 
-    val followState by androidx.compose.runtime.rememberUpdatedState(follow)
-    val marker = remember { app.kiloquest.ui.AvatarMarker(context, "host") { ll -> if (followState) map?.moveCamera(CameraUpdateFactory.newLatLng(ll)) } }
+    var following by remember(follow, if (follow) null else route) { mutableStateOf(true) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val marker = remember { app.kiloquest.ui.AvatarMarker(context, "host") }
 
     val mapView = remember {
         MapView(context).apply {
@@ -621,16 +651,62 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
 
     // Figur wechseln, Position gleitet weich, Figur dreht sich/schaut in Fahrtrichtung
     LaunchedEffect(avatar, styleReady) { if (styleReady) marker.setAvatar(avatar) }
-    LaunchedEffect(position, bearing, styleReady) {
+    LaunchedEffect(position, bearing, styleReady, follow, fix) {
         if (!styleReady) return@LaunchedEffect
-        if (position == null) marker.clear() else marker.update(position.lat, position.lon, bearing)
+        if (!follow) {
+            if (position == null) marker.clear() else marker.update(position.lat, position.lon, bearing)
+            return@LaunchedEffect
+        }
+        val fresh = fix?.takeIf { it.isUsable(SystemClock.elapsedRealtimeNanos()) }
+        if (fresh == null) {
+            marker.clear()
+            return@LaunchedEffect
+        }
+        marker.update(fresh.position.lat, fresh.position.lon, fresh.bearingDegrees)
+        // Do not keep showing the last fix as current if the provider stops.
+        while (fresh.isUsable(SystemClock.elapsedRealtimeNanos())) delay(500)
+        marker.clear()
     }
 
-    // Waehrend der Navigation folgt die Kamera der (weich gleitenden) Figur; hier nur der Zoom beim Start
-    LaunchedEffect(follow, styleReady) {
+    DisposableEffect(map, follow) {
+        val m = map
+        val gesture = MapLibreMap.OnCameraMoveStartedListener { reason ->
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) following = false
+        }
+        m?.addOnCameraMoveStartedListener(gesture)
+        onDispose { m?.removeOnCameraMoveStartedListener(gesture) }
+    }
+
+    val preview = route.takeUnless { follow }
+    val followFix = fix.takeIf { follow }
+    val followZoom = PhoneCameraPolicy.zoom(followFix?.speedMps, metersToTurn.takeIf { follow })
+    val target = followFix?.let { PhoneCameraPolicy.center(it.position, nextTurn, metersToTurn) }
+    LaunchedEffect(follow, following, styleReady, viewport, preview, followFix, followZoom, target) {
         val m = map ?: return@LaunchedEffect
-        val p = position ?: return@LaunchedEffect
-        if (follow) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
+        val fresh = followFix?.takeIf { it.isUsable(SystemClock.elapsedRealtimeNanos()) }
+        when (PhoneCameraPolicy.mode(follow, following, styleReady, viewport.width > 0 && viewport.height > 0,
+            !preview.isNullOrEmpty(), fresh != null)) {
+            PhoneCameraMode.FOLLOW -> {
+                val p = checkNotNull(target)
+                m.setPadding(0, 0, 0, 0)
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(
+                    LatLng(p.lat, p.lon), followZoom,
+                ), 400)
+            }
+            PhoneCameraMode.PREVIEW -> {
+                val points = checkNotNull(preview).map { LatLng(it.lat, it.lon) }
+                if (points.size == 1 || points.firstOrNull()?.let { p -> points.all { it == p } } == true) {
+                    m.setPadding(0, 0, 0, 0)
+                    m.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 15.0))
+                } else if (points.size > 1) {
+                    val padding = (minOf(viewport.width, viewport.height) / 10).coerceIn(1, 120)
+                    m.setPadding(0, 0, 0, viewport.height / 4)
+                    val bounds = LatLngBounds.Builder().includes(points).build()
+                    m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
+                }
+            }
+            PhoneCameraMode.HOLD -> Unit
+        }
     }
 
     DisposableEffect(lifecycle, mapView) {
@@ -652,5 +728,18 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
         }
     }
 
-    AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it })
+        if (follow && !following && showRecenter) {
+            val win = app.kiloquest.ui.rememberWindowInfo()
+            FilledTonalIconButton(
+                onClick = { following = true },
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = if (win.shortHeight) 64.dp else 88.dp)
+                    .size(48.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_car_recenter), stringResource(R.string.phone_map_recenter))
+            }
+        }
+    }
 }

@@ -266,6 +266,7 @@ data class UiState(
     val navigating: Boolean = false,
     val guidance: GuidanceState? = null,
     val position: LatLon? = null,
+    val cameraFix: CameraFix? = null,
     val busy: Boolean = false,
     @StringRes val error: Int? = null,
     val quest: Quest? = null,
@@ -439,7 +440,7 @@ class NavController(private val app: Application) : KidsActions {
     private var breakPlanner = BreakPlanner(intervalMs = 75 * 60_000L)
     private var breakPlanning = false
     private var weatherJob: Job? = null
-    private var autoStartAfterRoute = false
+    private var routeRequestGeneration = 0L
     private val usedRiddles = HashSet<String>()
     private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
@@ -534,6 +535,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopOnlineActivity() {
+        routeRequestGeneration++
         val listeningWasActive = listening || packageJob?.isActive == true
         if (listening) runCatching { locationManager.removeUpdates(listener) }
         listening = false
@@ -541,7 +543,7 @@ class NavController(private val app: Application) : KidsActions {
         else tts?.stop() // An old diary entry can still be speaking without an active route.
         packageJob?.cancel()
         if (listeningWasActive) offline.cancelDownloads()
-        _state.update { it.copy(position = null, bearing = null, results = emptyList()) }
+        _state.update { it.copy(position = null, cameraFix = null, bearing = null, results = emptyList(), busy = false) }
     }
 
     fun search(query: String) {
@@ -583,20 +585,30 @@ class NavController(private val app: Application) : KidsActions {
 
     fun clearResults() = _state.update { it.copy(results = emptyList(), error = null) }
 
-    private fun calculateRoute() {
-        val dest = _state.value.destination ?: return
-        val from = _state.value.position
+    private fun calculateRoute(autoStart: Boolean = false) {
+        val generation = ++routeRequestGeneration
+        val snapshot = _state.value
+        val dest = snapshot.destination ?: return
+        val from = if (snapshot.navigating) snapshot.position else snapshot.cameraFix
+            ?.takeIf { it.isUsable(android.os.SystemClock.elapsedRealtimeNanos()) }?.position
+        fun stillCurrent() = generation == routeRequestGeneration &&
+            _state.value.destination == dest && AppNetwork.allowed
         if (from == null) {
-            _state.update { it.copy(error = R.string.error_no_position) }
+            _state.update { it.copy(error = R.string.error_no_position, busy = false,
+                route = it.route.takeIf { _ -> snapshot.navigating }) }
             return
         }
-        if (!ServerConfig.configured) {
-            _state.update { it.copy(error = R.string.error_no_server) }
+        if (!ServerConfig.configured || !AppNetwork.allowed) {
+            _state.update { it.copy(error = R.string.error_no_server, busy = false,
+                route = it.route.takeIf { _ -> snapshot.navigating }) }
             return
         }
         scope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!stillCurrent()) return@launch
+            _state.update { it.copy(busy = true, error = null,
+                route = it.route.takeIf { _ -> snapshot.navigating }) }
             runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
+                if (!stillCurrent()) return@onSuccess
                 val route = loaded.route
                 installRoute(loaded)
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
@@ -605,10 +617,10 @@ class NavController(private val app: Application) : KidsActions {
                 _state.update { it.copy(route = route, busy = false, guidance = null, incidents = emptyList()) }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
                 scope.launch { refreshWeather(announce = false) }
-                if (autoStartAfterRoute) { autoStartAfterRoute = false; startNavigation() }
-            }.onFailure {
-                autoStartAfterRoute = false
-                _state.update { it.copy(busy = false, error = R.string.error_route) }
+                if (autoStart) startNavigation()
+            }.onFailure { failure ->
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                if (stillCurrent()) _state.update { it.copy(busy = false, error = R.string.error_route) }
             }
         }
     }
@@ -897,9 +909,10 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopNavigation() {
+        routeRequestGeneration++
         _state.update {
             it.copy(
-                navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null,
+                navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null, busy = false,
                 kidsScreen = false, incidents = emptyList(), proposal = null,
                 speedKmh = null, speedLimit = null, overspeed = false, lanes = null,
                 curvy = false, breakProposal = null, breakTarget = null, weather = null, country = null,
@@ -934,7 +947,16 @@ class NavController(private val app: Application) : KidsActions {
     private fun onLocation(loc: Location) {
         if (!AppNetwork.allowed) return
         val pos = LatLon(loc.latitude, loc.longitude)
-        _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
+        val measuredNow = android.os.SystemClock.elapsedRealtimeNanos()
+        val acceptedSpeed = loc.speed.takeIf { loc.hasSpeed() && it.isFinite() && it >= 0f }
+        val fix = CameraFix(pos, acceptedSpeed,
+            loc.bearing.takeIf { loc.hasBearing() && it.isFinite() && it in 0f..360f &&
+                acceptedSpeed != null && acceptedSpeed > 1.5f },
+            loc.elapsedRealtimeNanos, loc.accuracy.takeIf { loc.hasAccuracy() } ?: Float.NaN)
+        _state.update {
+            it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing,
+                cameraFix = fix.takeIf { candidate -> candidate.newerThan(it.cameraFix, measuredNow) } ?: it.cameraFix)
+        }
         val eng = engine ?: return
         if (!_state.value.navigating) return
         val g = eng.update(pos)
@@ -1358,13 +1380,13 @@ class NavController(private val app: Application) : KidsActions {
     /** Einmalige Routenwuensche aus einem Intent (z. B. avoid=t); gelten bis zur naechsten manuellen Zielwahl. */
     private var oneOffAvoid: Set<RouteAvoid> = emptySet()
 
-    private fun routeAvoid(): Set<RouteAvoid> {
+    private fun routeAvoid(includeIntent: Boolean = true): Set<RouteAvoid> {
         val s = _state.value.settings
         return buildSet {
             if (s.avoidTolls) add(RouteAvoid.TOLLS)
             if (s.avoidHighways) add(RouteAvoid.HIGHWAYS)
             if (s.avoidFerries) add(RouteAvoid.FERRIES)
-            addAll(oneOffAvoid)
+            if (includeIntent) addAll(oneOffAvoid)
         }
     }
 
@@ -1402,14 +1424,19 @@ class NavController(private val app: Application) : KidsActions {
     private fun navigateByIntent(i: NavIntent.Navigate) {
         // Google verlangt, dass nicht unterstuetzte Aktionen dem Nutzer gemeldet werden
         if (i.kind == "add_a_stop") { say(app.getString(R.string.intent_unsupported_stop)); return }
-        oneOffAvoid = i.avoid
+        val resolving = ++routeRequestGeneration
         scope.launch {
             val place = i.position?.let { Place(i.query ?: app.getString(R.string.intent_destination_unnamed), it) }
                 ?: i.query?.let { q -> runCatching { searchPlaces(q, Locale.getDefault().language).firstOrNull() }.getOrNull() }
-            if (place == null) { say(app.getString(R.string.intent_not_found)); return@launch }
+            if (resolving != routeRequestGeneration || !AppNetwork.allowed) return@launch
+            if (place == null) {
+                _state.update { it.copy(busy = false) }
+                say(app.getString(R.string.intent_not_found))
+                return@launch
+            }
+            oneOffAvoid = i.avoid
             _state.update { it.copy(destination = place, results = emptyList(), error = null) }
-            if (i.kind == "navigation") autoStartAfterRoute = true
-            calculateRoute()
+            calculateRoute(autoStart = i.kind == "navigation")
             say(app.getString(if (i.kind == "navigation") R.string.intent_navigating_to else R.string.intent_route_to, place.name))
         }
     }
@@ -2283,10 +2310,12 @@ class NavController(private val app: Application) : KidsActions {
         val start = (if (t.currentStage > 0) t.stops.getOrNull(t.currentStage - 1)?.position else null) ?: t.origin ?: return
         val remaining = t.stops.drop(t.currentStage)
         if (remaining.isEmpty() || !ServerConfig.configured) return
+        val preferences = routeAvoid(includeIntent = false)
         scope.launch {
             _state.update { it.copy(trip = it.trip?.copy(loading = true)) }
             val legs = runCatching {
-                TripApi.parseLegs(fetchRoute(TripApi.buildRequest(start, remaining.map { it.position }, Locale.getDefault().toLanguageTag())))
+                TripApi.parseLegs(fetchRoute(TripApi.buildRequest(
+                    start, remaining.map { it.position }, Locale.getDefault().toLanguageTag(), avoid = preferences)))
             }.getOrDefault(emptyList())
             _state.update { it.copy(trip = it.trip?.copy(legs = legs, loading = false)) }
         }
@@ -2296,9 +2325,9 @@ class NavController(private val app: Application) : KidsActions {
     fun startStage(stage: Int) {
         val t = _state.value.trip ?: return
         val stop = t.stops.getOrNull(stage) ?: return
-        autoStartAfterRoute = true
+        oneOffAvoid = emptySet()
         _state.update { it.copy(destination = stop, results = emptyList(), tripScreen = false, plansScreen = false, kidsScreen = false) }
-        calculateRoute()
+        calculateRoute(autoStart = true)
     }
 
     /** Beim Ankommen am Etappenziel: Punkte der Etappe merken, naechste Etappe freigeben. Gibt den Ansagetext zurueck. */
@@ -2633,9 +2662,11 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Laedt ein gespeichertes Paket ohne Netz: Route, Tempolimits, Laender, Halte, Spuren und Aufgaben. */
     fun loadPack(id: String) {
+        val generation = ++routeRequestGeneration
         scope.launch {
             val p = withContext(Dispatchers.IO) { packStore.load(id) }
-            if (p == null) { _state.update { it.copy(error = R.string.pack_load_failed) }; return@launch }
+            if (generation != routeRequestGeneration) return@launch
+            if (p == null) { _state.update { it.copy(error = R.string.pack_load_failed, busy = false) }; return@launch }
             val route = OfflinePackCodec.route(p)
             installRoute(LoadedRoute(route, OfflinePackCodec.lanes(p)))
             speedProfile = OfflinePackCodec.speedProfile(p)
@@ -2645,7 +2676,7 @@ class NavController(private val app: Application) : KidsActions {
             _state.update {
                 it.copy(
                     destination = Place(p.destinationName, route.line.points.last()), route = route, guidance = null, incidents = emptyList(),
-                    results = emptyList(), tripScreen = false, plansScreen = false, error = null,
+                    results = emptyList(), tripScreen = false, plansScreen = false, error = null, busy = false,
                     pkg = PackageState(PackagePhase.READY, 1.0, p.mapMb),
                 )
             }

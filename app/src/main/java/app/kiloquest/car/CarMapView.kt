@@ -7,7 +7,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -20,6 +22,8 @@ import app.kiloquest.R
 import app.kiloquest.UiState
 import app.kiloquest.nav.IncidentType
 import app.kiloquest.nav.LatLon
+import app.kiloquest.nav.ManeuverKind
+import app.kiloquest.nav.Route
 import app.kiloquest.nav.SpeedProfile
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -37,7 +41,6 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import kotlin.math.ln
-import kotlin.math.max
 
 private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 // Ruhiger Tagesstil (liberty ist im Auto zu voll)
@@ -60,14 +63,19 @@ class CarMapView(
     private var presentation: Presentation? = null
     private var root: FrameLayout? = null
     private var mapView: MapView? = null
+    private var waitingForFix: View? = null
     private var map: MapLibreMap? = null
     private var styleReady = false
     private var visible = Rect()
     private var surfaceW = 0
     private var surfaceH = 0
     private var density = 1f
-    private var following = true
-    private var zoomOffset = 0.0
+    private val cameraPolicy = CarCameraPolicy()
+    private var nearCamera: CameraPosition? = null
+    private var manualCamera: CameraPosition? = null
+    private var appliedCamera: CameraPosition? = null
+    private var previewRoute: Route? = null
+    private var appliedInsets: CarCameraInsets? = null
 
     // Ueberlagerungen
     private var speedSign: TextView? = null
@@ -87,36 +95,57 @@ class CarMapView(
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
             if (!canRender()) return
-            visible = visibleArea
+            visible = Rect(visibleArea)
             fallback?.surfaceCallback?.onVisibleAreaChanged(visibleArea)
             layoutHud()
+            update()
         }
 
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            if (!canRender()) return
-            val m = map ?: return
-            following = false
-            // Kartenmitte um die Fingerbewegung (in Pixeln) verschieben
-            val proj = m.projection
-            val center = m.cameraPosition.target ?: return
-            val px = proj.toScreenLocation(center)
-            m.moveCamera(CameraUpdateFactory.newLatLng(proj.fromScreenLocation(android.graphics.PointF(px.x + distanceX, px.y + distanceY))))
+            if (!distanceX.isFinite() || !distanceY.isFinite()) return
+            val m = interactiveMap() ?: return
+            val current = m.cameraPosition
+            val center = current.target ?: return
+            val projection = m.projection
+            val px = projection.toScreenLocation(center)
+            val target = projection.fromScreenLocation(android.graphics.PointF(px.x + distanceX, px.y + distanceY))
+            moveManually(m, CameraPosition.Builder(current).target(target).build())
         }
 
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-            if (!canRender()) return
-            val m = map ?: return
-            following = false
-            m.moveCamera(CameraUpdateFactory.zoomBy(ln(scaleFactor.toDouble()) / ln(2.0)))
+            if (!scaleFactor.isFinite() || scaleFactor <= 0f) return
+            zoomManually(ln(scaleFactor.toDouble()) / ln(2.0))
         }
     }
 
     // ------------------------------------------------------------------ Aktionen aus der Kartenleiste
 
-    fun zoomIn() { zoomOffset += 1.0; recenterCamera() }
-    fun zoomOut() { zoomOffset -= 1.0; recenterCamera() }
-    fun recenter() { following = true; zoomOffset = 0.0; recenterCamera() }
-    private fun recenterCamera() = update() // Aktionen aus der Kartenleiste laufen auf dem Hauptthread
+    fun zoomIn() = zoomManually(1.0)
+    fun zoomOut() = zoomManually(-1.0)
+    fun recenter() {
+        cameraPolicy.recenter()
+        manualCamera = null
+        appliedCamera = null
+        previewRoute = null
+        update()
+    }
+
+    private fun interactiveMap(): MapLibreMap? =
+        map.takeIf { canRender() && styleReady && waitingForFix?.visibility != View.VISIBLE }
+
+    private fun zoomManually(delta: Double) {
+        val m = interactiveMap() ?: return
+        val current = m.cameraPosition
+        moveManually(m, CameraPosition.Builder(current).zoom((current.zoom + delta).coerceIn(2.0, 19.0)).build())
+    }
+
+    private fun moveManually(m: MapLibreMap, position: CameraPosition) {
+        if (position.target == null) return
+        cameraPolicy.takeManualControl()
+        manualCamera = position
+        appliedCamera = position
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(position))
+    }
 
     // ------------------------------------------------------------------ Aufbau
 
@@ -168,6 +197,13 @@ class CarMapView(
             isFocusableInTouchMode = false
         }
         frame.addView(mv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Keep MapLibre's SurfaceView alive while the active map awaits its first local fix.
+        waitingForFix = View(ctx).apply {
+            setBackgroundColor(if (carContext.isDarkMode) Color.rgb(12, 21, 28) else Color.rgb(234, 239, 239))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = if (nav.state.value.navigating && nearCamera == null && manualCamera == null) View.VISIBLE else View.GONE
+        }.also { frame.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
 
         speedSign = TextView(ctx).apply {
             gravity = Gravity.CENTER
@@ -273,11 +309,17 @@ class CarMapView(
     fun update() {
         if (!canRender()) return
         fallback?.redraw()
+        val st = nav.state.value
+        if (cameraPolicy.observeGuidance(st.navigating)) {
+            nearCamera = null
+            manualCamera = null
+            appliedCamera = null
+            previewRoute = null
+        }
         val m = map ?: return
         if (!styleReady) return
-        val st = nav.state.value
-        m.getStyle { style -> if (canRender() && map === m) updateSources(style, st) }
         updateCamera(m, st)
+        m.getStyle { style -> if (canRender() && map === m) updateSources(style, nav.state.value) }
         updateHud(st)
     }
 
@@ -305,46 +347,109 @@ class CarMapView(
         )
         style.getSourceAs<GeoJsonSource>("dest")?.setGeoJson(pointsOf(if (route != null) st.destination?.position else null))
         style.getSourceAs<GeoJsonSource>("break")?.setGeoJson(pointsOf(st.breakTarget?.position))
-        style.getSourceAs<GeoJsonSource>("pos")?.setGeoJson(pointsOf(st.position))
+        val currentPosition = if (st.navigating) {
+            st.cameraFix?.takeIf { it.isUsable(SystemClock.elapsedRealtimeNanos()) }?.position
+        } else st.position
+        style.getSourceAs<GeoJsonSource>("pos")?.setGeoJson(pointsOf(currentPosition))
         // along bleibt fuer spaetere Erweiterungen (z. B. Entfernungsfilter) verfuegbar
         check(along >= 0.0)
     }
 
-    private fun zoomForSpeed(kmh: Int?): Double = when {
-        kmh == null || kmh < 30 -> 17.0
-        kmh < 60 -> 16.0
-        kmh < 100 -> 15.0
-        else -> 14.0
+    private fun updateCamera(m: MapLibreMap, st: UiState) {
+        val fix = st.cameraFix?.takeIf { it.isUsable(SystemClock.elapsedRealtimeNanos()) }
+        val route = st.route
+        val pos = st.position
+        val command = cameraPolicy.command(fix != null, route != null, pos != null)
+        val insets = CarCameraPolicy.padding(
+            surfaceW, surfaceH, visible.left, visible.top, visible.right, visible.bottom, st.navigating,
+        )
+        val paddingChanged = insets != appliedInsets
+        if (command != CarCameraCommand.MANUAL && paddingChanged) {
+            m.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            appliedInsets = insets
+        }
+        when (command) {
+            CarCameraCommand.MANUAL -> {
+                // A reattached host gets the same manually selected camera, not an auto-fit.
+                manualCamera?.let {
+                    applyPosition(m, it, animate = false)
+                    waitingForFix?.visibility = View.GONE
+                }
+            }
+            CarCameraCommand.HOLD -> {
+                // During guidance, never fall back to the full-route fit. Restore a previous
+                // local camera on surface recreation; with no evidenced fix yet, wait.
+                if (st.navigating) {
+                    val previous = nearCamera
+                    if (previous != null) {
+                        applyPosition(m, previous, animate = false)
+                        waitingForFix?.visibility = View.GONE
+                    } else {
+                        waitingForFix?.visibility = View.VISIBLE
+                    }
+                } else {
+                    previewRoute = null
+                    waitingForFix?.visibility = View.GONE
+                }
+            }
+            CarCameraCommand.FOLLOW -> {
+                val current = checkNotNull(fix)
+                val guidance = st.guidance?.takeIf { !it.isOffRoute && !it.arrived }
+                val maneuver = guidance?.let { route?.maneuvers?.getOrNull(it.nextManeuverIndex) }
+                val nextTurn = when (maneuver?.kind) {
+                    ManeuverKind.SLIGHT_LEFT, ManeuverKind.LEFT, ManeuverKind.SHARP_LEFT,
+                    ManeuverKind.SLIGHT_RIGHT, ManeuverKind.RIGHT, ManeuverKind.SHARP_RIGHT,
+                    ManeuverKind.UTURN_LEFT, ManeuverKind.UTURN_RIGHT, ManeuverKind.EXIT_LEFT,
+                    ManeuverKind.EXIT_RIGHT, ManeuverKind.RAMP_LEFT, ManeuverKind.RAMP_RIGHT,
+                    ManeuverKind.KEEP_LEFT, ManeuverKind.KEEP_RIGHT, ManeuverKind.MERGE,
+                    ManeuverKind.ROUNDABOUT -> guidance?.metersToNextManeuver
+                    else -> null
+                }
+                val cp = CameraPosition.Builder()
+                    .target(LatLng(current.position.lat, current.position.lon))
+                    .zoom(CarCameraPolicy.followZoom(current.speedMps, nextTurn))
+                    .bearing(current.bearingDegrees?.takeIf(Float::isFinite)?.toDouble() ?: nearCamera?.bearing ?: 0.0)
+                    .tilt(45.0)
+                    .build()
+                applyPosition(m, cp, animate = appliedCamera != null)
+                nearCamera = cp
+                waitingForFix?.visibility = View.GONE
+            }
+            CarCameraCommand.OVERVIEW -> {
+                waitingForFix?.visibility = View.GONE
+                if (route === previewRoute && !paddingChanged) return
+                val line = checkNotNull(route).line
+                val pts = line.slice(0.0, line.lengthMeters, 300).distinct()
+                val previewMargin = dp(60).coerceAtMost(
+                    (minOf(surfaceW - insets.left - insets.right, surfaceH - insets.top - insets.bottom) / 5)
+                        .coerceAtLeast(0),
+                )
+                when {
+                    pts.size >= 2 -> {
+                        val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build()
+                        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, previewMargin), 900)
+                        appliedCamera = null
+                    }
+                    pts.isNotEmpty() -> applyPosition(m, idleCamera(pts.first()), animate = false)
+                }
+                previewRoute = route
+            }
+            CarCameraCommand.IDLE_POSITION -> {
+                previewRoute = null
+                waitingForFix?.visibility = View.GONE
+                applyPosition(m, idleCamera(checkNotNull(pos)), animate = true)
+            }
+        }
     }
 
-    private fun updateCamera(m: MapLibreMap, st: UiState) {
-        if (!following) return
-        val pos = st.position
-        val route = st.route
-        if (st.navigating && pos != null) {
-            // Eigene Position etwas unter die Mitte setzen, damit mehr Strecke voraus sichtbar ist
-            m.setPadding(0, (surfaceH * 0.30).toInt(), 0, 0)
-            val cp = CameraPosition.Builder()
-                .target(LatLng(pos.lat, pos.lon))
-                .zoom((zoomForSpeed(st.speedKmh) + zoomOffset).coerceIn(5.0, 19.0))
-                .bearing((st.bearing ?: 0f).toDouble())
-                .tilt(45.0)
-                .build()
-            m.animateCamera(CameraUpdateFactory.newCameraPosition(cp), 900)
-        } else if (route != null) {
-            m.setPadding(0, 0, 0, 0)
-            val pts = route.line.slice(0.0, route.line.lengthMeters, 300)
-            val b = LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build()
-            m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, dp(60)), 900)
-        } else if (pos != null) {
-            m.setPadding(0, 0, 0, 0)
-            m.animateCamera(
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(pos.lat, pos.lon)).zoom(14.0 + zoomOffset).tilt(0.0).bearing(0.0).build(),
-                ),
-                900,
-            )
-        }
+    private fun idleCamera(point: LatLon): CameraPosition = CameraPosition.Builder()
+        .target(LatLng(point.lat, point.lon)).zoom(14.0).tilt(0.0).bearing(0.0).build()
+
+    private fun applyPosition(m: MapLibreMap, position: CameraPosition, animate: Boolean) {
+        if (position == appliedCamera) return
+        val update = CameraUpdateFactory.newCameraPosition(position)
+        if (animate) m.animateCamera(update, 900) else m.moveCamera(update)
+        appliedCamera = position
     }
 
     private fun updateHud(st: UiState) {
@@ -431,7 +536,12 @@ class CarMapView(
         }
         map = null
         styleReady = false
+        previewRoute = null
+        appliedCamera = null
+        appliedInsets = null
+        visible = Rect()
         mapView = null
+        waitingForFix = null
         root = null
         presentation = null
         virtualDisplay = null
