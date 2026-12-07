@@ -25,3 +25,20 @@ Require exactly one successful test. Phase B checks a fresh process, the same
 complete native region, and actual `NavController.loadPack` output along with
 unchanged files. This does not certify raster rendering or the product's pack
 creation/enrichment flow.
+
+## Phase B raster extension (separate acceptance)
+Use the same fixture revision for Phase A and Phase B. The synthetic style declares
+512-pixel raster tiles and the fixture generates 512-pixel tiles, so camera zoom 4
+targets canonical tile z4. Old cache evidence from the 256-pixel fixture is not
+interchangeable.
+
+Before stopping the fixture and removing adb reverse, verify the host counter for
+canonical C (4/1/12) is zero. Retain the namespace isolation and force-stop the app
+without clearing data. Invoke the same runner with
+`-e class app.kiloquest.Map04OfflineRasterTest#renderCachedAAndUncachedCAfterOfflineRestart -e map04_isolated_c_unrequested yes`
+only after external proof that C was never requested and the fixture/reverse were
+removed. The test rechecks fixture connection refusal and reloads the route.
+It captures the real MapLibre surface in two fresh activities: unrequested C must
+match the style background, and A must show its four unique raster colours. A
+style callback or fresh frame alone does not count. The raster test does not
+exercise the product map UI or actual external routing.

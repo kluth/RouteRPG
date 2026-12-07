@@ -14,6 +14,8 @@ import zlib
 HOST = "127.0.0.1"
 A = (4, 4, 6)
 B = (4, 11, 6)
+TILE_SIZE = 512  # With a 256px source, MapLibre maps camera z4 to canonical z5.
+HALF = TILE_SIZE // 2
 RGB_A = ((210, 40, 35), (70, 170, 45), (42, 75, 186), (235, 181, 35))
 TILE_URL = re.compile(r"/tiles/(\d{1,2})/(\d{1,6})/(\d{1,6})\.png\Z")
 
@@ -22,11 +24,11 @@ def png(signals):
     def chunk(key, data):
         return struct.pack(">I", len(data)) + key + data + struct.pack(">I", zlib.crc32(key + data))
     rows = bytearray()
-    for y in range(256):
+    for y in range(TILE_SIZE):
         rows.append(0)
-        rows.extend(bytes(signals[0 if y < 128 else 2]) * 128)
-        rows.extend(bytes(signals[1 if y < 128 else 3]) * 128)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0))
+        rows.extend(bytes(signals[0 if y < HALF else 2]) * HALF)
+        rows.extend(bytes(signals[1 if y < HALF else 3]) * HALF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", TILE_SIZE, TILE_SIZE, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
 
 
@@ -48,10 +50,14 @@ class Fixture:
             "version": 8, "name": "MAP-04 synthetic raster",
             "sources": {"fixture": {
                 "type": "raster", "tiles": [f"http://{HOST}:{port}/tiles/{{z}}/{{x}}/{{y}}.png"],
-                "minzoom": 4, "maxzoom": 4, "tileSize": 256
+                "minzoom": 4, "maxzoom": 4, "tileSize": TILE_SIZE
             }},
-            "layers": [{"id": "fixture", "type": "raster", "source": "fixture",
-                        "paint": {"raster-fade-duration": 0}}],
+            "layers": [
+                {"id": "fixture-background", "type": "background",
+                 "paint": {"background-color": "#26313D"}},
+                {"id": "fixture", "type": "raster", "source": "fixture",
+                 "paint": {"raster-fade-duration": 0}},
+            ],
         }
 
     def snapshot(self):
@@ -138,11 +144,19 @@ def check():
             assert request("/fixture/release-b", "POST")[0] == 409
             version, style = request("/style.json")
             assert version == 200 and str(server.server_port).encode() in style
+            parsed = json.loads(style)
+            assert parsed["sources"]["fixture"]["tileSize"] == TILE_SIZE
+            layers = parsed["layers"]
+            assert layers[0]["id"] == "fixture-background" and layers[0]["paint"]["background-color"] == "#26313D"
+            assert layers[1]["id"] == "fixture"
+            assert fixture.snapshot()["tiles"].get("4/1/12", 0) == 0
             code, a = request("/tiles/4/4/6.png")
             assert code == 200 and a == fixture.rendered_a
             flat = zlib.decompress(a[41:-16])
-            for i, (x, y) in enumerate(((64, 64), (192, 64), (64, 192), (192, 192))):
-                offset = y * 769 + 1 + x * 3
+            assert struct.unpack_from(">II", a, 16) == (TILE_SIZE, TILE_SIZE)
+            q1, q3 = TILE_SIZE // 4, TILE_SIZE * 3 // 4
+            for i, (x, y) in enumerate(((q1, q1), (q3, q1), (q1, q3), (q3, q3))):
+                offset = y * (TILE_SIZE * 3 + 1) + 1 + x * 3
                 assert tuple(flat[offset:offset + 3]) == RGB_A[i]
             pending = Thread(target=lambda: received.append(request("/tiles/4/11/6.png")), daemon=True)
             pending.start()
