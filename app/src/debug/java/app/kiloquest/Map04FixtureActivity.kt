@@ -44,7 +44,11 @@ class Map04FixtureActivity : Activity() {
         setContentView(view)
         view.addOnDidFailLoadingMapListener { fixtureError = it }
         view.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromUri(FIXTURE_STYLE_URL)) {
+            val localStyle = intent.getBooleanExtra(EXTRA_ROUTE_ONLY_STYLE, false)
+            check(!localStyle || area == "A") { "Local style is reserved for the route-only offline probe" }
+            val style = if (localStyle) Style.Builder().fromJson(ROUTE_ONLY_STYLE)
+                else Style.Builder().fromUri(FIXTURE_STYLE_URL)
+            map.setStyle(style) {
                 if (!isDestroyed) fixtureMap = map
             }
         }
@@ -65,6 +69,10 @@ class Map04FixtureActivity : Activity() {
         const val EXTRA_FIXTURE_CONNECTED = "app.kiloquest.map04.fixture_connected"
         internal const val EXTRA_PROBE_AREA = "app.kiloquest.map04.probe_area"
         const val FIXTURE_STYLE_URL = "http://127.0.0.1:18404/style.json"
+        internal const val EXTRA_ROUTE_ONLY_STYLE = "app.kiloquest.map04.route_only_style"
+        // Mirrors tools/map04/map04_fixture.py. Embedding the style removes style cache dependency
+        // without removing the actual raster layer or changing its tile URL.
+        private const val ROUTE_ONLY_STYLE = """{"version":8,"name":"MAP-04 synthetic raster","sources":{"fixture":{"type":"raster","tiles":["http://127.0.0.1:18404/tiles/{z}/{x}/{y}.png"],"minzoom":4,"maxzoom":4,"tileSize":512}},"layers":[{"id":"fixture-background","type":"background","paint":{"background-color":"#26313D"}},{"id":"fixture","type":"raster","source":"fixture","paint":{"raster-fade-duration":0}}]}"""
     }
 }
 
