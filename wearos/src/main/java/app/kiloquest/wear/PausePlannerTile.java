@@ -37,6 +37,7 @@ final class PausePlannerTile {
     static final String EXTRA_SHOW_COCKPIT = "app.kiloquest.wear.SHOW_COCKPIT";
     static final String EXTRA_SHOW_INTERVALS = "app.kiloquest.wear.SHOW_INTERVALS";
     private static final int INK = 0xff0a1217;
+    private static final int TILE_BACKGROUND = 0xff000000;
     private static final int WHITE = 0xffedf9f7;
     private static final int SUBTLE = 0xff253c46;
     private static final int TEAL = 0xff79e6d7;
@@ -63,7 +64,7 @@ final class PausePlannerTile {
         Box root = new Box.Builder().setWidth(expand()).setHeight(expand())
             .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER).setVerticalAlignment(VERTICAL_ALIGN_CENTER)
             .setModifiers(new Modifiers.Builder()
-                .setBackground(new Background.Builder().setColor(argb(INK)).build()).build())
+                .setBackground(new Background.Builder().setColor(argb(TILE_BACKGROUND)).build()).build())
             .addContent(content).build();
         return new Tile.Builder().setResourcesVersion(RESOURCES_VERSION)
             .setTileTimeline(Timeline.fromLayoutElement(root)).build();

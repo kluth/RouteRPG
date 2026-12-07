@@ -22,7 +22,7 @@ import java.util.Date;
 
 /** Glance-only: no access to timer actions, alarms, sensors or network. */
 public final class PauseCockpitActivity extends Activity {
-    private static final int INK = 0xff0c151c;
+    private static final int WINDOW_BACKGROUND = 0xff000000;
     private static final int SURFACE = 0xff192a36;
     private static final int AMBER = 0xffffce82;
     private static final int FOREGROUND = 0xffeff8ff;
@@ -45,7 +45,7 @@ public final class PauseCockpitActivity extends Activity {
         boolean round = getResources().getConfiguration().isScreenRound();
         var scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(INK);
+        scroll.setBackgroundColor(WINDOW_BACKGROUND);
         var content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
