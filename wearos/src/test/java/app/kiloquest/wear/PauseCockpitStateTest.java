@@ -12,6 +12,20 @@ public final class PauseCockpitStateTest {
         assertFalse(PauseCockpitState.active(true, 0, 100));
     }
 
+    @Test public void activeCountdownKeepsMinuteBoundaryAndStopsAtDeadline() {
+        long end = 300_000L;
+        long[][] cases = {
+            {60_001L, 61L}, {60_000L, 60L}, {59_001L, 60L}, {59_000L, 59L},
+            {1L, 1L}, {0L, -1L},
+        };
+        for (long[] sample : cases) {
+            long now = end - sample[0];
+            boolean active = PauseCockpitState.active(true, end, now);
+            long displayedSeconds = active ? PausePlan.secondsRemaining(end, now) : -1;
+            assertEquals("remaining milliseconds: " + sample[0], sample[1], displayedSeconds);
+        }
+    }
+
     @Test public void elapsedProgressClampsAndWaitsForUsableStart() {
         assertEquals(-1, PauseCockpitState.progress(0, 200, 150));
         assertEquals(-1, PauseCockpitState.progress(200, 200, 200));
