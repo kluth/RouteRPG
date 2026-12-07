@@ -36,11 +36,11 @@ jobs:
       - name: Verify the exact QA source
         run: |
           set -euo pipefail
-          base=7b7df30ae9b9c3381bd9ac843ec24a1148b66088
+          base=e9670b6e0126795d3a0cb8046365e9bb9da2bebe
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$base"
           test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' \
-            '.github/workflows/map04-native-phase-a.yml' 'tools/map04/run_phase_a_isolated.sh')"
+            '.github/workflows/map04-native-phase-a.yml' 'tools/map04/map04_fixture.py')"
           test -z "$(git status --porcelain)"
           bash -n tools/map04/run_phase_a_isolated.sh
           python3 tools/map04/map04_fixture.py --self-test
