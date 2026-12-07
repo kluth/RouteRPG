@@ -738,7 +738,14 @@ class NavController(private val app: Application) : KidsActions {
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
         val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
-        _state.update { it.copy(settings = next, voiceAvailable = VoiceAnswers.isAvailable(app)) }
+        _state.update {
+            it.copy(
+                settings = next,
+                voiceAvailable = VoiceAnswers.isAvailable(app),
+                // Auto's map overlay observes the shared lane publication directly.
+                lanes = it.lanes.takeIf { next.laneHints },
+            )
+        }
         if (cloudChanged) _state.value.route?.let(::prepareVoicePack)
     }
 
