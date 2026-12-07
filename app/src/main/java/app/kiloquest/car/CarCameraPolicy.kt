@@ -26,6 +26,15 @@ internal class CarCameraPolicy {
     }
 
     companion object {
+        fun hasPanDelta(x: Float, y: Float): Boolean =
+            x.isFinite() && y.isFinite() && (x != 0f || y != 0f)
+
+        /** Null means the request would not actually change the current zoom. */
+        fun manualZoomTarget(current: Double, delta: Double): Double? {
+            if (!current.isFinite() || !delta.isFinite() || delta == 0.0) return null
+            return (current + delta).coerceIn(2.0, 19.0).takeIf { it != current }
+        }
+
         /** Base speed buckets retained from the existing Auto follow view; no broad fits. */
         fun followZoom(speedMps: Float?, nextTurnMeters: Double?): Double {
             val kmh = speedMps?.takeIf { it.isFinite() && it >= 0f }?.toDouble()?.times(3.6)

@@ -102,7 +102,7 @@ class CarMapView(
         }
 
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            if (!distanceX.isFinite() || !distanceY.isFinite()) return
+            if (!CarCameraPolicy.hasPanDelta(distanceX, distanceY)) return
             val m = interactiveMap() ?: return
             val current = m.cameraPosition
             val center = current.target ?: return
@@ -136,7 +136,8 @@ class CarMapView(
     private fun zoomManually(delta: Double) {
         val m = interactiveMap() ?: return
         val current = m.cameraPosition
-        moveManually(m, CameraPosition.Builder(current).zoom((current.zoom + delta).coerceIn(2.0, 19.0)).build())
+        val target = CarCameraPolicy.manualZoomTarget(current.zoom, delta) ?: return
+        moveManually(m, CameraPosition.Builder(current).zoom(target).build())
     }
 
     private fun moveManually(m: MapLibreMap, position: CameraPosition) {

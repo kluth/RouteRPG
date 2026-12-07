@@ -55,4 +55,29 @@ class CarCameraPolicyTest {
         assertEquals(CarCameraInsets(0, 180, 0, 0), padding(1200, 600, 0, 0, 2000, 1, true))
         assertEquals(CarCameraInsets(0, 0, 0, 0), padding(0, 0, 0, 0, 0, 0, true))
     }
+
+    @Test fun noOpHostEventsLeaveFollowOwnershipIntact() {
+        val camera = CarCameraPolicy()
+        camera.observeGuidance(true)
+        assertFalse(CarCameraPolicy.hasPanDelta(0f, -0f))
+        assertFalse(CarCameraPolicy.hasPanDelta(Float.NaN, 1f))
+        assertNull(CarCameraPolicy.manualZoomTarget(16.0, 0.0))
+        assertNull(CarCameraPolicy.manualZoomTarget(19.0, 1.0))
+        assertNull(CarCameraPolicy.manualZoomTarget(2.0, -1.0))
+        assertNull(CarCameraPolicy.manualZoomTarget(Double.NaN, 1.0))
+        assertNull(CarCameraPolicy.manualZoomTarget(16.0, Double.POSITIVE_INFINITY))
+        assertEquals(CarCameraCommand.FOLLOW, camera.withRoute(true))
+    }
+
+    @Test fun realPanOrZoomCanStillTakeManualOwnership() {
+        val camera = CarCameraPolicy()
+        camera.observeGuidance(true)
+        assertTrue(CarCameraPolicy.hasPanDelta(0f, -8f))
+        assertEquals(17.0, CarCameraPolicy.manualZoomTarget(16.0, 1.0)!!, 1e-9)
+        assertEquals(19.0, CarCameraPolicy.manualZoomTarget(18.5, 1.0)!!, 1e-9)
+        camera.takeManualControl()
+        assertEquals(CarCameraCommand.MANUAL, camera.withRoute(true))
+        camera.recenter()
+        assertEquals(CarCameraCommand.FOLLOW, camera.withRoute(true))
+    }
 }
