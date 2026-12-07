@@ -61,6 +61,23 @@ class NavLaneSpeechBoundaryTest {
         assertEquals(listOf(f.normal, optional), f.tts.calls)
     }
 
+    @Test fun laneDoesNotFlushOrdinarySpeechBeforePlaybackStarts() = scenario { f ->
+        f.tts.startPlayingOnAccept = false
+        var ageAtFirstPoll: Long? = null
+        f.tts.observePlaybackPoll = {
+            if (f.tts.calls.size == 1 && ageAtFirstPoll == null) {
+                ageAtFirstPoll = f.millisSinceLastNavSpeech()
+            }
+        }
+        f.start()
+        assertFalse(f.tts.busy)
+        val observedAge = ageAtFirstPoll
+        assertNotNull("no playback-status check after accepted ordinary speech", observedAge)
+        assertTrue("ordinary speech not fresh at playback poll: $observedAge ms", observedAge!! in 0L until 2_000L)
+        f.assertStep(0, f.lane)
+        assertEquals(listOf(f.normal), f.tts.calls)
+    }
+
     private fun scenario(run: (Fixture) -> Unit) {
         val f = Fixture()
         try { run(f) } finally { f.close() }
@@ -102,11 +119,14 @@ class NavLaneSpeechBoundaryTest {
             fix(120.0)
             assertStep(0, lane)
             assertEquals(listOf(normal), tts.calls)
-            assertTrue(tts.busy)
+            assertEquals(tts.startPlayingOnAccept, tts.busy)
             assertTrue(nav.field("lastNavSpokenAt").getLong(nav) > 0L)
         }
 
         // Advance the stored speech age rather than relying on Robolectric's wall clock.
+        fun millisSinceLastNavSpeech(): Long = System.currentTimeMillis() -
+            nav.field("lastNavSpokenAt").getLong(nav)
+
         fun ageLastSpeech() {
             nav.field("lastNavSpokenAt").setLong(nav, System.currentTimeMillis() - 60_000)
         }
@@ -134,16 +154,21 @@ class NavLaneSpeechBoundaryTest {
 
     private class RecordingTts(app: Application) : TextToSpeech(app, null) {
         var busy = false
+        var startPlayingOnAccept = true
+        var observePlaybackPoll: (() -> Unit)? = null
         val calls = mutableListOf<Pair<String, Int>>()
         private val local = Voice("test-local", Locale.getDefault(), Voice.QUALITY_NORMAL,
             Voice.LATENCY_NORMAL, false, emptySet())
-        override fun isSpeaking() = busy
+        override fun isSpeaking(): Boolean {
+            observePlaybackPoll?.invoke()
+            return busy
+        }
         override fun getVoices(): Set<Voice> = setOf(local)
         override fun getVoice() = local
         override fun setVoice(voice: Voice) = SUCCESS
         override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int {
             calls += text.toString() to queueMode
-            busy = true
+            busy = startPlayingOnAccept
             return SUCCESS
         }
     }
