@@ -48,6 +48,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final long EXTEND_MS = 5 * 60_000L;
     private static final long MAX_BREAK_MS = 30 * 60_000L;
     private static final int INK = 0xff0c151c;
+    private static final int WINDOW_BACKGROUND = 0xff000000;
     private static final int SURFACE = 0xff192a36;
     private static final int OUTLINE = 0xff344a5d;
     private static final int TEXT = 0xffeff8ff;
@@ -105,7 +106,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         ScrollView scroll = new ScrollView(this);
         plannerScroll = scroll;
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(INK);
+        scroll.setBackgroundColor(WINDOW_BACKGROUND);
         boolean round = getResources().getConfiguration().isScreenRound();
         if (round) {
             scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
