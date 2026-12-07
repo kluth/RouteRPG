@@ -49,10 +49,14 @@ class Map04OfflineRasterTest {
         runArea(A)
     }
 
-    private fun runArea(area: Area) {
+    internal fun verifyRouteOnlyStyledBackground() =
+        runArea(A.copy(expected = List(4) { Color.rgb(38, 49, 61) }), routeOnly = true)
+
+    private fun runArea(area: Area, routeOnly: Boolean = false) {
         val intent = Intent(instrumentation.targetContext, Map04FixtureActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(Map04FixtureActivity.EXTRA_PROBE_AREA, area.name)
+        if (routeOnly) intent.putExtra(Map04FixtureActivity.EXTRA_ROUTE_ONLY_STYLE, true)
         val activity = instrumentation.startActivitySync(intent) as Map04FixtureActivity
         val deadline = SystemClock.elapsedRealtime() + 15_000L
         var last = "waiting for cached style / surface layout"
