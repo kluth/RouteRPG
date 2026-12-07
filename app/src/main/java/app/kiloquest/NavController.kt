@@ -259,10 +259,14 @@ data class StoryCard(val loading: Boolean = false, val title: String = "", val t
 
 private data class LoadedRoute(val route: Route, val lanes: List<LaneGuidance>, /** Streckenmeter der Zwischenstopps (leer ohne). */ val waypoints: List<Double> = emptyList())
 
+/** Request origin belongs to this exact online preview, not to an equal-looking saved route. */
+data class LivePreviewOrigin(val route: Route, val requestedFrom: LatLon)
+
 data class UiState(
     val results: List<Place> = emptyList(),
     val destination: Place? = null,
     val route: Route? = null,
+    val livePreviewOrigin: LivePreviewOrigin? = null,
     val navigating: Boolean = false,
     val guidance: GuidanceState? = null,
     val position: LatLon? = null,
@@ -391,7 +395,12 @@ private const val SPEED_WINDOW_METERS = 25_000.0
 private const val SPEED_PREFETCH_METERS = 5_000.0
 
 /** Gemeinsamer Navigationszustand fuer Handy-UI und Android-Auto (lebt im Application-Prozess). */
-class NavController(private val app: Application) : KidsActions {
+class NavController internal constructor(
+    private val app: Application,
+    private val routeRequest: suspend (String) -> String,
+) : KidsActions {
+    constructor(app: Application) : this(app, ::fetchRoute)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("kq", Context.MODE_PRIVATE)
     private val generator = QuestGenerator(QuestCatalog.default)
@@ -595,18 +604,21 @@ class NavController(private val app: Application) : KidsActions {
             _state.value.destination == dest && AppNetwork.allowed
         if (from == null) {
             _state.update { it.copy(error = R.string.error_no_position, busy = false,
-                route = it.route.takeIf { _ -> snapshot.navigating }) }
+                route = it.route.takeIf { _ -> snapshot.navigating },
+                livePreviewOrigin = null) }
             return
         }
         if (!ServerConfig.configured || !AppNetwork.allowed) {
             _state.update { it.copy(error = R.string.error_no_server, busy = false,
-                route = it.route.takeIf { _ -> snapshot.navigating }) }
+                route = it.route.takeIf { _ -> snapshot.navigating },
+                livePreviewOrigin = null) }
             return
         }
         scope.launch {
             if (!stillCurrent()) return@launch
             _state.update { it.copy(busy = true, error = null,
-                route = it.route.takeIf { _ -> snapshot.navigating }) }
+                route = it.route.takeIf { _ -> snapshot.navigating },
+                livePreviewOrigin = null) }
             runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
                 if (!stillCurrent()) return@onSuccess
                 val route = loaded.route
@@ -614,7 +626,12 @@ class NavController(private val app: Application) : KidsActions {
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
                 if (adventure == null || !_state.value.navigating) newAdventure(route)
                 else questOffset += _state.value.guidance?.alongMeters ?: 0.0
-                _state.update { it.copy(route = route, busy = false, guidance = null, incidents = emptyList()) }
+                _state.update {
+                    it.copy(
+                        route = route, busy = false, guidance = null, incidents = emptyList(),
+                        livePreviewOrigin = if (snapshot.navigating) null else LivePreviewOrigin(route, from),
+                    )
+                }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
                 scope.launch { refreshWeather(announce = false) }
                 if (autoStart) startNavigation()
@@ -636,9 +653,9 @@ class NavController(private val app: Application) : KidsActions {
             val lanes = runCatching { LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), merged.route) }.getOrDefault(emptyList())
             return LoadedRoute(merged.route, lanes, merged.waypointsAlong)
         }
-        val route = ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
+        val route = ValhallaApi.parseRoute(routeRequest(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
         val lanes = runCatching {
-            LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
+            LaneParser.parseOsrm(routeRequest(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
         }.getOrDefault(emptyList())
         return LoadedRoute(route, lanes)
     }
@@ -873,8 +890,17 @@ class NavController(private val app: Application) : KidsActions {
     override fun dismissFeedback() = _state.update { it.copy(feedback = null, newSticker = null) }
 
     fun startNavigation() {
-        if (_state.value.route == null) return
-        _state.update { it.copy(navigating = true) }
+        val state = _state.value
+        val route = state.route ?: return
+        val preview = state.livePreviewOrigin?.takeIf { it.route === route && !state.navigating }
+        if (preview != null && !PreviewStartPolicy.allows(
+                preview.requestedFrom, state.cameraFix, android.os.SystemClock.elapsedRealtimeNanos(),
+            )
+        ) {
+            _state.update { it.copy(error = R.string.error_no_position) }
+            return
+        }
+        _state.update { it.copy(navigating = true, error = if (preview != null) null else it.error, livePreviewOrigin = null) }
         logDiary(DiaryKind.TRIP_START, _state.value.destination?.name.orEmpty())
         photoPrompter.start(System.currentTimeMillis())
         startScenicJob()
@@ -912,7 +938,7 @@ class NavController(private val app: Application) : KidsActions {
         routeRequestGeneration++
         _state.update {
             it.copy(
-                navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null, busy = false,
+                navigating = false, route = null, livePreviewOrigin = null, destination = null, guidance = null, quest = null, feedback = null, busy = false,
                 kidsScreen = false, incidents = emptyList(), proposal = null,
                 speedKmh = null, speedLimit = null, overspeed = false, lanes = null,
                 curvy = false, breakProposal = null, breakTarget = null, weather = null, country = null,
@@ -1935,7 +1961,7 @@ class NavController(private val app: Application) : KidsActions {
                 stopoverAlong = loaded.waypoints.firstOrNull()
                 _state.update {
                     it.copy(
-                        route = loaded.route, guidance = null, incidents = emptyList(), proposal = null, breakProposal = null, breakTarget = null,
+                        route = loaded.route, livePreviewOrigin = null, guidance = null, incidents = emptyList(), proposal = null, breakProposal = null, breakTarget = null,
                         stopover = StopoverState(label, StopoverPhase.HEADING), spots = emptyList(), spotsSearched = false,
                     )
                 }
@@ -2675,7 +2701,7 @@ class NavController(private val app: Application) : KidsActions {
             adoptQuests(p.quests.mapNotNull(PackQuests::fromPack))
             _state.update {
                 it.copy(
-                    destination = Place(p.destinationName, route.line.points.last()), route = route, guidance = null, incidents = emptyList(),
+                    destination = Place(p.destinationName, route.line.points.last()), route = route, livePreviewOrigin = null, guidance = null, incidents = emptyList(),
                     results = emptyList(), tripScreen = false, plansScreen = false, error = null, busy = false,
                     pkg = PackageState(PackagePhase.READY, 1.0, p.mapMb),
                 )
@@ -2839,7 +2865,7 @@ class NavController(private val app: Application) : KidsActions {
         val p = _state.value.proposal ?: return
         questOffset += _state.value.guidance?.alongMeters ?: 0.0
         installRoute(LoadedRoute(p.route, p.lanes))
-        _state.update { it.copy(route = p.route, guidance = null, proposal = null, incidents = emptyList(), lanes = null) }
+        _state.update { it.copy(route = p.route, livePreviewOrigin = null, guidance = null, proposal = null, incidents = emptyList(), lanes = null) }
         scope.launch { refreshTraffic() }
         scope.launch { refreshWeather(announce = false) }
     }
@@ -3079,7 +3105,7 @@ class NavController(private val app: Application) : KidsActions {
                 if (adventure == null || !wasNavigating) newAdventure(loaded.route) else questOffset += along
                 _state.update {
                     it.copy(
-                        route = loaded.route, destination = dest, guidance = null, incidents = emptyList(), proposal = null,
+                        route = loaded.route, livePreviewOrigin = null, destination = dest, guidance = null, incidents = emptyList(), proposal = null,
                         breakProposal = null, breakTarget = null,
                         toilet = ToiletState(ToiletPhase.HEADING, label, loaded.route.durationSeconds, loaded.route.lengthMeters),
                     )
