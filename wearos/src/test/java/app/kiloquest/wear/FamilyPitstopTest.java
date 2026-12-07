@@ -54,6 +54,22 @@ public final class FamilyPitstopTest {
         assertSame(next, next.end(checked.revision()));
     }
 
+    @Test public void activeStopCannotWrapRevisionAfterFinalEditAndRestore() {
+        var before = FamilyPitstop.restore("1:" + (Long.MAX_VALUE - 1) + ":1:4").orElseThrow();
+        assertTrue(before.isActive());
+        assertTrue(before.isChecked(EVERYONE_BACK));
+
+        var finalEdit = before.setChecked(before.revision(), EVERYONE_BACK, false);
+        assertEquals(Long.MAX_VALUE, finalEdit.revision());
+        assertEquals("1:" + Long.MAX_VALUE + ":1:0", finalEdit.encode());
+
+        var restored = FamilyPitstop.restore(finalEdit.encode()).orElseThrow();
+        assertTrue(restored.isActive());
+        assertFalse(restored.isChecked(EVERYONE_BACK));
+        assertSame(restored, restored.setChecked(Long.MAX_VALUE, TOILET, true));
+        assertSame(restored, restored.end(Long.MAX_VALUE));
+    }
+
     @Test public void malformedStateDoesNotBecomeAUsableFreshStopAndRevisionCannotWrap() {
         for (String invalid : new String[]{null, "", "2:0:0:0", "1:0:1:0", "1:1:0:4", "1:1:0:0", "1:1:1:1",
                 "1:-1:1:0", "1:1:2:0", "1:1:1:8", "1:01:1:0", "1:+1:1:0", "1:1:1:0:"}) {
