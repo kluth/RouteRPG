@@ -1,0 +1,100 @@
+name: MAP-04 native route-only control (isolated QA)
+
+on:
+  push:
+    branches:
+      - qa/map04-route-only-native-ci
+    paths:
+      - .github/workflows/map04-route-only-native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: map04-route-only-native-qa
+  cancel-in-progress: false
+
+jobs:
+  native-route-only:
+    if: github.repository == 'kluth/RouteRPG' && github.event_name == 'push' && github.ref == 'refs/heads/qa/map04-route-only-native-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    defaults:
+      run:
+        shell: bash
+    env:
+      MAP04_IMAGE_PACKAGE: 'system-images;android-35;google_apis;x86_64'
+      MAP04_IMAGE_REVISION: '9'
+      MAP04_BUILD_TOOLS: 35.0.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Verify the exact QA source
+        run: |
+          set -euo pipefail
+          base=e5114285211c737018d8b67b90cee79e856a5588
+          runner=5d25633acb4798b0c071542b68f7c898c7c0eab2
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$runner"
+          test "$(git rev-parse HEAD^^)" = "$base"
+          test "$(git diff --name-only "$runner" HEAD)" = '.github/workflows/map04-route-only-native.yml'
+          test "$(git diff --name-only "$base" "$runner")" = 'tools/map04/run_route_only_isolated.sh'
+          test -z "$(git status --porcelain)"
+          bash -n tools/map04/run_route_only_isolated.sh
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Stage SDK and pinned API 35 x86_64 image revision
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          "$sdkmanager" --sdk_root="$sdk" --install \
+            'platforms;android-36' 'build-tools;35.0.0' "$MAP04_IMAGE_PACKAGE"
+          image="$sdk/system-images/android-35/google_apis/x86_64"
+          sed -n -E 's/^Pkg.Revision[[:blank:]]*=[[:blank:]]*([0-9]+)(\.0+)*[[:blank:]]*$/\1/p' \
+            "$image/source.properties" | grep -Fx "$MAP04_IMAGE_REVISION"
+          test -c /dev/kvm
+          # Runner VM is disposable. Grant only this user access to this device.
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          # The installed QEMU binary links PulseAudio even with -no-audio.
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends libpulse0
+          "$sdk/emulator/emulator" -version
+          # ip-netns config parent is absent on some disposable runner images.
+          test ! -L /etc/netns
+          if [[ ! -d /etc/netns ]]; then
+            sudo -n install -d -m 0755 /etc/netns
+          fi
+
+      - name: Build only the local debug APK and its instrumentation APK
+        timeout-minutes: 10
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Run route-only seed and reload with isolated native PixelCopy
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          app_sha=$(sha256sum "$app" | cut -d ' ' -f1)
+          test_sha=$(sha256sum "$test_apk" | cut -d ' ' -f1)
+          log=$(mktemp "$RUNNER_TEMP/map04-route-only.XXXXXXXX")
+          trap 'rm -f -- "$log"' EXIT
+          bash tools/map04/run_route_only_isolated.sh "$app" "$app_sha" "$test_apk" "$test_sha" | tee "$log"
+          grep -Fxq "MAP04_ROUTE_ONLY_SEED_PASS app=$app_sha test=$test_sha serial=emulator-5554" "$log"
+          grep -Fxq "MAP04_ROUTE_ONLY_RELOAD_PASS app=$app_sha test=$test_sha serial=emulator-5554" "$log"
+          test "$(grep -c '^MAP04_ROUTE_ONLY_SEED_PASS ' "$log")" = 1
+          test "$(grep -c '^MAP04_ROUTE_ONLY_RELOAD_PASS ' "$log")" = 1
+          printf 'Native route-only characterization passed on the disposable API 35 emulator.\n\nSource: %s\n\nApp SHA-256: %s\n\nTest SHA-256: %s\n' \
+            "$GITHUB_SHA" "$app_sha" "$test_sha" >> "$GITHUB_STEP_SUMMARY"
