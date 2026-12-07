@@ -389,6 +389,8 @@ private const val WEATHER_REFRESH_MS = 30 * 60_000L
 private const val BREAK_ARRIVAL_METERS = 400.0
 private const val SPEED_WINDOW_METERS = 25_000.0
 private const val SPEED_PREFETCH_METERS = 5_000.0
+// QA candidate: allow five nominal 1-second GPS update intervals for delivery.
+private const val ACTIVE_FIX_MAX_AGE_NANOS = 5_000_000_000L
 
 /** Gemeinsamer Navigationszustand fuer Handy-UI und Android-Auto (lebt im Application-Prozess). */
 class NavController(private val app: Application) : KidsActions {
@@ -516,6 +518,7 @@ class NavController(private val app: Application) : KidsActions {
 
     private val listener = LocationListener { onLocation(it) }
     private var listening = false
+    private var lastActiveFixNanos = 0L // Same boot, across active route replacements.
 
     fun hasLocationPermission() = ContextCompat.checkSelfPermission(
         app, Manifest.permission.ACCESS_FINE_LOCATION,
@@ -932,6 +935,14 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun onLocation(loc: Location) {
         if (!AppNetwork.allowed) return
+        if (_state.value.navigating) {
+            val observed = loc.elapsedRealtimeNanos
+            val now = android.os.SystemClock.elapsedRealtimeNanos()
+            if (observed <= 0L || observed > now || observed <= lastActiveFixNanos ||
+                now - observed > ACTIVE_FIX_MAX_AGE_NANOS
+            ) return
+            lastActiveFixNanos = observed
+        }
         val pos = LatLon(loc.latitude, loc.longitude)
         _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
         val eng = engine ?: return

@@ -4,6 +4,7 @@ import android.app.Application
 import android.location.Location
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import app.kiloquest.nav.AnnouncementPlanner
@@ -27,6 +28,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -209,10 +212,12 @@ class NavLaneSpeechBoundaryTest {
         }
 
         fun fix(meters: Double) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1))
             onLocation.invoke(nav, Location("synthetic").apply {
                 latitude = 0.0
                 longitude = 0.02 * meters / route.lengthMeters
                 time = System.currentTimeMillis()
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
             })
         }
 
