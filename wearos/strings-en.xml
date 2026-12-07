@@ -67,4 +67,11 @@
     <string name="cockpit_active">Break in progress</string>
     <string name="cockpit_idle">No active break</string>
     <string name="cockpit_planner">Open break planner</string>
+    <string name="pulse_privacy_summary">One reading on request. Kilo Quest does not save or send it.</string>
+    <string name="pulse_privacy_title">Privacy on the watch</string>
+    <string name="pulse_privacy_open">Privacy on the watch ▾</string>
+    <string name="pulse_privacy_close">Privacy on the watch ▴</string>
+    <string name="pulse_privacy_collapsed">Collapsed</string>
+    <string name="pulse_privacy_expanded">Expanded</string>
+    <string name="pulse_privacy_policy">If you tap Measure pulse and allow access, Kilo Quest briefly displays one heart-rate reading on this watch. It does not change your break or your route. The reading does not tell you whether it is safe to drive.\n\nPrivacy for Kilo Quest on Wear OS\nLast updated: 7 December 2026\nController: Matthias Kluth, private operator of Kilo Quest. Privacy contact: kluthmatthiass@gmail.com\n\nHeart-rate reading\nThe app reads the sensor only for a measurement you start. The value is temporarily displayed on this watch, not permanently saved or sent to the phone, a server, or any other recipient. No measurement takes place without permission. You can revoke permission in system settings. This is not a medical feature.\n\nTimers and settings\nThe app keeps your chosen intervals, timer state, and reminder setting locally. It uses timer state for the display and reminders. You can stop a timer, change settings, or clear app data on the watch. The app has no Kilo Quest account, advertising SDK, or analytics SDK. System backup of app data is disabled.\n\nPrivacy requests\nContact us at the address above. Where applicable, you may request access, correction, erasure, restriction or portability, object to processing, or withdraw consent. You can complain to a data protection authority.\n\nPublic privacy policy for Wear OS and Android:\nhttps://kluth.github.io/RouteRPG/datenschutz/</string>
 </resources>

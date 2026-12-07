@@ -185,6 +185,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         reminderSettings = button(R.string.reminder_settings, false, this::openReminderSettings);
         reminderAvailability = PauseReminder.availability(this);
         section(R.string.pulse_heading);
+        addPulsePrivacyDisclosure();
         pulse = label(stack, R.string.pulse_hint, 13, MUTED);
         pulse.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         button(R.string.read_pulse, false, this::requestPulse);
@@ -192,6 +193,30 @@ public final class WearActivity extends Activity implements SensorEventListener 
         safety.setLayoutParams(row(12));
         refresh();
         if (saved == null) revealIntervalsIfRequested(getIntent());
+    }
+
+    private void addPulsePrivacyDisclosure() {
+        label(stack, R.string.pulse_privacy_summary, 13, MUTED);
+        Button disclosure = button(stack, getString(R.string.pulse_privacy_open), false);
+        disclosure.setContentDescription(getString(R.string.pulse_privacy_title));
+        disclosure.setStateDescription(getString(R.string.pulse_privacy_collapsed));
+        disclosure.setSoundEffectsEnabled(false);
+        disclosure.setHapticFeedbackEnabled(false);
+
+        TextView policy = label(stack, R.string.pulse_privacy_policy, 13, TEXT);
+        policy.setLayoutParams(row(5));
+        policy.setGravity(Gravity.START);
+        policy.setPadding(dp(10), dp(10), dp(10), dp(10));
+        policy.setLineSpacing(dp(2), 1f);
+        policy.setBackground(shape(SURFACE, OUTLINE, 16));
+        policy.setVisibility(View.GONE);
+        disclosure.setOnClickListener(v -> {
+            boolean expanded = policy.getVisibility() != View.VISIBLE;
+            policy.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            disclosure.setText(expanded ? R.string.pulse_privacy_close : R.string.pulse_privacy_open);
+            disclosure.setStateDescription(getString(expanded
+                ? R.string.pulse_privacy_expanded : R.string.pulse_privacy_collapsed));
+        });
     }
 
     @Override protected void onNewIntent(Intent intent) {

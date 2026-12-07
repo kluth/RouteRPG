@@ -65,4 +65,11 @@
     <string name="cockpit_active">Pause läuft</string>
     <string name="cockpit_idle">Keine aktive Pause</string>
     <string name="cockpit_planner">Zum Pausenplaner</string>
+    <string name="pulse_privacy_summary">Ein Messwert auf Wunsch. Kilo Quest speichert oder sendet ihn nicht.</string>
+    <string name="pulse_privacy_title">Datenschutz auf der Uhr</string>
+    <string name="pulse_privacy_open">Datenschutz auf der Uhr ▾</string>
+    <string name="pulse_privacy_close">Datenschutz auf der Uhr ▴</string>
+    <string name="pulse_privacy_collapsed">Zugeklappt</string>
+    <string name="pulse_privacy_expanded">Aufgeklappt</string>
+    <string name="pulse_privacy_policy">Wenn du auf „Puls messen“ tippst und den Zugriff erlaubst, zeigt Kilo Quest einen Pulswert kurz auf dieser Uhr an. Er ändert weder deine Pause noch deine Route. Der Wert sagt nicht, ob du sicher weiterfahren kannst.\n\nDatenschutz für Kilo Quest auf Wear OS\nStand: 7. Dezember 2026\nVerantwortlich: Matthias Kluth, privater Betreiber von Kilo Quest. Datenschutzkontakt: kluthmatthiass@gmail.com\n\nPulsmessung\nDie App liest den Sensor nur für die von dir gestartete Messung. Der Wert wird vorübergehend auf dieser Uhr angezeigt, nicht dauerhaft gespeichert und nicht ans Handy, an einen Server oder an andere Empfänger gesendet. Ohne Berechtigung findet keine Pulsmessung statt. Du kannst die Berechtigung in den Systemeinstellungen zurücknehmen. Die Anzeige ist keine medizinische Funktion.\n\nTimer und Einstellungen\nDie App speichert die gewählten Intervalle, den Timerzustand und die Einstellung für Erinnerungen lokal. Der Timerzustand wird für Anzeige und Erinnerungen verwendet. Du kannst einen Timer beenden, Einstellungen ändern oder die App-Daten auf der Uhr löschen. Die App hat kein eigenes Nutzerkonto und kein Werbe- oder Analyse-SDK. Das System-Backup für App-Daten ist ausgeschaltet.\n\nDatenschutzanliegen\nÜber den genannten Kontakt kannst du Fragen stellen und je nach Voraussetzungen Auskunft, Berichtigung, Löschung, Einschränkung oder Übertragbarkeit verlangen, widersprechen oder eine Einwilligung widerrufen. Du kannst dich bei einer Datenschutzaufsicht beschweren.\n\nÖffentliche Erklärung für Wear OS und Android:\nhttps://kluth.github.io/RouteRPG/datenschutz/</string>
 </resources>
