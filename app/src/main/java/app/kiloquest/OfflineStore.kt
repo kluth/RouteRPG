@@ -5,19 +5,36 @@ import app.kiloquest.nav.OfflinePack
 import app.kiloquest.nav.OfflinePackCodec
 import app.kiloquest.nav.OfflinePackMeta
 import java.io.File
+import java.io.IOException
 
 /** Speichert Offline-Pakete als Dateien im App-Speicher (`offline-packs/<id>.json` plus kleine `.meta.json`). */
-class OfflineStore(context: Context) {
-    private val dir = File(context.filesDir, "offline-packs").apply { mkdirs() }
+class OfflineStore internal constructor(private val dir: File) {
+    constructor(context: Context) : this(File(context.filesDir, "offline-packs"))
+
+    init { dir.mkdirs() }
 
     private fun safe(id: String) = id.takeIf { Regex("[A-Za-z0-9-]{1,64}").matches(it) }
 
     fun save(p: OfflinePack) {
-        val id = safe(p.id) ?: return
-        // Erst in eine Temp-Datei, dann umbenennen: ein Abbruch hinterlaesst kein halbes Paket
-        val data = File(dir, "$id.json.tmp").also { it.writeText(OfflinePackCodec.encode(p), Charsets.UTF_8) }
-        data.renameTo(File(dir, "$id.json"))
-        File(dir, "$id.meta.json").writeText(OfflinePackCodec.encodeMeta(OfflinePackCodec.meta(p)), Charsets.UTF_8)
+        val id = safe(p.id) ?: throw IOException("Invalid offline pack ID")
+        val data = File.createTempFile("$id-data-", ".tmp", dir)
+        var meta: File? = null
+        try {
+            val stagedMeta = File.createTempFile("$id-meta-", ".tmp", dir).also { meta = it }
+            data.writeText(OfflinePackCodec.encode(p), Charsets.UTF_8)
+            stagedMeta.writeText(OfflinePackCodec.encodeMeta(OfflinePackCodec.meta(p)), Charsets.UTF_8)
+            if (!data.renameTo(File(dir, "$id.json"))) {
+                throw IOException("Could not publish offline pack data")
+            }
+            // Publish the index entry last. The two renames are not a single transaction.
+            if (!stagedMeta.renameTo(File(dir, "$id.meta.json"))) {
+                throw IOException("Could not publish offline pack metadata")
+            }
+        } finally {
+            // Clean only this request's staging files; never delete existing final files.
+            data.delete()
+            meta?.delete()
+        }
     }
 
     fun list(): List<OfflinePackMeta> =

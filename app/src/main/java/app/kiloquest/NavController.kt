@@ -140,6 +140,7 @@ import app.kiloquest.nav.GuidanceState
 import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.Route
 import app.kiloquest.nav.ValhallaApi
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -2574,7 +2575,13 @@ class NavController(private val app: Application) : KidsActions {
             java.util.UUID.randomUUID().toString(), name.ifBlank { app.getString(R.string.plan_unnamed) }, destName,
             java.time.LocalDate.now().toEpochDay().toInt(), route, profile, found, stops, lanes, quests, mb,
         )
-        withContext(Dispatchers.IO) { packStore.save(pack) }
+        try {
+            withContext(Dispatchers.IO) { packStore.save(pack) }
+        } catch (_: IOException) {
+            currentCoroutineContext().ensureActive()
+            set(PackagePhase.ERROR, 0.0)
+            return false
+        }
         return true
     }
 
