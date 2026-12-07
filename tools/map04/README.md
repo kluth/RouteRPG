@@ -8,4 +8,20 @@ Run adb -s SERIAL shell am instrument -w -e class 'app.kiloquest.Map04NativePhas
 
 A is z4/x4/y6. B is z4/x11/y6. The test observes the request counter and invokes real cancellation before releasing the B response. The application must not report progress or completion after cancellation; raw transport/native status alone does not establish that result. The test records the original completed region ID and process ID for a later phase.
 
-Not covered yet: offline restart, a genuinely rendered raster frame, an existing local route reload and unchanged metadata. A host self-test pass or test APK build is not an Android instrumentation pass. Tear down only the reverse mapping and host listener created for this invocation.
+Phase A alone does not cover offline restart, raster rendering, or reloading a local route. A host self-test pass or test APK build is not an Android instrumentation pass. Tear down only the reverse mapping and host listener created for this invocation.
+
+## Phase B: reload the original offline route after a fresh process
+
+Phase A also writes a synthetic route through the real local OfflineStore,
+records its two file hashes and native region A's ID, and checks that cancellation
+does not change those files. This is not a call to the product pack downloader.
+
+After one successful Phase A result on the same disposable installation, remove
+only the fixture's adb reverse mapping, stop the fixture listener, and verify
+host/guest isolation still holds. Do not clear the app's data. Force-stop
+`app.kiloquest`, then invoke the same instrumentation runner with class
+`app.kiloquest.Map04NativePhaseATest#reloadExistingRouteAfterOfflineRestart`.
+Require exactly one successful test. Phase B checks a fresh process, the same
+complete native region, and actual `NavController.loadPack` output along with
+unchanged files. This does not certify raster rendering or the product's pack
+creation/enrichment flow.
