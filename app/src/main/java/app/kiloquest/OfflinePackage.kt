@@ -18,7 +18,23 @@ const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
  * Laedt Kartenkacheln boxweise fuer das Offline-"Reise-Paket". Die Regionen liegen im Offline-Speicher von MapLibre
  * und werden vom Kartenbetrachter automatisch genutzt, wenn kein Netz da ist.
  */
-class OfflinePackage(private val context: Context) {
+class OfflinePackage private constructor(
+    private val context: Context,
+    private val regionStyleUrl: String,
+) {
+    constructor(context: Context) : this(context, MAP_STYLE_URL)
+
+    companion object {
+        internal fun forDebugFixture(context: Context, styleUrl: String): OfflinePackage {
+            check(BuildConfig.DEBUG) { "Offline map fixture requires a debug build" }
+            val uri = java.net.URI(styleUrl)
+            require(uri.scheme == "http" && uri.host == "127.0.0.1" &&
+                uri.rawPath == "/style.json" && uri.port > 0 &&
+                uri.userInfo == null && uri.query == null && uri.fragment == null)
+            return OfflinePackage(context, styleUrl)
+        }
+    }
+
     private val manager = OfflineManager.getInstance(context)
     private val owner = Handler(Looper.getMainLooper())
     private val downloads = OfflineMapDownloadCoordinator<RegionBox>(
@@ -51,7 +67,7 @@ class OfflinePackage(private val context: Context) {
     ) {
         val b = box.bounds
         val def = OfflineTilePyramidRegionDefinition(
-            MAP_STYLE_URL, LatLngBounds.from(b.north, b.east, b.south, b.west),
+            regionStyleUrl, LatLngBounds.from(b.north, b.east, b.south, b.west),
             box.minZoom.toDouble(), box.maxZoom.toDouble(), context.resources.displayMetrics.density,
         )
         if (!mayCreate()) return

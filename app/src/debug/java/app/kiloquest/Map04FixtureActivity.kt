@@ -38,3 +38,6 @@ class Map04FixtureActivity : Activity() {
         const val FIXTURE_STYLE_URL = "http://127.0.0.1:18404/style.json"
     }
 }
+
+internal fun newMap04OfflinePackage(context: android.content.Context): OfflinePackage =
+    OfflinePackage.forDebugFixture(context, Map04FixtureActivity.FIXTURE_STYLE_URL)

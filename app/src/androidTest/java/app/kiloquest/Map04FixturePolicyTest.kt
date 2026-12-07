@@ -22,4 +22,17 @@ class Map04FixturePolicyTest {
         @Suppress("DEPRECATION")
         assertFalse(context.packageManager.getActivityInfo(component, 0).exported)
     }
+
+    @Test fun debugStyleRejectsNonFixtureUrisBeforeMapInitialization() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val rejected = listOf(
+            "https://example.invalid/style.json",
+            "http://127.0.0.1:18404/not-style.json",
+            "http://127.0.0.1:18404/style.json?unexpected=1",
+        )
+        for (uri in rejected) {
+            assertTrue(runCatching { OfflinePackage.forDebugFixture(context, uri) }
+                .exceptionOrNull() is IllegalArgumentException)
+        }
+    }
 }
