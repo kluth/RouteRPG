@@ -2,6 +2,7 @@ package app.kiloquest
 
 import android.app.Application
 import android.location.Location
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -14,6 +15,7 @@ import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.Maneuver
 import app.kiloquest.nav.Polyline
 import app.kiloquest.nav.Route
+import app.kiloquest.nav.SpokenLang
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -23,6 +25,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -78,6 +82,54 @@ class NavLaneSpeechBoundaryTest {
         assertEquals(listOf(f.normal), f.tts.calls)
     }
 
+    @Test fun laneForPassedManeuverDoesNotInterruptOrFollowComposedLocalTurn() = composedScenario { f ->
+        val distanceClip = f.currentClip()!!
+        f.ageLastSpeech()
+        f.fix(130.0)
+        f.assertStep(0, f.lane)
+        assertSame("lane must not interrupt the playing distance clip", distanceClip, f.currentClip())
+        assertTrue(f.tts.calls.isEmpty())
+
+        f.finishClip()
+        val turnClip = f.currentClip()!!
+        assertNotSame(distanceClip, turnClip)
+        f.fix(303.0)
+        f.assertStep(1, null)
+        assertSame("the second local clip remains active across the fix", turnClip, f.currentClip())
+        f.finishClip()
+        assertNull(f.currentClip())
+        f.fix(320.0)
+        f.assertStep(1, null)
+        assertTrue("lane for step A must not play at step B", f.tts.calls.isEmpty())
+    }
+
+    @Test fun laneForCurrentManeuverCanSpeakAfterBothComposedClips() = composedScenario { f ->
+        f.ageLastSpeech()
+        f.finishClip()
+        f.fix(130.0)
+        f.assertStep(0, f.lane)
+        assertTrue("the second clip still owns playback", f.tts.calls.isEmpty())
+        f.finishClip()
+        assertNull(f.currentClip())
+        f.fix(131.0)
+        assertEquals(listOf(f.app.getString(R.string.lane_hint_left) to TextToSpeech.QUEUE_FLUSH), f.tts.calls)
+    }
+
+    private fun composedScenario(run: (Fixture) -> Unit) {
+        val priorLocale = Locale.getDefault()
+        Locale.setDefault(Locale.GERMAN)
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(20_000, 0) }
+        try {
+            scenario { f ->
+                f.start(composed = true)
+                run(f)
+            }
+        } finally {
+            ShadowMediaPlayer.setMediaInfoProvider(null)
+            Locale.setDefault(priorLocale)
+        }
+    }
+
     private fun scenario(run: (Fixture) -> Unit) {
         val f = Fixture()
         try { run(f) } finally { f.close() }
@@ -101,12 +153,23 @@ class NavLaneSpeechBoundaryTest {
         private val onLocation = NavController::class.java.getDeclaredMethod("onLocation", Location::class.java)
             .apply { isAccessible = true }
 
-        fun start() {
+        private fun clips(): KiloVoicePlayer = nav.field("kiloClips").get(nav) as KiloVoicePlayer
+
+        fun currentClip(): MediaPlayer? = clips().let { clipPlayer ->
+            KiloVoicePlayer::class.java.getDeclaredField("player").apply { isAccessible = true }
+                .get(clipPlayer) as MediaPlayer?
+        }
+
+        fun finishClip() {
+            shadowOf(checkNotNull(currentClip())).invokeCompletionListener()
+        }
+
+        fun start(composed: Boolean = false) {
             AppNetwork.configure { true }
             (nav.field("tts").get(nav) as? TextToSpeech)?.shutdown()
             nav.field("tts").set(nav, tts)
             nav.field("engine").set(nav, GuidanceEngine(route))
-            nav.field("planner").set(nav, AnnouncementPlanner(route))
+            nav.field("planner").set(nav, AnnouncementPlanner(route, spokenLang = SpokenLang.DE.takeIf { composed }))
             nav.field("laneAnnouncer").set(nav, LaneAnnouncer(route, listOf(lane)))
             // This bypasses live routing entirely; do not make background provider requests.
             nav.field("speedFetching").setBoolean(nav, true)
@@ -114,12 +177,23 @@ class NavLaneSpeechBoundaryTest {
             val state = nav.field("_state").get(nav) as MutableStateFlow<UiState>
             state.value = state.value.copy(route = route, navigating = true, sicknessMode = false,
                 settings = state.value.settings.copy(laneHints = true, naviVoice = true,
-                    composedNavVoice = false, overspeedWarning = false, photoPrompts = false,
+                    composedNavVoice = composed, overspeedWarning = false, photoPrompts = false,
                     breakSuggestions = false))
             fix(120.0)
             assertStep(0, lane)
-            assertEquals(listOf(normal), tts.calls)
-            assertEquals(tts.startPlayingOnAccept, tts.busy)
+            if (composed) {
+                val clip = currentClip()
+                assertNotNull("ordinary turn must use packaged local audio, not fallback TTS", clip)
+                assertTrue(clip!!.isPlaying)
+                val queue = KiloVoicePlayer::class.java.getDeclaredField("queue").apply { isAccessible = true }
+                    .get(clips()) as ArrayDeque<*>
+                assertEquals(listOf("kilo_voice/de/nav_left.ogg"), queue.toList())
+                assertFalse(tts.busy)
+                assertTrue(tts.calls.isEmpty())
+            } else {
+                assertEquals(listOf(normal), tts.calls)
+                assertEquals(tts.startPlayingOnAccept, tts.busy)
+            }
             assertTrue(nav.field("lastNavSpokenAt").getLong(nav) > 0L)
         }
 
@@ -148,6 +222,7 @@ class NavLaneSpeechBoundaryTest {
         fun close() {
             AppNetwork.configure { false }
             (nav.field("scope").get(nav) as CoroutineScope).cancel()
+            clips().stop()
             tts.shutdown()
         }
     }
