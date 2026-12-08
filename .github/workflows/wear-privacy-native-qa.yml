@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: 0d72fe5d832a482fde571174d6154c09b7e44954
+      EXACT_QA: 4faa7104eb0cec63e79abaf168759fbee988a531
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 0d72fe5d832a482fde571174d6154c09b7e44954
+          ref: 4faa7104eb0cec63e79abaf168759fbee988a531
           persist-credentials: false
 
       - name: Require Linux KVM before building
@@ -155,6 +155,8 @@ jobs:
           for n in 1 2 3; do
             grep -E "^INSTRUMENTATION_RESULT: focus_sample_$n=appFocused=(true|false) .*fontScale=1\.24 interactive=(true|false) keyguardLocked=(true|false) deviceLocked=(true|false) deviceSecure=(true|false) activePackage=" "$d/focus-diagnosis.log"
           done
+          grep -E '^INSTRUMENTATION_RESULT: wm_focus_metadata=.+' "$d/focus-diagnosis.log"
+          grep -E '^INSTRUMENTATION_RESULT: sysui_semantics=.+' "$d/focus-diagnosis.log"
           grep -Fx 'INSTRUMENTATION_RESULT: privacy_focus_diagnosis=CAPTURED_NO_INPUT_NOT_RENDER_ACCEPTANCE' "$d/focus-diagnosis.log"
           grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/focus-diagnosis.log"
           if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION|input_dispatch=' "$d/focus-diagnosis.log"; then exit 1; fi
