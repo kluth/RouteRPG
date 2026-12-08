@@ -42,7 +42,8 @@ data class LaneGuidance(val atMeters: Double, val lanes: List<Lane>) {
         return when {
             mean < center - 0.25 -> LaneHint.LEFT
             mean > center + 0.25 -> LaneHint.RIGHT
-            else -> LaneHint.MIDDLE
+            ((n - 1) / 2) in valid && (n / 2) in valid -> LaneHint.MIDDLE
+            else -> LaneHint.ANY
         }
     }
 }
