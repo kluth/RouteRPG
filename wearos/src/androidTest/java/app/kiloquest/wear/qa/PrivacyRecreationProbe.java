@@ -6,7 +6,15 @@ import android.app.Instrumentation;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.Layout;
+import android.view.MotionEvent;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,35 +31,43 @@ public final class PrivacyRecreationProbe extends Instrumentation {
     private static final String ACTIVITY = "app.kiloquest.wear.WearActivity";
     private static final String DEBUG_APP = "cloud.kluth.kiloquest.wear.debug";
 
+    private boolean largeFont;
+
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        largeFont = arguments != null && "large-font".equals(arguments.getString("check"));
         start();
     }
 
     @Override public void onStart() {
         Bundle status = new Bundle();
         status.putString("class", PrivacyRecreationProbe.class.getName());
-        status.putString("test", "characterizesOfflineDisclosureRecreation");
+        status.putString("test", largeFont ? "disclosureTextAtLargeFont" : "characterizesOfflineDisclosureRecreation");
         status.putInt("numtests", 1);
         status.putInt("current", 1);
         sendStatus(1, new Bundle(status));
         Bundle result = new Bundle();
         try {
-            characterize();
+            if (largeFont) {
+                checkLargeFont(result);
+                result.putString("privacy_large_font", "PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE");
+            } else {
+                characterize();
+                result.putString("privacy_recreation", "PASS_FIRST_COLLAPSED_EXPANDED_RECREATED_COLLAPSED");
+            }
             sendStatus(0, new Bundle(status));
-            result.putString("privacy_recreation", "PASS_FIRST_COLLAPSED_EXPANDED_RECREATED_COLLAPSED");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             String description = failure.getCause() == null ? failure.toString() : failure.getCause().toString();
             status.putString("stack", description);
             sendStatus(-2, status);
-            result.putString("privacy_recreation", "FAIL");
+            result.putString(largeFont ? "privacy_large_font" : "privacy_recreation", "FAIL");
             result.putString("reason", description);
             finish(Activity.RESULT_CANCELED, result);
         }
     }
 
-    private void characterize() throws Exception {
+    private Activity launchPlanner() {
         require(DEBUG_APP.equals(getTargetContext().getPackageName()), "Expected the isolated Wear debug app");
         PackageManager manager = getTargetContext().getPackageManager();
         require(manager.hasSystemFeature(PackageManager.FEATURE_WATCH), "Expected a Wear device");
@@ -65,6 +81,11 @@ public final class PrivacyRecreationProbe extends Instrumentation {
         launcher.setComponent(new ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name));
         Activity first = startActivitySync(launcher);
         require(ACTIVITY.equals(first.getClass().getName()), "Wrong initial Activity");
+        return first;
+    }
+
+    private void characterize() throws Exception {
+        Activity first = launchPlanner();
         Application app = first.getApplication();
         CountDownLatch resumed = new CountDownLatch(1);
         AtomicReference<Activity> second = new AtomicReference<>();
@@ -113,6 +134,128 @@ public final class PrivacyRecreationProbe extends Instrumentation {
                 if (recreated != null && !recreated.isDestroyed()) recreated.finish();
                 if (!first.isDestroyed()) first.finish();
             });
+        }
+    }
+
+    private void checkLargeFont(Bundle result) {
+        Activity activity = launchPlanner();
+        AtomicReference<Rect> tap = new AtomicReference<>();
+        try {
+            waitForIdleSync();
+            onMain(() -> {
+                var config = activity.getResources().getConfiguration();
+                require(config.isScreenRound(), "Expected the round configuration");
+                require(Math.abs(config.fontScale - 2f) < 0.01f, "Effective fontScale=" + config.fontScale);
+                result.putString("effective_font_scale", Float.toString(config.fontScale));
+                Panel p = panel(activity);
+                p.expect(false);
+                p.scroll.scrollTo(0, p.disclosure.getTop() + p.disclosure.getHeight()/2 - p.scroll.getHeight()/2);
+                Rect bounds = new Rect();
+                require(p.disclosure.getGlobalVisibleRect(bounds) && !bounds.isEmpty(), "Disclosure not reachable");
+                require(insideRoundDisplay(p.scroll, bounds.centerX(), bounds.centerY()), "Tap outside round face");
+                tap.set(bounds);
+                result.putString("disclosure_visible_bounds", bounds.toShortString());
+            });
+            Rect bounds = tap.get();
+            long time = SystemClock.uptimeMillis();
+            sendTapPoint(time, MotionEvent.ACTION_DOWN, bounds);
+            sendTapPoint(time, MotionEvent.ACTION_UP, bounds);
+            waitForIdleSync();
+            onMain(() -> {
+                Panel p = panel(activity);
+                p.expect(true); // Only the disclosure gets a physical touch event on the emulator.
+                ViewGroup stack = (ViewGroup) p.body.getParent();
+                Button pulse = null;
+                for (int i=0; i<stack.getChildCount(); i++) {
+                    View child = stack.getChildAt(i);
+                    if (child instanceof Button && TextUtils.equals(((Button)child).getText(), value(activity,"read_pulse"))) {
+                        require(pulse == null, "Duplicate pulse control");
+                        pulse = (Button) child;
+                    }
+                }
+                require(pulse != null && stack.indexOfChild(p.disclosure) < stack.indexOfChild(p.body)
+                    && stack.indexOfChild(p.body) < stack.indexOfChild(pulse)
+                    && p.body.getBottom() <= pulse.getTop(), "Disclosure is not entirely before the pulse control");
+                Layout text = p.body.getLayout();
+                require(text != null && text.getLineCount() > 0 && p.body.getWidth() > 0 && p.body.getHeight() > 0,
+                    "No laid-out privacy text");
+                int last = text.getLineCount()-1;
+                require(text.getLineStart(0)==0 && text.getLineEnd(last)==p.body.length(), "Incomplete text layout");
+                require(text.getHeight() + p.body.getTotalPaddingTop() + p.body.getTotalPaddingBottom()
+                    <= p.body.getHeight(), "Text clipped vertically");
+                for (int i=0; i<=last; i++) {
+                    require(text.getEllipsisCount(i)==0 && text.getLineRight(i) <= text.getWidth()+1
+                        && text.getLineLeft(i) >= -1, "Text clipped/ellipsized on line " + i);
+                }
+                result.putString("raster_glyph_lines", Integer.toString(assertGlyphRows(p.body, text)));
+                result.putString("body_text_lines", Integer.toString(text.getLineCount()));
+                int y = p.body.getTop() + p.body.getTotalPaddingTop() + (text.getLineTop(last)+text.getLineBottom(last))/2;
+                p.scroll.scrollTo(0, y-p.scroll.getHeight()/2);
+                int[] bodyXY = new int[2];
+                p.body.getLocationOnScreen(bodyXY);
+                int lineY = bodyXY[1] + p.body.getTotalPaddingTop() + (text.getLineTop(last)+text.getLineBottom(last))/2;
+                int left = bodyXY[0] + p.body.getTotalPaddingLeft() + (int)Math.floor(text.getLineLeft(last));
+                int right = bodyXY[0] + p.body.getTotalPaddingLeft() + (int)Math.ceil(text.getLineRight(last));
+                Rect visible = new Rect();
+                require(right>left && p.body.getGlobalVisibleRect(visible)
+                    && visible.contains(left, lineY) && visible.contains(right-1,lineY)
+                    && insideRoundDisplay(p.scroll,left,lineY) && insideRoundDisplay(p.scroll,right-1,lineY),
+                    "Final text line not reachable inside round viewport");
+                result.putString("final_line_visible_bounds", visible.toShortString());
+            });
+        } finally {
+            onMain(activity::finish);
+        }
+    }
+
+    private void sendTapPoint(long down, int action, Rect bounds) {
+        MotionEvent motion = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.centerX(),
+            bounds.centerY(), 0);
+        motion.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try { sendPointerSync(motion); } finally { motion.recycle(); }
+    }
+
+    private static boolean insideRoundDisplay(ScrollView scroll, int x, int y) {
+        // App fills this circular virtual display; panel may scroll, viewport never does.
+        int[] xy = new int[2];
+        scroll.getLocationOnScreen(xy);
+        float dx = x - (xy[0] + scroll.getWidth()/2f);
+        float dy = y - (xy[1] + scroll.getHeight()/2f);
+        float radius = Math.min(scroll.getWidth(), scroll.getHeight())/2f;
+        return dx*dx + dy*dy < radius*radius;
+    }
+
+    private static int assertGlyphRows(TextView body, Layout text) {
+        int w=body.getWidth(), h=body.getHeight();
+        require((long)w*h <= 4_000_000L, "Policy bitmap unexpectedly large");
+        Bitmap shown=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        Bitmap negative=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        ColorStateList original=body.getTextColors();
+        try {
+            body.draw(new Canvas(shown));
+            body.setTextColor(Color.TRANSPARENT);
+            body.draw(new Canvas(negative));
+            int seen=0;
+            int[] a=new int[w], b=new int[w];
+            for (int line=0; line<text.getLineCount(); line++) {
+                if (body.getText().subSequence(text.getLineStart(line),text.getLineEnd(line)).toString().isBlank()) continue;
+                boolean glyph=false;
+                int start=body.getTotalPaddingTop()+text.getLineTop(line);
+                int end=body.getTotalPaddingTop()+text.getLineBottom(line);
+                for (int row=start; row<end && !glyph; row++) {
+                    shown.getPixels(a,0,w,0,row,w,1);
+                    negative.getPixels(b,0,w,0,row,w,1);
+                    for (int x=0; x<w; x++) if (a[x]!=b[x]) { glyph=true; break; }
+                }
+                require(glyph, "No rendered glyph pixels on nonblank line " + line);
+                seen++;
+            }
+            require(seen>0, "Blank glyph raster");
+            return seen;
+        } finally {
+            body.setTextColor(original);
+            shown.recycle();
+            negative.recycle();
         }
     }
 
