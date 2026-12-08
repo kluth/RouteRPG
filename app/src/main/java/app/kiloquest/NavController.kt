@@ -2208,13 +2208,18 @@ class NavController internal constructor(
             _state.update { it.copy(planResult = PlanResult(error = R.string.error_no_server)) }
             return
         }
+        val preferences = routeAvoid(includeIntent = false)
         scope.launch {
             _state.update { it.copy(planResult = PlanResult(loading = true)) }
             val result = runCatching {
                 val lang = Locale.getDefault().toLanguageTag()
                 val sorted = t.stays.sortedWith(compareBy({ it.checkInDay }, { it.name }))
-                val via = ValhallaApi.parseLegRoutes(fetchRoute(ValhallaApi.buildRequest(listOf(o.position) + sorted.map { it.position } + d.position, lang)))
-                val direct = if (sorted.isNotEmpty()) ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(o.position, d.position, lang))) else null
+                val via = ValhallaApi.parseLegRoutes(routeRequest(ValhallaApi.buildRequest(
+                    listOf(o.position) + sorted.map { it.position } + d.position, lang, avoid = preferences,
+                )))
+                val direct = if (sorted.isNotEmpty()) ValhallaApi.parseRoute(routeRequest(
+                    ValhallaApi.buildRouteRequest(o.position, d.position, lang, avoid = preferences),
+                )) else null
                 val budget = _state.value.settings.dailyDriveHours * 3600.0
                 val it = ItineraryPlanner.build(t.startDay, o.name, d.name, sorted, via.map { r -> LegSummary(r.lengthMeters, r.durationSeconds) }, budget)
                 val nights = ArrayList<PlanNight>()
