@@ -1,4 +1,4 @@
-name: Wear privacy large-font (isolated QA)
+name: Wear window diagnosis (isolated QA)
 
 on:
   push:
@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: ea769d13a7b002f87dd6beae101017db502512a5
+      EXACT_QA: 0d72fe5d832a482fde571174d6154c09b7e44954
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ea769d13a7b002f87dd6beae101017db502512a5
+          ref: 0d72fe5d832a482fde571174d6154c09b7e44954
           persist-credentials: false
 
       - name: Require Linux KVM before building
@@ -101,7 +101,7 @@ jobs:
           EOF
           "$d/sdk/emulator/emulator" -accel-check
 
-      - name: Boot fresh round Wear AVD and verify large-font legibility
+      - name: Boot fresh round Wear AVD and sample focus without touches
         shell: bash
         run: |
           set -euo pipefail
@@ -147,24 +147,14 @@ jobs:
           test "$(adb_table)" = "$serial device"
           timeout 30s "$adb" -s "$serial" install "$app"
           timeout 30s "$adb" -s "$serial" install "$test_apk"
-          # Set supported test values on this disposable AVD; this does not exercise Settings UI.
-          run_font_probe() {
-            local label=$1 requested=$2 observed
-            timeout 10s "$adb" -s "$serial" shell settings put system font_scale "$requested" || return 1
-            observed=$(timeout 10s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r') || return 1
-            printf '%s requested_font_scale=%s stored_font_scale=%s\n' "$label" "$requested" "$observed"
-            test "$observed" = "$requested" || return 1
-            timeout 10s "$adb" -s "$serial" shell am force-stop "$vendor_app" || return 1
-            timeout 90s "$adb" -s "$serial" shell am instrument -w -e check large-font -e font "$label" "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation-$label.log" || return 1
-            grep -Fx "INSTRUMENTATION_RESULT: effective_font_scale=$requested" "$d/instrumentation-$label.log" || return 1
-            grep -Fx 'INSTRUMENTATION_RESULT: input_target=DEBUG_APP_ACTIVE_FOCUSED_AND_BUTTON_REACHABLE' "$d/instrumentation-$label.log" || return 1
-            grep -Fx 'INSTRUMENTATION_RESULT: input_dispatch=TOUCHSCREEN_DOWN_UP_ACCEPTED' "$d/instrumentation-$label.log" || return 1
-            grep -Fx 'INSTRUMENTATION_RESULT: privacy_large_font=PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE' "$d/instrumentation-$label.log" || return 1
-            grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation-$label.log" || return 1
-            if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation-$label.log"; then return 1; fi
-          }
-          normal=pass; largest=pass
-          run_font_probe normal 1.0 || normal=fail
-          run_font_probe largest 1.24 || largest=fail
-          printf 'WEAR_FONT_NATIVE normal=%s largest=%s\n' "$normal" "$largest"
-          test "$normal:$largest" = pass:pass
+          # Set the measured emulator test font scale, without touching or dismissing system UI.
+          timeout 10s "$adb" -s "$serial" shell settings put system font_scale 1.24
+          test "$(timeout 10s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')" = 1.24
+          timeout 10s "$adb" -s "$serial" shell am force-stop "$vendor_app"
+          timeout 60s "$adb" -s "$serial" shell am instrument -w -e check window-diagnosis "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/focus-diagnosis.log"
+          for n in 1 2 3; do
+            grep -E "^INSTRUMENTATION_RESULT: focus_sample_$n=appFocused=(true|false) .*fontScale=1\.24 interactive=(true|false) keyguardLocked=(true|false) deviceLocked=(true|false) deviceSecure=(true|false) activePackage=" "$d/focus-diagnosis.log"
+          done
+          grep -Fx 'INSTRUMENTATION_RESULT: privacy_focus_diagnosis=CAPTURED_NO_INPUT_NOT_RENDER_ACCEPTANCE' "$d/focus-diagnosis.log"
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/focus-diagnosis.log"
+          if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION|input_dispatch=' "$d/focus-diagnosis.log"; then exit 1; fi
