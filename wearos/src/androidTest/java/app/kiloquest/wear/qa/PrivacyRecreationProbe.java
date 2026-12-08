@@ -288,8 +288,8 @@ public final class PrivacyRecreationProbe extends Instrumentation {
             require(ui != null, "UiAutomation not available to the disposable test runner");
             awaitSafeTapTarget(ui, activity, bounds, result);
             long time = SystemClock.uptimeMillis();
-            sendTapPoint(ui, time, MotionEvent.ACTION_DOWN, bounds);
-            sendTapPoint(ui, time, MotionEvent.ACTION_UP, bounds);
+            sendTapPoint(time, MotionEvent.ACTION_DOWN, bounds);
+            sendTapPoint(time, MotionEvent.ACTION_UP, bounds);
             result.putString("input_dispatch", "TOUCHSCREEN_DOWN_UP_ACCEPTED");
             waitForIdleSync();
             onMain(() -> {
@@ -387,12 +387,14 @@ public final class PrivacyRecreationProbe extends Instrumentation {
         throw new AssertionError("Debug planner never became the focused, reachable active input target");
     }
 
-    private void sendTapPoint(UiAutomation ui, long down, int action, Rect bounds) {
+    private void sendTapPoint(long down, int action, Rect bounds) {
         MotionEvent motion = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.centerX(),
             bounds.centerY(), 0);
         motion.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
         try {
-            require(ui.injectInputEvent(motion, true), "System rejected touch action " + action);
+            // Instrumentation restricts the input target to the debug app UID. A race
+            // back to a system window must fail rather than deliver foreign input.
+            sendPointerSync(motion);
         } finally {
             motion.recycle();
         }
