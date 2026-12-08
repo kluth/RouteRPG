@@ -27,6 +27,7 @@ android {
     defaultConfig {
         applicationId = "cloud.kluth.kiloquest"
         minSdk = 30
+        testInstrumentationRunner = "app.kiloquest.wear.qa.PrivacyRecreationProbe"
         targetSdk = 36
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 20
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.7-wear"
