@@ -1,0 +1,153 @@
+name: Wear privacy recreation (isolated QA)
+
+on:
+  push:
+    branches: [qa/wear-privacy-kvm-check]
+    paths: [.github/workflows/wear-privacy-native-qa.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wear-privacy-kvm-isolated
+  cancel-in-progress: false
+
+jobs:
+  recreate:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/wear-privacy-kvm-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 29
+    env:
+      EXACT_QA: 19a82c5e493cf988f5aac4c8e15b7fc26c472d1b
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 19a82c5e493cf988f5aac4c8e15b7fc26c472d1b
+          persist-credentials: false
+
+      - name: Require Linux KVM before building
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_QA"
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          test -n "${JAVA_HOME_17_X64:-}" && test -x "$JAVA_HOME_17_X64/bin/java"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_17_X64" >> "$GITHUB_PATH"
+          if ! dpkg-query -W -f='${db:Status-Abbrev}' libpulse0 2>/dev/null | grep -q '^ii'; then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends libpulse0
+          fi
+
+      - name: Build only debug app and instrumentation at exact QA commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --max-workers=2 -p wearos :assembleDebug :assembleDebugAndroidTest
+
+      - name: Provision pinned Wear OS 6 toolchain and disposable AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d "$RUNNER_TEMP/kilo-wear-privacy.XXXXXXXX")
+          printf 'WEAR_QA_ROOT=%s\n' "$d" >> "$GITHUB_ENV"
+          fetch() {
+            local url=$1 file=$2 hash=$3
+            curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 300 "$url" -o "$file"
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check --strict
+          }
+          repo=https://dl.google.com/android/repository
+          fetch "$repo/emulator-linux_x64-16982698.zip" "$d/emulator.zip" cebcc36022e052ac1fa438466ada142d9e4c04dca8127758c3e195a3d5cc42e0
+          fetch "$repo/platform-tools_r37.0.3-linux.zip" "$d/adb.zip" 214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
+          fetch "$repo/sys-img/android-wear/x86_64-36_signed_r01.zip" "$d/wear.zip" f609d76ef7aadd58eb8d8dfadd022b1b55fe62768d2d9415e7ba6c9ceb0481e9
+          mkdir -p "$d/sdk/system-images/android-wear" "$d/user" "$d/avd/kilo_qa_wear.avd"
+          unzip -q "$d/emulator.zip" -d "$d/sdk"
+          unzip -q "$d/adb.zip" -d "$d/sdk"
+          unzip -q "$d/wear.zip" -d "$d/sdk/system-images/android-wear"
+          p="$d/sdk/system-images/android-wear/x86_64/source.properties"
+          grep -x 'AndroidVersion.ApiLevel=36' "$p"
+          grep -x 'Pkg.Revision=1' "$p"
+          grep -x 'SystemImage.Abi=x86_64' "$p"
+          rm -- "$d/emulator.zip" "$d/adb.zip" "$d/wear.zip"
+          cat >"$d/avd/kilo_qa_wear.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$d/avd/kilo_qa_wear.avd
+          target=android-36
+          EOF
+          cat >"$d/avd/kilo_qa_wear.avd/config.ini" <<'EOF'
+          AvdId=kilo_qa_wear
+          PlayStore.enabled=false
+          abi.type=x86_64
+          avd.ini.displayname=Kilo Quest Wear QA
+          avd.ini.encoding=UTF-8
+          disk.dataPartition.size=6442450944
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.lcd.circular=true
+          hw.lcd.density=320
+          hw.lcd.height=456
+          hw.lcd.width=456
+          hw.ramSize=2048
+          image.sysdir.1=system-images/android-wear/x86_64/
+          skin.dynamic=yes
+          skin.name=456x456
+          tag.display=Wear OS
+          tag.id=android-wear-signed
+          EOF
+          "$d/sdk/emulator/emulator" -accel-check
+
+      - name: Boot only the fresh round Wear AVD and verify recreation
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$WEAR_QA_ROOT"
+          test -d "$d/avd/kilo_qa_wear.avd"
+          sdk_host="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Expected runner Android SDK}}"
+          export ANDROID_HOME="$d/sdk" ANDROID_SDK_ROOT="$d/sdk"
+          export ANDROID_USER_HOME="$d/user" ANDROID_AVD_HOME="$d/avd"
+          adb="$d/sdk/platform-tools/adb"
+          serial=emulator-5580
+          vendor_test=cloud.kluth.kiloquest.wear.debug.test
+          vendor_app=cloud.kluth.kiloquest.wear.debug
+          adb_table() { "$adb" devices | awk 'NR > 1 && NF >= 2 { print $1, $2 }'; }
+          test -z "$(adb_table)"
+          "$d/sdk/emulator/emulator" -avd kilo_qa_wear -port 5580 -accel on -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -wipe-data >"$d/emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for _ in {1..72}; do
+            kill -0 "$emu_pid" || { tail -30 "$d/emulator.log"; exit 1; }
+            table=$(adb_table)
+            if [[ "$table" == "$serial device" ]]; then
+              if [[ $(timeout 3s "$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then ready=true; break; fi
+            else
+              test -z "$table" || test "$table" = "$serial offline"
+            fi
+            sleep 5
+          done
+          if [[ "$ready" != true ]]; then tail -30 "$d/emulator.log"; exit 1; fi
+          test "$(timeout 10s "$adb" -s "$serial" emu avd name | head -n1 | tr -d '\r')" = kilo_qa_wear
+          test "$(timeout 10s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+          test "$(timeout 10s "$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+          timeout 10s "$adb" -s "$serial" shell pm list features | tr -d '\r' | grep -Fx 'feature:android.hardware.type.watch'
+          app=wearos/build/outputs/apk/debug/KiloQuestWear-debug.apk
+          test_apk=wearos/build/outputs/apk/androidTest/debug/KiloQuestWear-debug-androidTest.apk
+          aapt=$(find "$sdk_host/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          test -x "$aapt"
+          "$aapt" dump badging "$app" | grep -F "package: name='$vendor_app' "
+          "$aapt" dump badging "$test_apk" | grep -F "package: name='$vendor_test' "
+          "$aapt" dump xmltree "$test_apk" AndroidManifest.xml | grep -E "android:targetPackage.*\"$vendor_app\""
+          if "$aapt" dump permissions "$test_apk" | grep -q '^uses-permission'; then exit 1; fi
+          sha256sum "$app" "$test_apk"
+          test "$(adb_table)" = "$serial device"
+          timeout 30s "$adb" -s "$serial" install "$app"
+          timeout 30s "$adb" -s "$serial" install "$test_apk"
+          timeout 90s "$adb" -s "$serial" shell am instrument -w "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation.log"
+          grep -Fx 'INSTRUMENTATION_RESULT: privacy_recreation=PASS_FIRST_COLLAPSED_EXPANDED_RECREATED_COLLAPSED' "$d/instrumentation.log"
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation.log"
+          if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation.log"; then exit 1; fi
