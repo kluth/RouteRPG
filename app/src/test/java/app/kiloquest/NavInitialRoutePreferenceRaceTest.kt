@@ -6,9 +6,11 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import app.kiloquest.nav.DiaryKind
 import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.PolylineCodec
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -35,6 +37,8 @@ class NavInitialRoutePreferenceRaceTest {
     private val place = Place("Synthetic target", target)
     private val requests = mutableListOf<String>()
     private val pending = mutableListOf<CompletableDeferred<String>>()
+    @Volatile private var queuedSelectionCaller: Thread? = null
+    private var heldLanes: CompletableDeferred<String>? = null
     private lateinit var app: Application
     private lateinit var nav: NavController
     private lateinit var state: MutableStateFlow<UiState>
@@ -42,9 +46,9 @@ class NavInitialRoutePreferenceRaceTest {
     @Suppress("UNCHECKED_CAST")
     @Before fun arrange() {
         val testThread = Thread.currentThread()
-        // Only controller Main-thread admission is opened. Net.kt performs its admission
-        // inside Dispatchers.IO, on which the predicate always rejects before URL creation.
-        AppNetwork.configure { Thread.currentThread() === testThread }
+        // Controller admission is opened for Main and the test-owned selection caller.
+        // Net.kt is still denied on Dispatchers.IO before URL creation.
+        AppNetwork.configure { Thread.currentThread() === testThread || Thread.currentThread() === queuedSelectionCaller }
         val app = RuntimeEnvironment.getApplication()
         this.app = app
         try {
@@ -58,7 +62,8 @@ class NavInitialRoutePreferenceRaceTest {
         nav = NavController(app) { request ->
             assertSame(testThread, Thread.currentThread())
             requests += request
-            if (request.contains("\"format\":\"osrm\"")) """{"routes":[]}""" else CompletableDeferred<String>().also { pending.add(it) }.await()
+            if (request.contains("\"format\":\"osrm\"")) heldLanes?.await() ?: """{"routes":[]}"""
+            else CompletableDeferred<String>().also { pending.add(it) }.await()
         }
         state = NavController::class.java.getDeclaredField("_state").apply { isAccessible = true }
             .get(nav) as MutableStateFlow<UiState>
@@ -80,7 +85,7 @@ class NavInitialRoutePreferenceRaceTest {
         }
     }
 
-    @Test fun delayedFirstPreviewCanPublishWithNoLongerSelectedAvoidance() {
+    @Test fun delayedFirstPreviewIsDiscardedBeforeOptionalLanesForOldAvoidance() {
         initialTollAvoidance()
         select()
         assertCosting(requests.single(), tolls = true, highways = false)
@@ -91,11 +96,58 @@ class NavInitialRoutePreferenceRaceTest {
         pending.single().complete(body(180))
         idle()
 
-        assertPublished(180)
+        assertDiscarded()
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun preferenceChangeWhileLanesArePendingAlsoDiscardsThePreview() {
+        initialTollAvoidance()
+        val lanes = CompletableDeferred<String>().also { heldLanes = it }
+        select()
+        pending.single().complete(body(182))
+        idle()
+        assertTrue(state.value.busy)
+        assertNull(state.value.route)
         assertEquals(2, requests.size)
         assertEquals("osrm", JSONObject(requests[1]).getString("format"))
-        // The lane request continues to match the old main route, not the current preferences.
-        requests.forEach { assertCosting(it, tolls = true, highways = false) }
+        assertCosting(requests[1], tolls = true, highways = false)
+
+        nav.updateSettings { it.copy(avoidTolls = false, avoidHighways = true) }
+        lanes.complete("""{"routes":[]}""")
+        idle()
+
+        assertDiscarded()
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun failureForOldAvoidanceClearsBusyWithTheExistingRouteError() {
+        initialTollAvoidance()
+        select()
+        nav.updateSettings { it.copy(avoidTolls = false, avoidHighways = true) }
+        pending.single().completeExceptionally(java.io.IOException("Synthetic old request failed"))
+        idle()
+
+        assertDiscarded()
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun publishedPreviewWithOldAvoidanceCannotStartNavigation() {
+        initialTollAvoidance()
+        select()
+        pending.single().complete(body(183))
+        idle()
+        val route = assertPublished(183)
+
+        nav.updateSettings { it.copy(avoidTolls = false, avoidHighways = true) }
+        nav.startNavigation()
+
+        assertFalse(state.value.navigating)
+        assertEquals(R.string.error_route, state.value.error)
+        assertSame(route, state.value.route)
+        assertSame(route, state.value.livePreviewOrigin?.route)
+        assertFalse(state.value.diary.any { it.kind == DiaryKind.TRIP_START.name })
+        assertNull(shadowOf(app).nextStartedService)
+        assertEquals(2, requests.size)
     }
 
     @Test fun unrelatedSettingChangeStillAllowsThePendingPreview() {
@@ -127,8 +179,47 @@ class NavInitialRoutePreferenceRaceTest {
         pending[0].complete(body(180))
         idle()
         assertSame(latest, assertPublished(260))
-        assertEquals(4, requests.size)
-        assertCosting(requests[3], tolls = true, highways = false)
+        assertEquals(3, requests.size)
+    }
+
+    @Test fun queuedSelectionSnapshotsPreferencesWhenItReallyStarts() {
+        initialTollAvoidance()
+        select()
+        assertTrue(state.value.busy)
+        assertEquals(1, pending.size)
+
+        // The public entry point queues its controller work on Main from this caller.
+        val failure = AtomicReference<Throwable?>()
+        val caller = Thread {
+            try {
+                nav.selectPlace(place)
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        queuedSelectionCaller = caller
+        try {
+            caller.start()
+            caller.join(2_000)
+            assertFalse("Selection caller did not finish", caller.isAlive)
+            assertNull(failure.get())
+        } finally {
+            queuedSelectionCaller = null
+        }
+        assertEquals(1, pending.size)
+        nav.updateSettings { it.copy(avoidTolls = false, avoidHighways = true) }
+        idle()
+
+        assertEquals(2, pending.size)
+        assertCosting(requests[1], tolls = false, highways = true)
+        pending[0].complete(body(180))
+        idle()
+        assertTrue(state.value.busy)
+        assertNull(state.value.route)
+        pending[1].complete(body(260))
+        idle()
+        assertPublished(260)
+        assertEquals(3, requests.size)
     }
 
     private fun initialTollAvoidance() = nav.updateSettings {
@@ -141,6 +232,16 @@ class NavInitialRoutePreferenceRaceTest {
         assertTrue(state.value.busy)
         assertNull(state.value.route)
         assertEquals(place, state.value.destination)
+    }
+
+    private fun assertDiscarded() {
+        assertFalse(state.value.busy)
+        assertFalse(state.value.navigating)
+        assertEquals(R.string.error_route, state.value.error)
+        assertNull(state.value.route)
+        assertNull(state.value.livePreviewOrigin)
+        assertEquals(place, state.value.destination)
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     private fun assertPublished(seconds: Int): app.kiloquest.nav.Route {

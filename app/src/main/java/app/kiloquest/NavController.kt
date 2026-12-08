@@ -260,7 +260,7 @@ data class StoryCard(val loading: Boolean = false, val title: String = "", val t
 private data class LoadedRoute(val route: Route, val lanes: List<LaneGuidance>, /** Streckenmeter der Zwischenstopps (leer ohne). */ val waypoints: List<Double> = emptyList())
 
 /** Request origin belongs to this exact online preview, not to an equal-looking saved route. */
-data class LivePreviewOrigin(val route: Route, val requestedFrom: LatLon)
+data class LivePreviewOrigin(val route: Route, val requestedFrom: LatLon, val avoid: Set<RouteAvoid>)
 
 data class UiState(
     val results: List<Place> = emptyList(),
@@ -616,11 +616,21 @@ class NavController internal constructor(
         }
         scope.launch {
             if (!stillCurrent()) return@launch
+            val requestedAvoid = routeAvoid()
+            fun preferencesStillMatch() = snapshot.navigating || routeAvoid() == requestedAvoid
             _state.update { it.copy(busy = true, error = null,
                 route = it.route.takeIf { _ -> snapshot.navigating },
                 livePreviewOrigin = null) }
-            runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
+            runCatching {
+                loadRoute(from, dest.position, emptyList(), avoid = requestedAvoid) {
+                    snapshot.navigating || (stillCurrent() && preferencesStillMatch())
+                }
+            }.onSuccess { loaded ->
                 if (!stillCurrent()) return@onSuccess
+                if (!preferencesStillMatch()) {
+                    _state.update { it.copy(busy = false, error = R.string.error_route) }
+                    return@onSuccess
+                }
                 val route = loaded.route
                 installRoute(loaded)
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
@@ -629,7 +639,7 @@ class NavController internal constructor(
                 _state.update {
                     it.copy(
                         route = route, busy = false, guidance = null, incidents = emptyList(),
-                        livePreviewOrigin = if (snapshot.navigating) null else LivePreviewOrigin(route, from),
+                        livePreviewOrigin = if (snapshot.navigating) null else LivePreviewOrigin(route, from, requestedAvoid),
                     )
                 }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
@@ -643,9 +653,11 @@ class NavController internal constructor(
     }
 
     /** Route plus Spurinformation (zweite Anfrage im OSRM-Format; Spuren sind optional). */
-    private suspend fun loadRoute(from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null): LoadedRoute {
+    private suspend fun loadRoute(
+        from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null,
+        avoid: Set<RouteAvoid> = routeAvoid(), canLoadLanes: () -> Boolean = { true },
+    ): LoadedRoute {
         val lang = Locale.getDefault().toLanguageTag()
-        val avoid = routeAvoid()
         if (via != null) {
             // Mehrpunkt-Route mit Zwischenstopp: Etappen zu einer Route zusammensetzen (Ziel bleibt das urspruengliche)
             val locs = listOf(from, via, to)
@@ -654,6 +666,7 @@ class NavController internal constructor(
             return LoadedRoute(merged.route, lanes, merged.waypointsAlong)
         }
         val route = ValhallaApi.parseRoute(routeRequest(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
+        if (!canLoadLanes()) return LoadedRoute(route, emptyList())
         val lanes = runCatching {
             LaneParser.parseOsrm(routeRequest(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
         }.getOrDefault(emptyList())
@@ -893,6 +906,10 @@ class NavController internal constructor(
         val state = _state.value
         val route = state.route ?: return
         val preview = state.livePreviewOrigin?.takeIf { it.route === route && !state.navigating }
+        if (preview != null && preview.avoid != routeAvoid()) {
+            _state.update { it.copy(error = R.string.error_route) }
+            return
+        }
         if (preview != null && !PreviewStartPolicy.allows(
                 preview.requestedFrom, state.cameraFix, android.os.SystemClock.elapsedRealtimeNanos(),
             )
