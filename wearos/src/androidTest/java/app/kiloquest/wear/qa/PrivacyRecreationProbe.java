@@ -3,6 +3,7 @@ package app.kiloquest.wear.qa;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Instrumentation;
+import android.app.UiAutomation;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -15,6 +16,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -60,7 +62,8 @@ public final class PrivacyRecreationProbe extends Instrumentation {
             sendStatus(0, new Bundle(status));
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
-            String description = failure.getCause() == null ? failure.toString() : failure.getCause().toString();
+            String description = failure.toString();
+            if (failure.getCause() != null) description += " <- " + failure.getCause();
             status.putString("stack", description);
             sendStatus(-2, status);
             result.putString(largeFont ? "privacy_large_font" : "privacy_recreation", "FAIL");
@@ -160,9 +163,13 @@ public final class PrivacyRecreationProbe extends Instrumentation {
                 result.putString("disclosure_visible_bounds", bounds.toShortString());
             });
             Rect bounds = tap.get();
+            UiAutomation ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            require(ui != null, "UiAutomation not available to the disposable test runner");
+            awaitSafeTapTarget(ui, activity, bounds, result);
             long time = SystemClock.uptimeMillis();
-            sendTapPoint(time, MotionEvent.ACTION_DOWN, bounds);
-            sendTapPoint(time, MotionEvent.ACTION_UP, bounds);
+            sendTapPoint(ui, time, MotionEvent.ACTION_DOWN, bounds);
+            sendTapPoint(ui, time, MotionEvent.ACTION_UP, bounds);
+            result.putString("input_dispatch", "TOUCHSCREEN_DOWN_UP_ACCEPTED");
             waitForIdleSync();
             onMain(() -> {
                 Panel p = panel(activity);
@@ -211,11 +218,44 @@ public final class PrivacyRecreationProbe extends Instrumentation {
         }
     }
 
-    private void sendTapPoint(long down, int action, Rect bounds) {
+    private void awaitSafeTapTarget(UiAutomation ui, Activity activity, Rect expected,
+                                    Bundle result) {
+        long deadline = SystemClock.uptimeMillis() + 8_000;
+        boolean focused = false;
+        String active = "<no active root>";
+        do {
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            CharSequence name = root == null ? null : root.getPackageName();
+            active = name == null ? "<no active root>" : name.toString();
+            AtomicReference<Boolean> guarded = new AtomicReference<>(false);
+            onMain(() -> {
+                Panel p = panel(activity);
+                Rect now = new Rect();
+                guarded.set(activity.hasWindowFocus()
+                    && p.disclosure.getGlobalVisibleRect(now)
+                    && now.contains(expected.centerX(), expected.centerY())
+                    && insideRoundDisplay(p.scroll, expected.centerX(), expected.centerY()));
+            });
+            focused = guarded.get();
+            if (DEBUG_APP.equals(active) && focused) {
+                result.putString("input_target", "DEBUG_APP_ACTIVE_FOCUSED_AND_BUTTON_REACHABLE");
+                return;
+            }
+            SystemClock.sleep(120);
+        } while (SystemClock.uptimeMillis() < deadline);
+        result.putString("input_target", "NOT_READY active=" + active + " focusedAndReachable=" + focused);
+        throw new AssertionError("Debug planner never became the focused, reachable active input target");
+    }
+
+    private void sendTapPoint(UiAutomation ui, long down, int action, Rect bounds) {
         MotionEvent motion = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.centerX(),
             bounds.centerY(), 0);
         motion.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-        try { sendPointerSync(motion); } finally { motion.recycle(); }
+        try {
+            require(ui.injectInputEvent(motion, true), "System rejected touch action " + action);
+        } finally {
+            motion.recycle();
+        }
     }
 
     private static boolean insideRoundDisplay(ScrollView scroll, int x, int y) {
