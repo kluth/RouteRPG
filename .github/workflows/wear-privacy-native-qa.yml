@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: ae544700432dcbf427444f44b38cc9ff56612610
+      EXACT_QA: 96dd5d5b1925abee4cb593e8f17d8fec1e518bb3
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ae544700432dcbf427444f44b38cc9ff56612610
+          ref: 96dd5d5b1925abee4cb593e8f17d8fec1e518bb3
           persist-credentials: false
 
       - name: Require Linux KVM before building
@@ -147,9 +147,22 @@ jobs:
           test "$(adb_table)" = "$serial device"
           timeout 30s "$adb" -s "$serial" install "$app"
           timeout 30s "$adb" -s "$serial" install "$test_apk"
-          timeout 10s "$adb" -s "$serial" shell settings put system font_scale 2.0
-          test "$(timeout 10s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')" = 2.0
-          timeout 90s "$adb" -s "$serial" shell am instrument -w -e check large-font "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation.log"
-          grep -Fx 'INSTRUMENTATION_RESULT: privacy_large_font=PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE' "$d/instrumentation.log"
-          grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation.log"
-          if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation.log"; then exit 1; fi
+          # Set supported test values on this disposable AVD; this does not exercise Settings UI.
+          run_font_probe() {
+            local label=$1 requested=$2 observed
+            timeout 10s "$adb" -s "$serial" shell settings put system font_scale "$requested" || return 1
+            observed=$(timeout 10s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r') || return 1
+            printf '%s requested_font_scale=%s stored_font_scale=%s\n' "$label" "$requested" "$observed"
+            test "$observed" = "$requested" || return 1
+            timeout 10s "$adb" -s "$serial" shell am force-stop "$vendor_app" || return 1
+            timeout 90s "$adb" -s "$serial" shell am instrument -w -e check large-font -e font "$label" "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation-$label.log" || return 1
+            grep -Fx "INSTRUMENTATION_RESULT: effective_font_scale=$requested" "$d/instrumentation-$label.log" || return 1
+            grep -Fx 'INSTRUMENTATION_RESULT: privacy_large_font=PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE' "$d/instrumentation-$label.log" || return 1
+            grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation-$label.log" || return 1
+            if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation-$label.log"; then return 1; fi
+          }
+          normal=pass; largest=pass
+          run_font_probe normal 1.0 || normal=fail
+          run_font_probe largest 1.24 || largest=fail
+          printf 'WEAR_FONT_NATIVE normal=%s largest=%s\n' "$normal" "$largest"
+          test "$normal:$largest" = pass:pass
