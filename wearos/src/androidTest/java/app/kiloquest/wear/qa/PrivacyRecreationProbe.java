@@ -341,13 +341,20 @@ public final class PrivacyRecreationProbe extends Instrumentation {
 
     private void awaitSafeTapTarget(UiAutomation ui, Activity activity, Rect expected,
                                     Bundle result) {
-        long deadline = SystemClock.uptimeMillis() + 8_000;
+        long start = SystemClock.elapsedRealtime();
+        long budgetMillis = expectedFontScale > 1f ? 100_000 : 8_000;
         boolean focused = false;
+        int systemSamples = 0;
+        int ownSafeSamples = 0;
         String active = "<no active root>";
+        PowerManager power = activity.getSystemService(PowerManager.class);
+        KeyguardManager keyguard = activity.getSystemService(KeyguardManager.class);
+        require(power != null && keyguard != null, "Platform diagnostic services are unavailable");
         do {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             CharSequence name = root == null ? null : root.getPackageName();
             active = name == null ? "<no active root>" : name.toString();
+            if ("com.google.android.wearable.sysui".equals(active)) systemSamples++;
             AtomicReference<Boolean> guarded = new AtomicReference<>(false);
             onMain(() -> {
                 Panel p = panel(activity);
@@ -358,13 +365,25 @@ public final class PrivacyRecreationProbe extends Instrumentation {
                     && insideRoundDisplay(p.scroll, expected.centerX(), expected.centerY()));
             });
             focused = guarded.get();
-            if (DEBUG_APP.equals(active) && focused) {
+            // The startup overlay can no longer own input only if the active root is the
+            // debug app AND the Activity actually has focus; lack of a root is not readiness.
+            boolean owned = DEBUG_APP.equals(active) && focused && power.isInteractive()
+                && !keyguard.isKeyguardLocked() && !keyguard.isDeviceLocked();
+            ownSafeSamples = owned ? ownSafeSamples + 1 : 0;
+            long elapsed = SystemClock.elapsedRealtime() - start;
+            if (ownSafeSamples >= 2 && elapsed < budgetMillis) {
                 result.putString("input_target", "DEBUG_APP_ACTIVE_FOCUSED_AND_BUTTON_REACHABLE");
+                result.putString("startup_readiness", "READY sysuiSamples=" + systemSamples
+                    + " active=" + active + " waitMillis=" + elapsed);
                 return;
             }
-            SystemClock.sleep(120);
-        } while (SystemClock.uptimeMillis() < deadline);
+            SystemClock.sleep(350);
+        } while (SystemClock.elapsedRealtime() - start < budgetMillis);
         result.putString("input_target", "NOT_READY active=" + active + " focusedAndReachable=" + focused);
+        result.putString("startup_readiness", "TIMEOUT sysuiSamples=" + systemSamples
+            + " active=" + active + " interactive=" + power.isInteractive()
+            + " keyguardLocked=" + keyguard.isKeyguardLocked()
+            + " waitMillis=" + (SystemClock.elapsedRealtime() - start));
         throw new AssertionError("Debug planner never became the focused, reachable active input target");
     }
 
