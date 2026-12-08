@@ -3,6 +3,7 @@ package app.kiloquest.wear.qa;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Instrumentation;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -59,6 +60,9 @@ public final class PrivacyRecreationProbe extends Instrumentation {
         var resolved = manager.resolveActivity(launcher, 0);
         require(resolved != null && resolved.activityInfo != null
             && ACTIVITY.equals(resolved.activityInfo.name), "Wear launcher did not resolve");
+        require(DEBUG_APP.equals(resolved.activityInfo.packageName), "Launcher resolved outside debug app");
+        // Like a launcher, start the component verified by the MAIN/LAUNCHER query.
+        launcher.setComponent(new ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name));
         Activity first = startActivitySync(launcher);
         require(ACTIVITY.equals(first.getClass().getName()), "Wrong initial Activity");
         Application app = first.getApplication();
