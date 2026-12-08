@@ -16,6 +16,7 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.MotionEvent;
@@ -28,6 +29,11 @@ import android.widget.Button;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -159,7 +165,7 @@ public final class PrivacyRecreationProbe extends Instrumentation {
         AccessibilityServiceInfo info = ui.getServiceInfo();
         require(info != null, "UiAutomation service info missing");
         int oldFlags = info.flags;
-        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
         ui.setServiceInfo(info);
         try {
             var keyguard = activity.getSystemService(KeyguardManager.class);
@@ -195,6 +201,10 @@ public final class PrivacyRecreationProbe extends Instrumentation {
                     + " deviceSecure=" + keyguard.isDeviceSecure()
                     + " activePackage=" + metadata(active == null ? null : active.getPackageName())
                     + " windows=" + windows);
+                if (i == 2) {
+                    result.putString("wm_focus_metadata", readWmFocus(ui));
+                    result.putString("sysui_semantics", systemSemantics(active));
+                }
                 if (i < 2) SystemClock.sleep(1_500);
             }
         } finally {
@@ -202,6 +212,49 @@ public final class PrivacyRecreationProbe extends Instrumentation {
             ui.setServiceInfo(info);
             onMain(activity::finish);
         }
+    }
+
+    private static String readWmFocus(UiAutomation ui) {
+        // Shell and APK run on the fresh synthetic emulator only. Never return the unfiltered dump.
+        String cmd = "timeout 3s dumpsys window windows | grep -m 5 -E 'mCurrentFocus=|mFocusedApp=|mTopFocusedDisplayId='";
+        try (ParcelFileDescriptor.AutoCloseInputStream input =
+                 new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd));
+             BufferedReader reader = new BufferedReader(new InputStreamReader(input))) {
+            ArrayList<String> lines = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                String line = reader.readLine();
+                if (line == null) break;
+                lines.add(metadata(line.trim()));
+            }
+            return lines.isEmpty() ? "NO_FOCUS_LINES" : String.join(" | ", lines);
+        } catch (IOException e) {
+            return "READ_ERROR_" + e.getClass().getSimpleName();
+        }
+    }
+
+    private static String systemSemantics(AccessibilityNodeInfo root) {
+        String sysui = "com.google.android.wearable.sysui";
+        if (root == null || !TextUtils.equals(root.getPackageName(), sysui)) return "NO_SYSUI_ROOT";
+        ArrayDeque<AccessibilityNodeInfo> pending = new ArrayDeque<>();
+        ArrayList<String> landmarks = new ArrayList<>();
+        pending.add(root);
+        int visited = 0;
+        while (!pending.isEmpty() && visited++ < 36 && landmarks.size() < 12) {
+            AccessibilityNodeInfo node = pending.removeFirst();
+            if (!TextUtils.equals(node.getPackageName(), sysui)) continue;
+            CharSequence id = node.getViewIdResourceName();
+            CharSequence text = node.getText();
+            CharSequence desc = node.getContentDescription();
+            if (id != null || !TextUtils.isEmpty(text) || !TextUtils.isEmpty(desc)) {
+                landmarks.add(metadata(node.getClassName()) + ":id=" + metadata(id)
+                    + ":text=" + metadata(text) + ":desc=" + metadata(desc));
+            }
+            for (int i = 0; i < node.getChildCount() && pending.size() < 36; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) pending.addLast(child);
+            }
+        }
+        return "visited=" + visited + " landmarks=" + landmarks;
     }
 
     private static String metadata(CharSequence input) {
