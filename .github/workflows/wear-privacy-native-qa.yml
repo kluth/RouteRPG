@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: 96dd5d5b1925abee4cb593e8f17d8fec1e518bb3
+      EXACT_QA: ea769d13a7b002f87dd6beae101017db502512a5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 96dd5d5b1925abee4cb593e8f17d8fec1e518bb3
+          ref: ea769d13a7b002f87dd6beae101017db502512a5
           persist-credentials: false
 
       - name: Require Linux KVM before building
@@ -157,6 +157,8 @@ jobs:
             timeout 10s "$adb" -s "$serial" shell am force-stop "$vendor_app" || return 1
             timeout 90s "$adb" -s "$serial" shell am instrument -w -e check large-font -e font "$label" "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation-$label.log" || return 1
             grep -Fx "INSTRUMENTATION_RESULT: effective_font_scale=$requested" "$d/instrumentation-$label.log" || return 1
+            grep -Fx 'INSTRUMENTATION_RESULT: input_target=DEBUG_APP_ACTIVE_FOCUSED_AND_BUTTON_REACHABLE' "$d/instrumentation-$label.log" || return 1
+            grep -Fx 'INSTRUMENTATION_RESULT: input_dispatch=TOUCHSCREEN_DOWN_UP_ACCEPTED' "$d/instrumentation-$label.log" || return 1
             grep -Fx 'INSTRUMENTATION_RESULT: privacy_large_font=PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE' "$d/instrumentation-$label.log" || return 1
             grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation-$label.log" || return 1
             if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation-$label.log"; then return 1; fi
