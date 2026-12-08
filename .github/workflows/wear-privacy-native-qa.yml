@@ -1,4 +1,4 @@
-name: Wear privacy recreation (isolated QA)
+name: Wear privacy large-font (isolated QA)
 
 on:
   push:
@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: 028622528c8e1f6102cc967f8e8962e0c3a66fc8
+      EXACT_QA: ae544700432dcbf427444f44b38cc9ff56612610
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 028622528c8e1f6102cc967f8e8962e0c3a66fc8
+          ref: ae544700432dcbf427444f44b38cc9ff56612610
           persist-credentials: false
 
       - name: Require Linux KVM before building
@@ -101,7 +101,7 @@ jobs:
           EOF
           "$d/sdk/emulator/emulator" -accel-check
 
-      - name: Boot only the fresh round Wear AVD and verify recreation
+      - name: Boot fresh round Wear AVD and verify large-font legibility
         shell: bash
         run: |
           set -euo pipefail
@@ -147,7 +147,9 @@ jobs:
           test "$(adb_table)" = "$serial device"
           timeout 30s "$adb" -s "$serial" install "$app"
           timeout 30s "$adb" -s "$serial" install "$test_apk"
-          timeout 90s "$adb" -s "$serial" shell am instrument -w "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation.log"
-          grep -Fx 'INSTRUMENTATION_RESULT: privacy_recreation=PASS_FIRST_COLLAPSED_EXPANDED_RECREATED_COLLAPSED' "$d/instrumentation.log"
+          timeout 10s "$adb" -s "$serial" shell settings put system font_scale 2.0
+          test "$(timeout 10s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')" = 2.0
+          timeout 90s "$adb" -s "$serial" shell am instrument -w -e check large-font "$vendor_test/app.kiloquest.wear.qa.PrivacyRecreationProbe" | tr -d '\r' | tee "$d/instrumentation.log"
+          grep -Fx 'INSTRUMENTATION_RESULT: privacy_large_font=PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE' "$d/instrumentation.log"
           grep -Fx 'INSTRUMENTATION_CODE: -1' "$d/instrumentation.log"
           if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|FAIL|FATAL EXCEPTION' "$d/instrumentation.log"; then exit 1; fi
