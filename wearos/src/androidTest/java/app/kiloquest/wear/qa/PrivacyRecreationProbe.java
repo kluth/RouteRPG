@@ -32,10 +32,12 @@ public final class PrivacyRecreationProbe extends Instrumentation {
     private static final String DEBUG_APP = "cloud.kluth.kiloquest.wear.debug";
 
     private boolean largeFont;
+    private float expectedFontScale;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         largeFont = arguments != null && "large-font".equals(arguments.getString("check"));
+        expectedFontScale = largeFont && "normal".equals(arguments.getString("font")) ? 1f : 1.24f;
         start();
     }
 
@@ -145,8 +147,9 @@ public final class PrivacyRecreationProbe extends Instrumentation {
             onMain(() -> {
                 var config = activity.getResources().getConfiguration();
                 require(config.isScreenRound(), "Expected the round configuration");
-                require(Math.abs(config.fontScale - 2f) < 0.01f, "Effective fontScale=" + config.fontScale);
                 result.putString("effective_font_scale", Float.toString(config.fontScale));
+                require(Math.abs(config.fontScale - expectedFontScale) < 0.001f,
+                    "Expected effective fontScale=" + expectedFontScale + " but was " + config.fontScale);
                 Panel p = panel(activity);
                 p.expect(false);
                 p.scroll.scrollTo(0, p.disclosure.getTop() + p.disclosure.getHeight()/2 - p.scroll.getHeight()/2);
