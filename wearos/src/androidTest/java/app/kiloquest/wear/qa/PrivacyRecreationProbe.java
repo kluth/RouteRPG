@@ -3,6 +3,8 @@ package app.kiloquest.wear.qa;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Instrumentation;
+import android.app.KeyguardManager;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -13,10 +15,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,11 +38,13 @@ public final class PrivacyRecreationProbe extends Instrumentation {
     private static final String DEBUG_APP = "cloud.kluth.kiloquest.wear.debug";
 
     private boolean largeFont;
+    private boolean windowDiagnosis;
     private float expectedFontScale;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         largeFont = arguments != null && "large-font".equals(arguments.getString("check"));
+        windowDiagnosis = arguments != null && "window-diagnosis".equals(arguments.getString("check"));
         expectedFontScale = largeFont && "normal".equals(arguments.getString("font")) ? 1f : 1.24f;
         start();
     }
@@ -46,13 +52,16 @@ public final class PrivacyRecreationProbe extends Instrumentation {
     @Override public void onStart() {
         Bundle status = new Bundle();
         status.putString("class", PrivacyRecreationProbe.class.getName());
-        status.putString("test", largeFont ? "disclosureTextAtLargeFont" : "characterizesOfflineDisclosureRecreation");
+        status.putString("test", windowDiagnosis ? "observeWearFocusWithoutInput" : largeFont ? "disclosureTextAtLargeFont" : "characterizesOfflineDisclosureRecreation");
         status.putInt("numtests", 1);
         status.putInt("current", 1);
         sendStatus(1, new Bundle(status));
         Bundle result = new Bundle();
         try {
-            if (largeFont) {
+            if (windowDiagnosis) {
+                observeWindow(result);
+                result.putString("privacy_focus_diagnosis", "CAPTURED_NO_INPUT_NOT_RENDER_ACCEPTANCE");
+            } else if (largeFont) {
                 checkLargeFont(result);
                 result.putString("privacy_large_font", "PASS_TOUCH_FULL_TEXT_RASTER_FINAL_LINE_BEFORE_PULSE");
             } else {
@@ -66,7 +75,7 @@ public final class PrivacyRecreationProbe extends Instrumentation {
             if (failure.getCause() != null) description += " <- " + failure.getCause();
             status.putString("stack", description);
             sendStatus(-2, status);
-            result.putString(largeFont ? "privacy_large_font" : "privacy_recreation", "FAIL");
+            result.putString(windowDiagnosis ? "privacy_focus_diagnosis" : largeFont ? "privacy_large_font" : "privacy_recreation", "FAIL");
             result.putString("reason", description);
             finish(Activity.RESULT_CANCELED, result);
         }
@@ -140,6 +149,65 @@ public final class PrivacyRecreationProbe extends Instrumentation {
                 if (!first.isDestroyed()) first.finish();
             });
         }
+    }
+
+    /** Observations only. This path does not send input or alter display/security state. */
+    private void observeWindow(Bundle result) {
+        Activity activity = launchPlanner();
+        UiAutomation ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        require(ui != null, "UiAutomation not available to the disposable test runner");
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        require(info != null, "UiAutomation service info missing");
+        int oldFlags = info.flags;
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        ui.setServiceInfo(info);
+        try {
+            var keyguard = activity.getSystemService(KeyguardManager.class);
+            var power = activity.getSystemService(PowerManager.class);
+            require(keyguard != null && power != null, "Platform diagnostic services are unavailable");
+            for (int i = 0; i < 3; i++) {
+                waitForIdleSync();
+                AtomicReference<String> appState = new AtomicReference<>();
+                onMain(() -> {
+                    var config = activity.getResources().getConfiguration();
+                    require(config.isScreenRound() && Math.abs(config.fontScale - 1.24f) < 0.001f,
+                        "Expected round AVD and effective font scale 1.24, observed " + config.fontScale);
+                    appState.set("appFocused=" + activity.hasWindowFocus()
+                        + " appWindowVisibility=" + activity.getWindow().getDecorView().getWindowVisibility()
+                        + " fontScale=" + config.fontScale);
+                });
+                AccessibilityNodeInfo active = ui.getRootInActiveWindow();
+                StringBuilder windows = new StringBuilder();
+                for (AccessibilityWindowInfo window : ui.getWindows()) {
+                    if (!window.isActive() && !window.isFocused()) continue;
+                    AccessibilityNodeInfo root = window.getRoot();
+                    windows.append(" [type=").append(window.getType())
+                        .append(" title=").append(metadata(window.getTitle()))
+                        .append(" rootPackage=").append(metadata(root == null ? null : root.getPackageName()))
+                        .append(" rootClass=").append(metadata(root == null ? null : root.getClassName()))
+                        .append(" active=").append(window.isActive())
+                        .append(" focused=").append(window.isFocused()).append(']');
+                }
+                result.putString("focus_sample_" + (i + 1), appState.get()
+                    + " interactive=" + power.isInteractive()
+                    + " keyguardLocked=" + keyguard.isKeyguardLocked()
+                    + " deviceLocked=" + keyguard.isDeviceLocked()
+                    + " deviceSecure=" + keyguard.isDeviceSecure()
+                    + " activePackage=" + metadata(active == null ? null : active.getPackageName())
+                    + " windows=" + windows);
+                if (i < 2) SystemClock.sleep(1_500);
+            }
+        } finally {
+            info.flags = oldFlags;
+            ui.setServiceInfo(info);
+            onMain(activity::finish);
+        }
+    }
+
+    private static String metadata(CharSequence input) {
+        if (input == null) return "<none>";
+        String clean = input.toString().replaceAll("\\p{Cntrl}", " ");
+        return clean.substring(0, Math.min(120, clean.length()));
     }
 
     private void checkLargeFont(Bundle result) {
