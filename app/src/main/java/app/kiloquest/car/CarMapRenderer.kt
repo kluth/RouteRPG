@@ -5,10 +5,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.Surface
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import app.kiloquest.NavController
+import app.kiloquest.UiState
 import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.SpeedProfile
 import kotlin.math.cos
@@ -21,6 +23,7 @@ import kotlin.math.max
 class CarMapRenderer(private val nav: NavController) {
     private var surface: Surface? = null
     private var visible = Rect()
+    private var lastQualifiedCenter: LatLon? = null
 
     private val bg = Paint().apply { color = Color.rgb(30, 34, 40) }
     private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -40,18 +43,23 @@ class CarMapRenderer(private val nav: NavController) {
 
     val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(c: SurfaceContainer) { surface = c.surface; redraw() }
-        override fun onSurfaceDestroyed(c: SurfaceContainer) { surface = null }
+        override fun onSurfaceDestroyed(c: SurfaceContainer) {
+            surface = null
+            lastQualifiedCenter = null
+        }
         override fun onVisibleAreaChanged(r: Rect) { visible = r; redraw() }
     }
 
     fun redraw() {
+        val st = nav.state.value
+        if (!st.navigating) lastQualifiedCenter = null
         val s = surface?.takeIf { it.isValid } ?: return
         val canvas: Canvas = runCatching { s.lockCanvas(null) }.getOrNull() ?: return
-        try { draw(canvas) } finally { s.unlockCanvasAndPost(canvas) }
+        try { draw(canvas, st) } finally { s.unlockCanvasAndPost(canvas) }
     }
 
     /** Tempolimit (oben links im sichtbaren Bereich) und Spurpfeile (unten Mitte). */
-    private fun drawAssist(canvas: Canvas, area: Rect, st: app.kiloquest.UiState) {
+    private fun drawAssist(canvas: Canvas, area: Rect, st: UiState) {
         val limit = st.speedLimit
         if (st.navigating && limit != null) {
             val unlimited = limit >= SpeedProfile.UNLIMITED
@@ -75,18 +83,23 @@ class CarMapRenderer(private val nav: NavController) {
         }
     }
 
-    private fun draw(canvas: Canvas) {
+    private fun draw(canvas: Canvas, st: UiState) {
         canvas.drawPaint(bg)
-        val st = nav.state.value
         val line = st.route?.line?.points
-        val pos = st.position
-        val w = canvas.width.toFloat()
-        val h = canvas.height.toFloat()
+        val qualifiedPosition = if (st.navigating) st.cameraFix
+            ?.takeIf { it.isUsable(SystemClock.elapsedRealtimeNanos()) }?.position else null
+        if (qualifiedPosition != null) lastQualifiedCenter = qualifiedPosition
+        val pos = if (st.navigating) qualifiedPosition else st.position
         val area = if (visible.isEmpty) Rect(0, 0, canvas.width, canvas.height) else visible
         val cx = area.exactCenterX()
         val cy = area.exactCenterY()
 
-        val center: LatLon = pos ?: line?.firstOrNull() ?: return
+        val center = if (st.navigating) lastQualifiedCenter else pos ?: line?.firstOrNull()
+        if (center == null) {
+            // Lane and speed-limit indicators do not depend on map projection.
+            drawAssist(canvas, area, st)
+            return
+        }
         // Massstab: waehrend Navigation ca. 600 m Radius, sonst Route einpassen
         val metersPerDegLat = 111_195.0
         val metersPerDegLon = metersPerDegLat * cos(Math.toRadians(center.lat))
