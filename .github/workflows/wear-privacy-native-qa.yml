@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
-      EXACT_QA: 19a82c5e493cf988f5aac4c8e15b7fc26c472d1b
+      EXACT_QA: 028622528c8e1f6102cc967f8e8962e0c3a66fc8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 19a82c5e493cf988f5aac4c8e15b7fc26c472d1b
+          ref: 028622528c8e1f6102cc967f8e8962e0c3a66fc8
           persist-credentials: false
 
       - name: Require Linux KVM before building
