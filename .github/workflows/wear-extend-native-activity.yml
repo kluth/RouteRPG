@@ -57,14 +57,18 @@ jobs:
             git show "c38120e5578568e88275613d3ed844ee0445276f:$f" | cmp - "$f"
           done
           ./gradlew --no-daemon -p wearos assembleDebug assembleDebugAndroidTest
-          cp wearos/build/outputs/apk/debug/wearos-debug.apk "$RUNNER_TEMP/candidate.apk"
-          cp wearos/build/outputs/apk/androidTest/debug/wearos-debug-androidTest.apk "$RUNNER_TEMP/qa-test.apk"
+          shopt -s nullglob
+          app=(wearos/build/outputs/apk/debug/*.apk)
+          test_apk=(wearos/build/outputs/apk/androidTest/debug/*.apk)
+          [[ ${#app[@]} == 1 && ${#test_apk[@]} == 1 ]]
+          cp "${app[0]}" "$RUNNER_TEMP/candidate.apk"
+          cp "${test_apk[0]}" "$RUNNER_TEMP/qa-test.apk"
           for name in WearActivity PausePlan; do
             f="wearos/src/main/java/app/kiloquest/wear/$name.java"
             git show "68b044520a8d114f44c368198e84380199e873a1:$f" > "$f"
           done
           ./gradlew --no-daemon -p wearos assembleDebug
-          cp wearos/build/outputs/apk/debug/wearos-debug.apk "$RUNNER_TEMP/baseline.apk"
+          cp "${app[0]}" "$RUNNER_TEMP/baseline.apk"
           sha256sum "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/qa-test.apk" "$RUNNER_TEMP/baseline.apk"
       - name: Exercise actual Wear Activity on the API 35 test VM
         timeout-minutes: 7
@@ -120,7 +124,11 @@ jobs:
           grep -Ex 'OK \(3 tests\)[[:space:]]*' "$RUNNER_TEMP/wear-extend-tests.log"
           "$adb" -s emulator-5554 shell am force-stop "$pkg"
           "$adb" -s emulator-5554 install -r -t "$RUNNER_TEMP/baseline.apk"
+          set +e
           timeout 85 "$adb" -s emulator-5554 shell am instrument -w -e class "$cls#activePauseWithFutureStartCannotExtend" "$runner" | tee "$RUNNER_TEMP/wear-baseline-tests.log"
+          baseline_rc=${PIPESTATUS[0]}
+          set -e
+          [[ "$baseline_rc" == 0 || "$baseline_rc" == 1 ]]
           grep -F 'Future start must hide Extend expected:<8> but was:<0>' "$RUNNER_TEMP/wear-baseline-tests.log"
-          grep -F 'Tests run: 1,  Failures: 1' "$RUNNER_TEMP/wear-baseline-tests.log"
+          grep -Ex 'Tests run: 1,[[:space:]]+Failures: 1[[:space:]]*' "$RUNNER_TEMP/wear-baseline-tests.log"
           echo WEAR_NATIVE_ACTIVITY_BASELINE_FAILS_ON_VISIBILITY_AS_EXPECTED
