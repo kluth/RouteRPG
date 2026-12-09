@@ -6,6 +6,9 @@ dependencies {
     implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.3.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 val wearResources = layout.buildDirectory.dir("generated/wear-res")
@@ -26,6 +29,7 @@ android {
     }
     defaultConfig {
         applicationId = "cloud.kluth.kiloquest"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 30
         targetSdk = 36
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 20
