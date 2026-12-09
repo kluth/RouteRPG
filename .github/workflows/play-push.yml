@@ -133,11 +133,13 @@ jobs:
           access_token_lifetime: 900s
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
       - name: Verify the Core credential without uploading
+        id: core_preflight
         if: vars.PLAY_CORE_PREFLIGHT == 'true' && vars.PLAY_CORE_ENABLED != 'true'
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 tools/play-ci/publish.py --preflight
       - name: Publish only to the matching Core Test
+        id: core_publish
         if: vars.PLAY_CORE_ENABLED == 'true'
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
@@ -154,6 +156,36 @@ jobs:
           path: ${{ runner.temp }}/core-proof.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Summarize Core Test status
+        if: always()
+        env:
+          PLATFORM: ${{ needs.package.outputs.platform }}
+          CODE: ${{ needs.package.outputs.code }}
+          PREFLIGHT: ${{ steps.core_preflight.outcome }}
+          PUBLISH: ${{ steps.core_publish.outcome }}
+        run: |
+          case "$PLATFORM" in
+            phone) track=internal ;;
+            wear) track=wear:internal ;;
+            *) track=unknown ;;
+          esac
+          case "$PUBLISH" in
+            success) result='Play-Track abgeschlossen und nachgeprüft; Verteilung separat.' ;;
+            failure|cancelled) result='Veröffentlichung nicht bestätigt; Play-Track vor erneutem Versuch prüfen.' ;;
+            *)
+              case "$PREFLIGHT" in
+                success) result='Lesender Play-Zugriff geprüft; kein Upload.' ;;
+                failure|cancelled) result='Play-Leseprüfung nicht bestätigt; kein Upload.' ;;
+                *) result='Play-Veröffentlichung übersprungen; kein Upload.' ;;
+              esac
+              ;;
+          esac
+          {
+            printf '### Core Test\n\n'
+            printf 'Plattform: %s · Track: %s · Versionscode: %s\n\n' "$PLATFORM" "$track" "$CODE"
+            printf '%s\n' "$result"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   production-proof:
     if: github.ref == 'refs/heads/release/production'
