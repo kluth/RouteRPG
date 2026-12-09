@@ -66,4 +66,17 @@ class CompanionAttemptTest {
             assertNull(companionMac(invalid))
         }
     }
+
+    @Test fun addressOnlyResultMustMatchKnownCallbackAssociationId() {
+        fun finishWith(live: CompanionPeer): String? {
+            val gate = CompanionAttempt { 91L }
+            val token = requireNotNull(gate.begin())
+            assertTrue(gate.issueChooser(token))
+            gate.recordCreated(token, a)
+            return gate.finish(token, true, a.copy(associationId = null)) { listOf(live) }
+        }
+        assertNull(finishWith(a.copy(associationId = 99)))
+        assertNull(finishWith(a.copy(associationId = null)))
+        assertEquals(a.address, finishWith(a))
+    }
 }
