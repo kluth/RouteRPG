@@ -32,6 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phone-zoom-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           image='system-images;android-35;google_apis;x86_64'
           "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-36' 'build-tools;35.0.0' "$image"
           sed -n -E 's/^Pkg.Revision[[:blank:]]*=[[:blank:]]*([0-9]+)(\.0+)*[[:blank:]]*$/\1/p' "$sdk/system-images/android-35/google_apis/x86_64/source.properties" | grep -Fx 9
@@ -40,7 +42,10 @@ jobs:
           "$sdk/emulator/emulator" -accel-check
           sudo -n apt-get update -qq
           sudo -n apt-get install -y --no-install-recommends libpulse0
+          mkdir -p "$ANDROID_AVD_HOME"
           "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name phone-zoom-qa --package "$image" <<< no
+          test -s "$ANDROID_AVD_HOME/phone-zoom-qa.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx phone-zoom-qa
       - name: Build unsigned QA app and instrumentation
         timeout-minutes: 10
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
@@ -50,6 +55,10 @@ jobs:
         run: |
           set -euo pipefail
           sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phone-zoom-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          test -s "$ANDROID_AVD_HOME/phone-zoom-qa.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx phone-zoom-qa
           adb="$sdk/platform-tools/adb"
           "$adb" start-server
           "$sdk/emulator/emulator" -avd phone-zoom-qa -port 5554 -accel on -gpu swiftshader -no-window -no-snapshot -no-boot-anim -no-audio >"$RUNNER_TEMP/phone-zoom-emulator.log" 2>&1 &
