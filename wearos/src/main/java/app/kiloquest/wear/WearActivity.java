@@ -488,8 +488,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private static boolean canExtend(long end, long startedAt, long now, boolean isBreak) {
-        return isBreak && startedAt > 0 && end > now
-            && end - startedAt <= MAX_BREAK_MS - EXTEND_MS;
+        return PausePlan.canExtendBreak(end, startedAt, now, isBreak, MAX_BREAK_MS, EXTEND_MS);
     }
 
     private void extend() {
