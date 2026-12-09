@@ -1,6 +1,8 @@
 package app.kiloquest.link
 
 import android.app.Application
+import app.kiloquest.isDiagnosticBuild
+import app.kiloquest.DiagnosticEvent
 import app.kiloquest.DeviceAudience
 import app.kiloquest.KiloQuestApp
 import app.kiloquest.KeepAliveService
@@ -182,6 +184,8 @@ class LinkController(private val app: Application, private val nav: NavControlle
     // --- BtHost.Callback (Threads: IO -> auf Main wechseln)
 
     override fun onConnected(peer: BtHost.Peer) {
+        if (isDiagnosticBuild && roster.device(peer.address)?.role == Role.COPILOT)
+            (app as? KiloQuestApp)?.diagnostics?.record(DiagnosticEvent.LINK_CONNECTED)
         scope.launch {
             if (!canHost() || !host.isCurrent(peer)) return@launch
             pendingPeers[peer.address]?.takeIf { it !== peer }?.let(::dropPending)
@@ -190,6 +194,8 @@ class LinkController(private val app: Application, private val nav: NavControlle
     }
 
     override fun onDisconnected(peer: BtHost.Peer) {
+        if (isDiagnosticBuild && roster.device(peer.address)?.role == Role.COPILOT)
+            (app as? KiloQuestApp)?.diagnostics?.record(DiagnosticEvent.LINK_DISCONNECTED)
         scope.launch {
             dropPending(peer)
             if (host.welcomedPeer(peer.address) == null) clearDelivery(peer.address)

@@ -7,6 +7,13 @@ plugins {
 }
 
 val playApplicationId = providers.gradleProperty("playApplicationId").orNull
+val privateDiagnostics = providers.gradleProperty("privateDiagnostics").orNull == "true"
+val coreDiagnostics = providers.gradleProperty("coreDiagnostics").orNull == "true"
+require(!coreDiagnostics || (!privateDiagnostics && playApplicationId == "cloud.kluth.kiloquest")) {
+    "Core diagnostics require this app's Play ID and cannot coexist with private recording."
+}
+
+require(!privateDiagnostics || playApplicationId == null) { "Private diagnostics cannot target Play." }
 require(playApplicationId == null || playApplicationId == "cloud.kluth.kiloquest") {
     "Unexpected Play application ID: $playApplicationId"
 }
@@ -26,6 +33,8 @@ android {
 
     defaultConfig {
         applicationId = playApplicationId ?: "app.kiloquest"
+        manifestPlaceholders["appDisplayLabel"] = "@string/app_name"
+        manifestPlaceholders["diagnosticProviderEnabled"] = "false"
         minSdk = 26
         targetSdk = 36
         // Release: -PversionCode=N -PversionName=x.y.z (Play verlangt je Upload einen hoeheren versionCode)
@@ -36,6 +45,8 @@ android {
         buildConfigField("String", "VALHALLA_URL", "\"${local.getProperty("valhalla.url", "")}\"")
         // Tokens remain blank in all release variants, even with -PembedToken=true.
         buildConfigField("String", "VALHALLA_TOKEN", "\"\"")
+        buildConfigField("boolean", "PRIVATE_DIAGNOSTICS", "false")
+        buildConfigField("boolean", "CORE_DIAGNOSTICS", "false")
     }
 
     // Upload-Schluessel NIE ins Repo: nur aus Umgebungsvariablen (siehe docs/release/PLAY_TEST.md). Ohne sie entsteht ein unsigniertes Release.
@@ -52,9 +63,26 @@ android {
     }
     buildTypes {
         debug {
+            if (coreDiagnostics) {
+                applicationIdSuffix = ".coreqa"
+                versionNameSuffix = "-coreqa"
+                buildConfigField("boolean", "CORE_DIAGNOSTICS", "true")
+                manifestPlaceholders["diagnosticProviderEnabled"] = "true"
+            }
+            if (privateDiagnostics) {
+                applicationIdSuffix = ".diagnostics"
+                manifestPlaceholders["diagnosticProviderEnabled"] = "true"
+                manifestPlaceholders["appDisplayLabel"] = "@string/diag_app_name"
+                versionNameSuffix = "-diagnostics"
+                buildConfigField("boolean", "PRIVATE_DIAGNOSTICS", "true")
+            }
             buildConfigField("String", "VALHALLA_TOKEN", "\"$developmentToken\"")
         }
         release {
+            if (coreDiagnostics) {
+                buildConfigField("boolean", "CORE_DIAGNOSTICS", "true")
+                manifestPlaceholders["diagnosticProviderEnabled"] = "true"
+            }
             if (!keystorePath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

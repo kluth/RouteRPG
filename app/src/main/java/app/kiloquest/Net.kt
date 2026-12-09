@@ -40,11 +40,15 @@ private suspend fun http(
                 c.outputStream.use { it.write(body.toByteArray()) }
             }
             val code = c.responseCode
+            if (isDiagnosticBuild) DiagnosticHooks.record(DiagnosticHooks.forResponse(code))
             val stream = if (code in 200..299) c.inputStream else c.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("HTTP $code: ${text.take(200)}")
             check(AppNetwork.requests.finish(cancel)) { "Online navigation was disabled during the request" }
             text
+        } catch (failure: java.io.IOException) {
+            if (isDiagnosticBuild) DiagnosticHooks.record(DiagnosticHooks.forIo(failure))
+            throw failure
         } finally {
             AppNetwork.requests.finish(cancel)
             c.disconnect()

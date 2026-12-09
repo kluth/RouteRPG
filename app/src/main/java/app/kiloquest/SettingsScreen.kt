@@ -102,7 +102,7 @@ private fun SettingsDestination(page: SettingsPage, onSelect: (SettingsPage) -> 
 
 internal const val PRIVACY_POLICY_URL = "https://kluth.github.io/RouteRPG/datenschutz/"
 
-private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OFFLINE, RECENTS, MEMORY, RESET, PRIVACY, LICENSES, SERVER, POWER, STORAGE, VOICE_HELP, APP_ICON, NAMES, SELFTEST, VOICE_SERVER, VOICE_WARN }
+private enum class Dlg { NONE, CAMERAS, CORRIDOR, DAILY, THEME, AGE, PLAYERS, OFFLINE, RECENTS, MEMORY, RESET, PRIVACY, LICENSES, SERVER, POWER, STORAGE, VOICE_HELP, APP_ICON, NAMES, SELFTEST, DIAGNOSTIC_SESSION, VOICE_SERVER, VOICE_WARN }
 
 /** Einstellungen: alles, was sich dauerhaft einstellen laesst, mit Abfragen vor dem Loeschen. */
 @Composable
@@ -323,6 +323,11 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                     SettingsPage.HELP -> {
                         SettingsSection(stringResource(R.string.settings_diagnostics)) {
                             SettingRow(stringResource(R.string.set_selftest), stringResource(R.string.set_selftest_hint)) { dialog = Dlg.SELFTEST }
+                            if (isDiagnosticBuild && !state.navigating &&
+                                (ctx.applicationContext as? KiloQuestApp)?.canRecordDiagnostics() == true) {
+                                SettingDivider()
+                                SettingRow(stringResource(R.string.diag_title)) { dialog = Dlg.DIAGNOSTIC_SESSION }
+                            }
                             SettingDivider()
                             SettingRow(stringResource(R.string.set_version), value = versionName(ctx)) { }
                             SettingDivider()
@@ -338,6 +343,9 @@ fun SettingsScreen(state: UiState, nav: NavController) {
     val close = stringResource(R.string.dlg_close)
     when (dialog) {
         Dlg.NONE -> Unit
+        Dlg.DIAGNOSTIC_SESSION -> (ctx.applicationContext as? KiloQuestApp)?.let {
+            DiagnosticDialog(it, !state.navigating) { dialog = Dlg.NONE }
+        }.let { Unit }
         Dlg.CORRIDOR -> ChoiceDialog(
             stringResource(R.string.set_toilet_corridor),
             listOf(

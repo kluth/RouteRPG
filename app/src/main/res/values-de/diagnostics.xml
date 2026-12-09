@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_app_name">Kilo Quest Diagnose</string>
+    <string name="diag_title">Testsitzung</string>
+    <string name="diag_idle">Nur im privaten Test und im Stand starten. Technische Ereignisse bleiben bis zum Teilen auf diesem Gerät. Nur für diese Sitzung aktivieren.</string>
+    <string name="diag_capture_travel">Reisedaten aufzeichnen (Ziel, Route und GPS-Verlauf)</string>
+    <string name="diag_recording">Aufzeichnung läuft bis zum Beenden. Ein App-Neustart verwirft die Aufzeichnung.</string>
+    <string name="diag_done">Bericht vor dem Öffnen der E-Mail prüfen. Die gewählte E-Mail-App kann den Entwurf synchronisieren. Technische Kopie ohne Reisedaten. Der Bericht ist höchstens 24 Stunden in der App verfügbar.</string>
+    <string name="diag_attach_travel">Reisedaten an diese private E-Mail anhängen</string>
+    <string name="diag_preview">Bericht ansehen</string>
+    <string name="diag_recipient">Private Empfängeradresse</string>
+    <string name="diag_mail_error">Entwurf konnte nicht geöffnet werden. Prüfe, ob eine E-Mail-App vorhanden ist und der Bericht noch verfügbar ist.</string>
+    <string name="diag_public_copy">Technische Zusammenfassung kopieren</string>
+    <string name="diag_delete">Bericht vom Gerät löschen</string>
+    <string name="diag_start">Aufzeichnung starten</string>
+    <string name="diag_stop">Aufzeichnung beenden</string>
+    <string name="diag_send_draft">Privaten E-Mail-Entwurf öffnen</string>
+    <string name="diag_mail_subject">Kilo Quest: Bericht zur privaten Testsitzung</string>
+    <string name="diag_mail_text">Privater Diagnosebericht im Anhang. Bitte nicht weiterleiten oder öffentlich posten.</string>
+</resources>
+

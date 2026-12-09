@@ -566,6 +566,10 @@ class NavController(private val app: Application) : KidsActions {
         calculateRoute()
     }
 
+    private fun diagnostic(e: DiagnosticEvent) {
+        if (isDiagnosticBuild) (app as? KiloQuestApp)?.diagnostics?.record(e)
+    }
+
     /** Zuletzt gewaehlte Ziele (auch fuer die Suche im Auto, ohne Tippen). */
     private fun loadRecents(): List<Place> = runCatching {
         val arr = org.json.JSONArray(prefs.getString("recents", "[]"))
@@ -594,10 +598,14 @@ class NavController(private val app: Application) : KidsActions {
             _state.update { it.copy(error = R.string.error_no_server) }
             return
         }
+        diagnostic(DiagnosticEvent.ROUTE_REQUEST)
         scope.launch {
             _state.update { it.copy(busy = true, error = null) }
             runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
                 val route = loaded.route
+                diagnostic(DiagnosticEvent.ROUTE_READY)
+                if (BuildConfig.PRIVATE_DIAGNOSTICS)
+                    (app as? KiloQuestApp)?.diagnostics?.route(from, dest.position, dest.name, route.line.points)
                 installRoute(loaded)
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
                 if (adventure == null || !_state.value.navigating) newAdventure(route)
@@ -607,6 +615,7 @@ class NavController(private val app: Application) : KidsActions {
                 scope.launch { refreshWeather(announce = false) }
                 if (autoStartAfterRoute) { autoStartAfterRoute = false; startNavigation() }
             }.onFailure {
+                diagnostic(DiagnosticEvent.ROUTE_FAILED)
                 autoStartAfterRoute = false
                 _state.update { it.copy(busy = false, error = R.string.error_route) }
             }
@@ -862,6 +871,7 @@ class NavController(private val app: Application) : KidsActions {
 
     fun startNavigation() {
         if (_state.value.route == null) return
+        diagnostic(DiagnosticEvent.NAV_START)
         _state.update { it.copy(navigating = true) }
         logDiary(DiaryKind.TRIP_START, _state.value.destination?.name.orEmpty())
         photoPrompter.start(System.currentTimeMillis())
@@ -897,6 +907,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopNavigation() {
+        if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
                 navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null,
@@ -933,6 +944,14 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun onLocation(loc: Location) {
         if (!AppNetwork.allowed) return
+        if (isDiagnosticBuild) {
+            val age = android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos
+            val qualified = loc.elapsedRealtimeNanos > 0 && age in 0..10_000_000_000L &&
+                loc.hasAccuracy() && loc.accuracy in 0f..50f
+            val logger = (app as? KiloQuestApp)?.diagnostics
+            if (BuildConfig.PRIVATE_DIAGNOSTICS) logger?.gps(qualified, loc.latitude, loc.longitude)
+            else logger?.gpsQuality(qualified)
+        }
         val pos = LatLon(loc.latitude, loc.longitude)
         _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
         val eng = engine ?: return
@@ -1901,6 +1920,9 @@ class NavController(private val app: Application) : KidsActions {
         val label = spotLabel(spot)
         scope.launch {
             runCatching { loadRoute(pos, dest.position, emptyList(), via = spot.position) }.onSuccess { loaded ->
+                if (BuildConfig.PRIVATE_DIAGNOSTICS)
+                    (app as? KiloQuestApp)?.diagnostics?.route(pos, dest.position, dest.name,
+                        loaded.route.line.points, listOf(spot.position))
                 val wasNavigating = _state.value.navigating
                 val along = _state.value.guidance?.alongMeters ?: 0.0
                 installRoute(loaded)
@@ -2440,10 +2462,12 @@ class NavController(private val app: Application) : KidsActions {
 
     fun acceptBreak() {
         val p = _state.value.breakProposal ?: return
+        diagnostic(DiagnosticEvent.BREAK_ACCEPTED)
         _state.update { it.copy(breakProposal = null, breakTarget = p.stop, breakAheadMeters = p.aheadMeters) }
     }
 
     fun laterBreak() {
+        diagnostic(DiagnosticEvent.BREAK_DEFERRED)
         breakPlanner.snooze()
         _state.update { it.copy(breakProposal = null) }
     }
@@ -2635,8 +2659,13 @@ class NavController(private val app: Application) : KidsActions {
     fun loadPack(id: String) {
         scope.launch {
             val p = withContext(Dispatchers.IO) { packStore.load(id) }
-            if (p == null) { _state.update { it.copy(error = R.string.pack_load_failed) }; return@launch }
+            if (p == null) {
+                diagnostic(DiagnosticEvent.PACK_MISSING)
+                _state.update { it.copy(error = R.string.pack_load_failed) }
+                return@launch
+            }
             val route = OfflinePackCodec.route(p)
+            diagnostic(DiagnosticEvent.PACK_OPENED)
             installRoute(LoadedRoute(route, OfflinePackCodec.lanes(p)))
             speedProfile = OfflinePackCodec.speedProfile(p)
             countryTimeline = OfflinePackCodec.countryTimeline(p)
@@ -2818,6 +2847,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Navigationsansage: hat Vorrang und unterbricht Quest-Ansagen. */
     private fun speak(text: String) {
         if (!_state.value.settings.naviVoice) return
+        diagnostic(DiagnosticEvent.NAV_VOICE_REQUESTED)
         kiloClips.stop() // Navigationsansagen haben Vorrang vor Kilos Aufnahmen
         if (foreignActive) endForeign()
         arbiter.navSpoken(System.currentTimeMillis())

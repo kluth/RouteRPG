@@ -92,6 +92,15 @@ private const val INCIDENT_LAYER = "incident-layer"
 class MainActivity : ComponentActivity() {
     private val vm: NavController by lazy { (application as KiloQuestApp).nav }
 
+    override fun onStart() {
+        super.onStart()
+        if (isDiagnosticBuild) (application as KiloQuestApp).diagnostics.record(DiagnosticEvent.APP_FOREGROUND)
+    }
+    override fun onStop() {
+        if (isDiagnosticBuild) (application as KiloQuestApp).diagnostics.record(DiagnosticEvent.APP_BACKGROUND)
+        super.onStop()
+    }
+
     /** Intents von Gemini/Assistant (Navigation, Suche, Aktionen) und `kiloquest://cmd/...` an die App weitergeben. */
     private fun deliverIntent(i: android.content.Intent?) {
         val data = i?.dataString ?: return
@@ -554,6 +563,9 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
 
     val mapView = remember {
         MapView(context).apply {
+            if (isDiagnosticBuild) {
+                addOnDidFailLoadingMapListener { DiagnosticHooks.record(DiagnosticEvent.PHONE_MAP_FAILED) }
+            }
             // Die Karte darf den Fokus nicht an sich ziehen, sonst laesst sich das Suchfeld nicht aktivieren
             isFocusable = false
             isFocusableInTouchMode = false
@@ -561,6 +573,7 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
             getMapAsync { m ->
                 map = m
                 m.setStyle(STYLE_URL) { style ->
+                    if (isDiagnosticBuild) DiagnosticHooks.record(DiagnosticEvent.PHONE_MAP_READY)
                     style.addSource(GeoJsonSource(ROUTE_SOURCE))
                     style.addLayer(
                         LineLayer(ROUTE_LAYER, ROUTE_SOURCE).withProperties(

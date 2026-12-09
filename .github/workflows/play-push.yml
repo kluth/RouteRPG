@@ -58,7 +58,7 @@ jobs:
             java -cp "$dir" app.kiloquest.wear.PausePlanTest
             ./gradlew -p wearos assembleDebug lintDebug testDebugUnitTest
           else
-            ./gradlew :game-engine:test :nav-core:test :link-core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+            ./gradlew :game-engine:test :nav-core:test :link-core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest -PcoreDiagnostics=true -PplayApplicationId=cloud.kluth.kiloquest
           fi
       - name: Sign release bundle
         shell: bash
@@ -84,7 +84,7 @@ jobs:
             jarsigner -keystore "$KILO_KEYSTORE_FILE" -storepass:env KILO_KEYSTORE_PASSWORD -keypass:env KILO_KEY_PASSWORD \
               -signedjar "$RUNNER_TEMP/kiloquest.aab" "${unsigned[0]}" "$KILO_KEY_ALIAS"
           else
-            ./gradlew :app:bundleRelease -PplayApplicationId=cloud.kluth.kiloquest "-PversionCode=$PLAY_VERSION_CODE" "-PversionName=$PLAY_VERSION_NAME"
+            ./gradlew :app:bundleRelease -PcoreDiagnostics=true -PplayApplicationId=cloud.kluth.kiloquest "-PversionCode=$PLAY_VERSION_CODE" "-PversionName=$PLAY_VERSION_NAME"
             cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/kiloquest.aab"
           fi
       - name: Verify certificate, package, version and form factor
@@ -145,8 +145,10 @@ jobs:
           CODE: ${{ needs.package.outputs.code }}
           VERSION: ${{ needs.package.outputs.name }}
         run: python3 tools/play-ci/publish.py --bundle "$RUNNER_TEMP/play/kiloquest.aab" --proof "$RUNNER_TEMP/core-proof.json" --version-code "$CODE" --version-name "$VERSION"
+      # Technical diagnostics bundles for the phone are internal only. Do not emit
+      # the promotion proof required by the separate production workflow.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: vars.PLAY_CORE_ENABLED == 'true'
+        if: vars.PLAY_CORE_ENABLED == 'true' && needs.package.outputs.platform != 'phone'
         with:
           name: core-proof-${{ github.sha }}
           path: ${{ runner.temp }}/core-proof.json

@@ -11,6 +11,8 @@ import androidx.car.app.model.MessageTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import app.kiloquest.isDiagnosticBuild
+import app.kiloquest.DiagnosticEvent
 import app.kiloquest.KiloQuestApp
 import app.kiloquest.R
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ class KiloQuestSession : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
         access.begin()
         if (!access.isOnline) return OfflineCarScreen(carContext)
+        if (isDiagnosticBuild) app.diagnostics.record(DiagnosticEvent.AUTO_CONNECTED)
         val nav = app.nav
         onNewIntent(intent)
         if (nav.hasLocationPermission()) nav.startLocationUpdates()
@@ -54,6 +57,7 @@ class KiloQuestSession : Session() {
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                if (isDiagnosticBuild) app.diagnostics.record(DiagnosticEvent.AUTO_DISCONNECTED)
                 access.revoke()
                 closeSurface()
             }

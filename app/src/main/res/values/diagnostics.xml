@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diag_app_name">Kilo Quest Diagnostics</string>
+    <string name="diag_title">Test session</string>
+    <string name="diag_idle">Start only for private testing while parked. Technical events stay on this device until you share them. Enable for this session only.</string>
+    <string name="diag_capture_travel">Record travel data (destination, route and GPS trace)</string>
+    <string name="diag_recording">Recording continues until stopped. Restarting the app discards the recording.</string>
+    <string name="diag_done">Review the report before opening an email draft. The selected email app may sync the draft. The technical copy never includes travel data. The report is available in this app for up to 24 hours.</string>
+    <string name="diag_attach_travel">Attach travel data to this private email</string>
+    <string name="diag_preview">Preview report</string>
+    <string name="diag_recipient">Private recipient email</string>
+    <string name="diag_mail_error">Could not open the draft. Check that you have an email app and the report is still available.</string>
+    <string name="diag_public_copy">Copy technical summary</string>
+    <string name="diag_delete">Delete report from this device</string>
+    <string name="diag_start">Start recording</string>
+    <string name="diag_stop">Stop recording</string>
+    <string name="diag_send_draft">Open private email draft</string>
+    <string name="diag_mail_subject">Kilo Quest: private test session report</string>
+    <string name="diag_mail_text">Private diagnostic report attached. Do not forward or post publicly.</string>
+</resources>
+

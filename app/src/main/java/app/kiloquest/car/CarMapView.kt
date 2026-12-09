@@ -1,5 +1,9 @@
 package app.kiloquest.car
 
+import app.kiloquest.DiagnosticEvent
+import app.kiloquest.DiagnosticHooks
+import app.kiloquest.isDiagnosticBuild
+
 import android.app.Presentation
 import android.graphics.Color
 import android.graphics.Rect
@@ -144,6 +148,9 @@ class CarMapView(
                 onCreate(null)
                 onStart()
                 onResume()
+                if (isDiagnosticBuild) {
+                    addOnDidFailLoadingMapListener { if (canRender()) DiagnosticHooks.record(DiagnosticEvent.AUTO_MAP_FAILED) }
+                }
                 getMapAsync { m ->
                     if (canRender() && mapView === this) {
                         map = m
@@ -233,6 +240,7 @@ class CarMapView(
         val dark = carContext.isDarkMode
         m.setStyle(url) { style ->
             if (!canRender() || map !== m) return@setStyle
+            if (isDiagnosticBuild) DiagnosticHooks.record(DiagnosticEvent.AUTO_MAP_READY)
             style.addSource(GeoJsonSource("route"))
             style.addLayer(
                 LineLayer("route-casing", "route").withProperties(
