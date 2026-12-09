@@ -202,21 +202,26 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                             SettingSwitch(stringResource(R.string.set_composed_nav), stringResource(R.string.set_composed_nav_hint), s.composedNavVoice) { v -> nav.updateSettings { it.copy(composedNavVoice = v) } }
                             SettingDivider()
                             SettingSwitch(stringResource(R.string.set_kilo_voice), stringResource(R.string.set_kilo_voice_hint), s.kiloVoice) { v -> nav.updateSettings { it.copy(kiloVoice = v) } }
-                            SettingDivider()
-                            val status = stringResource(if (voiceProvider.configured) R.string.set_server_hint_ok else R.string.set_server_hint_missing)
-                            val note = if (voiceProvider.selected == VoiceProvider.ELEVENLABS) voiceProvider.elevenDescription
-                                else voiceProvider.customDescription
-                            SettingRow(
-                                stringResource(R.string.set_voice_server),
-                                listOf(status, note).filter(String::isNotBlank).joinToString(" · "),
-                                value = stringResource(voiceProviderLabel(voiceProvider.selected)),
-                            ) { if (!state.navigating) dialog = Dlg.VOICE_SERVER }
-                            SettingDivider()
-                            SettingSwitch(
-                                stringResource(R.string.set_cloud_voice), stringResource(R.string.set_cloud_voice_hint),
-                                s.cloudVoice, enabled = !state.navigating && (s.cloudVoice || voiceProvider.configured),
-                            ) { v ->
-                                if (v) dialog = Dlg.VOICE_WARN else nav.updateSettings { it.copy(cloudVoice = false) }
+                            if (FamilyVoicePolicy.allowCloud) {
+                                SettingDivider()
+                                val status = stringResource(if (voiceProvider.configured) R.string.set_server_hint_ok else R.string.set_server_hint_missing)
+                                val note = if (voiceProvider.selected == VoiceProvider.ELEVENLABS) voiceProvider.elevenDescription
+                                    else voiceProvider.customDescription
+                                SettingRow(
+                                    stringResource(R.string.set_voice_server),
+                                    listOf(status, note).filter(String::isNotBlank).joinToString(" · "),
+                                    value = stringResource(voiceProviderLabel(voiceProvider.selected)),
+                                ) { if (!state.navigating) dialog = Dlg.VOICE_SERVER }
+                                SettingDivider()
+                                SettingSwitch(
+                                    stringResource(R.string.set_cloud_voice), stringResource(R.string.set_cloud_voice_hint),
+                                    s.cloudVoice, enabled = !state.navigating && (s.cloudVoice || voiceProvider.configured),
+                                ) { v ->
+                                    if (v) dialog = Dlg.VOICE_WARN else nav.updateSettings { it.copy(cloudVoice = false) }
+                                }
+                            } else {
+                                SettingDivider()
+                                Text(stringResource(R.string.voice_output_local_only), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         SettingsSection(stringResource(R.string.settings_voice_input)) {
@@ -256,8 +261,6 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                             SettingSwitch(stringResource(R.string.set_calm_view), stringResource(R.string.set_calm_view_hint), s.calmView) { v -> nav.updateSettings { it.copy(calmView = v) } }
                             SettingDivider()
                             SettingSwitch(stringResource(R.string.kids_sickness_mode), stringResource(R.string.set_sickness_hint), state.sicknessMode, onChange = nav::setSicknessMode)
-                            SettingDivider()
-                            SettingSwitch(stringResource(R.string.set_real_map), stringResource(R.string.set_real_map_hint), state.realMap, onChange = nav::setRealMap)
                         }
                         SettingsSection(stringResource(R.string.settings_photos_group)) {
                             SettingSwitch(stringResource(R.string.set_photo_prompts), stringResource(R.string.set_photo_prompts_hint), s.photoPrompts) { v -> nav.updateSettings { it.copy(photoPrompts = v) } }

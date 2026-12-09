@@ -16,19 +16,24 @@ import kotlinx.coroutines.launch
  * Zielsuche im Auto (SearchTemplate): Tastatur nur im Stand/laut Host-Regeln, sonst Eingabe per Sprache,
  * wenn der Host sie anbietet. Ohne Eingabe erscheinen die letzten Ziele.
  */
-class SearchScreen(carContext: CarContext, private val nav: NavController) : Screen(carContext) {
+class SearchScreen(
+    carContext: CarContext,
+    private val nav: NavController,
+    private val isOnline: () -> Boolean,
+) : Screen(carContext) {
     private var typed = ""
 
     init {
-        lifecycleScope.launch { nav.state.collect { invalidate() } }
+        lifecycleScope.launch { nav.state.collect { if (isOnline()) invalidate() } }
     }
 
     override fun onGetTemplate(): Template {
+        if (!isOnline()) return offlineCarTemplate(carContext)
         val s = nav.state.value
         val builder = SearchTemplate.Builder(
             object : SearchTemplate.SearchCallback {
-                override fun onSearchTextChanged(searchText: String) { typed = searchText }
-                override fun onSearchSubmitted(searchText: String) { nav.search(searchText) }
+                override fun onSearchTextChanged(searchText: String) { if (isOnline()) typed = searchText }
+                override fun onSearchSubmitted(searchText: String) { if (isOnline()) nav.search(searchText) }
             },
         )
             .setHeaderAction(Action.BACK)
@@ -52,8 +57,10 @@ class SearchScreen(carContext: CarContext, private val nav: NavController) : Scr
                         Row.Builder()
                             .setTitle(place.name)
                             .setOnClickListener {
-                                nav.selectPlace(place)
-                                screenManager.pop()
+                                if (isOnline()) {
+                                    nav.selectPlace(place)
+                                    screenManager.pop()
+                                }
                             }
                             .build(),
                     )

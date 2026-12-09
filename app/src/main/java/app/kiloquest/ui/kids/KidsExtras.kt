@@ -33,19 +33,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kiloquest.R
 import app.kiloquest.UiState
-import app.kiloquest.fetchWildlife
 import app.kiloquest.game.AgeBand
 import app.kiloquest.game.PlateBingoGame
 import app.kiloquest.game.PlateCountries
 import app.kiloquest.game.PlateCountry
-import app.kiloquest.game.WildlifeQuestion
 import app.kiloquest.game.WildlifeQuiz
 import app.kiloquest.game.WildlifeSpecies
 import app.kiloquest.nav.IssPass
 import app.kiloquest.nav.IssPasses
 import app.kiloquest.nav.Sky
 import app.kiloquest.nav.Tle
-import app.kiloquest.fetchIssTle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.kiloquest.stringByKey
@@ -134,26 +131,16 @@ private fun speciesName(ctx: Context, s: WildlifeSpecies): String {
     return if (byKey != s.nameKey) byKey else s.displayName ?: s.scientificName
 }
 
-/** Tierwelt-Quiz "Was lebt hier?": Beobachtungen aus der Naehe (GBIF), sonst Tiere von ueberall. Mini sieht nie ein "Falsch". */
+/** Offline wildlife quiz: no position or remote provider is needed. */
 @Composable
-internal fun WildlifeSection(state: UiState, style: KidsStyle) {
+internal fun WildlifeSection(style: KidsStyle) {
     val ctx = LocalContext.current
-    var questions by remember { mutableStateOf<List<WildlifeQuestion>?>(null) }
-    var offline by remember { mutableStateOf(false) }
+    val seed = rememberSaveable { System.nanoTime() }
+    val qs = remember(seed) { WildlifeQuiz.generate(emptyList(), seed, 5) }
     var idx by rememberSaveable { mutableIntStateOf(0) }
     var answered by rememberSaveable { mutableIntStateOf(-1) }
-    val pos = state.position
-    LaunchedEffect(pos?.let { Math.round(it.lat * 10) to Math.round(it.lon * 10) }) {
-        val seed = System.nanoTime()
-        val observed = if (pos != null) fetchWildlife(pos.lat, pos.lon) else emptyList()
-        offline = observed.isEmpty()
-        val species = observed.map { WildlifeSpecies(it.species, it.vernacularName, it.license) }
-        questions = WildlifeQuiz.generate(species, seed, 5)
-    }
-    val qs = questions
     val mini = style.band == AgeBand.MINI
-    if (qs == null) { Text(stringResource(R.string.wild_loading), style = kidsText(20), color = style.text, modifier = Modifier.politeLive()); return }
-    if (offline) Text(stringResource(R.string.wild_offline), style = kidsText(15), color = style.text)
+    Text(stringResource(R.string.wild_offline), style = kidsText(15), color = style.text)
     if (idx >= qs.size) {
         Text(stringResource(R.string.wild_done), style = kidsText(26, androidx.compose.ui.text.font.FontWeight.ExtraBold), color = style.text, modifier = Modifier.politeLive())
     } else {
@@ -175,22 +162,14 @@ internal fun WildlifeSection(state: UiState, style: KidsStyle) {
             BigActionButton(stringResource(R.string.wild_next), { idx += 1; answered = -1 }, style, Modifier.fillMaxWidth(), debouncer = deb)
         }
     }
-    Text(stringResource(R.string.wild_source), style = kidsText(12), color = style.text)
 }
 
-private const val ISS_TLE = "iss_tle"
-private const val ISS_TLE_TIME = "iss_tle_time"
-
-/** ISS-Bahndaten: Cache 24 h, sonst Abruf (eine kurze Anfrage ohne Position); ohne Netz zaehlt ein aelterer Cache, solange er nutzbar ist. */
-private suspend fun loadIssTle(ctx: Context): Tle? {
+/** Previously downloaded ISS data may be read locally if it is still usable. */
+private fun cachedIssTle(ctx: Context): Tle? {
     val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    val now = System.currentTimeMillis()
-    val cached = prefs.getString(ISS_TLE, null)
-    val cachedTime = prefs.getLong(ISS_TLE_TIME, 0L)
-    if (cached != null && now - cachedTime < 24 * 3600_000L) Tle.parse(cached)?.let { return it }
-    val fresh = fetchIssTle()
-    Tle.parse(fresh)?.let { prefs.edit().putString(ISS_TLE, fresh).putLong(ISS_TLE_TIME, now).apply(); return it }
-    return cached?.let { Tle.parse(it) }?.takeIf { it.ageDays(now / 1000) <= IssPasses.MAX_AGE_DAYS }
+    val now = System.currentTimeMillis() / 1000
+    return prefs.getString("iss_tle", null)?.let { Tle.parse(it) }
+        ?.takeIf { it.ageDays(now) in 0.0..IssPasses.MAX_AGE_DAYS.toDouble() }
 }
 
 private fun compassName(az: Double): Int = when ((((az + 22.5) % 360 + 360) % 360 / 45).toInt()) {
@@ -232,9 +211,9 @@ private fun IssSection(lat: Double, lon: Double, style: KidsStyle) {
     var state by remember { mutableStateOf<List<IssPass>?>(null) }
     var offline by remember { mutableStateOf(false) }
     LaunchedEffect(Math.round(lat * 10) to Math.round(lon * 10)) {
-        val tle = loadIssTle(ctx)
+        val tle = cachedIssTle(ctx)
         if (tle == null) { offline = true; state = emptyList() }
-        else state = withContext(Dispatchers.Default) { IssPasses.next(tle, System.currentTimeMillis() / 1000, lat, lon).take(3) }
+        else { offline = false; state = withContext(Dispatchers.Default) { IssPasses.next(tle, System.currentTimeMillis() / 1000, lat, lon).take(3) } }
     }
     val passes = state ?: return
     val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT) }

@@ -180,7 +180,7 @@ private object VoiceKey {
 internal object VoiceCloud {
     private const val MAX_AUDIO = 2 * 1024 * 1024
     suspend fun fetchName(profile: VoiceProfiles, lang: String, text: String, stillAllowed: () -> Boolean): ByteArray? = withContext(Dispatchers.IO) {
-        if (!stillAllowed() || !VoiceCloudConfig.current.sameDestination(profile)) return@withContext null
+        if (!FamilyVoicePolicy.allowCloud || !stillAllowed() || !VoiceCloudConfig.current.sameDestination(profile)) return@withContext null
         val request = profile.request(text, lang) ?: return@withContext null
         runCatching {
             val c = URI(request.url).toURL().openConnection() as HttpURLConnection

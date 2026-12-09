@@ -2,13 +2,9 @@ package app.kiloquest.link
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import app.kiloquest.KeepAliveService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,66 +35,56 @@ data class ClientState(
     val hostName: String? = null,
 )
 
-data class NearbyDevice(val address: String, val name: String, val bonded: Boolean)
+/** A new connection must never inherit a child's previous live route, location or actions. */
+internal fun ClientState.withoutLiveChildData(status: ClientStatus, role: Role? = this.role): ClientState =
+    if (role == Role.KID || this.role == Role.KID) ClientState(status = status, role = role, hostName = hostName)
+    else copy(status = status, role = role)
+
+internal val ClientState.hasLiveChildSnapshot: Boolean
+    get() = role == Role.KID && status == ClientStatus.CONNECTED && snapshot != null
+
+internal data class AssociatedHost(val address: String, val name: String)
 
 /** Kinder-/Beifahrer-Geraet: verbindet sich per Bluetooth mit dem Hauptgeraet und spiegelt dessen Zustand. */
 @SuppressLint("MissingPermission")
-class BtClient(private val ctx: Context, private val scope: CoroutineScope) {
+class BtClient(private val ctx: Context, private val scope: CoroutineScope, private val onChildLink: () -> Boolean) {
     private val _state = MutableStateFlow(ClientState())
     val state: StateFlow<ClientState> = _state
 
-    private val _nearby = MutableStateFlow<List<NearbyDevice>>(emptyList())
-    val nearby: StateFlow<List<NearbyDevice>> = _nearby
+    internal val companions = CompanionBluetooth(ctx)
 
     private var job: Job? = null
-    private var socket: BluetoothSocket? = null
-    private var wanted = false
-    private var scanning = false
-
+    @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var wanted = false
+    @Volatile private var generation = 0L
     private val adapter: BluetoothAdapter? get() = ctx.getSystemService(BluetoothManager::class.java)?.adapter
 
-    private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            if (i.action != BluetoothDevice.ACTION_FOUND) return
-            val d = if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-            else @Suppress("DEPRECATION") i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-            d ?: return
-            val name = d.name ?: return
-            _nearby.update { list -> if (list.any { it.address == d.address }) list else list + NearbyDevice(d.address, name, d.bondState == BluetoothDevice.BOND_BONDED) }
-        }
-    }
+    internal fun associatedHosts(): List<AssociatedHost> = companions.associatedAddresses()
+        .mapNotNull { address -> hostNameOf(address)?.let { AssociatedHost(address, it) } }
+        .sortedBy { it.name.lowercase() }
 
-    /** Gekoppelte (System) Geraete sofort listen, danach die Umgebung absuchen. */
-    fun scan() {
-        val a = adapter ?: return
-        if (!BtHost.hasPermissions(ctx) || !a.isEnabled) return
-        _nearby.value = a.bondedDevices.orEmpty().mapNotNull { d -> d.name?.let { NearbyDevice(d.address, it, true) } }
-        if (!scanning) {
-            scanning = true
-            ctx.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_FOUND))
-        }
-        a.cancelDiscovery(); a.startDiscovery()
-    }
-
-    fun stopScan() {
-        runCatching { adapter?.cancelDiscovery() }
-        if (scanning) { scanning = false; runCatching { ctx.unregisterReceiver(receiver) } }
-    }
+    private fun canUse(address: String) = BtHost.canConnect(ctx) && companions.isAssociated(address)
 
     /** Verbindet und haelt die Verbindung (automatischer Neuaufbau, bis [disconnect] gerufen wird). */
+    @Synchronized
     fun connect(address: String, name: String, ageBand: String) {
         disconnect()
-        stopScan()
+        val attempt = generation
+        if (!canUse(address)) { _state.value = ClientState(status = ClientStatus.REFUSED); return }
         wanted = true
         // Zustand sofort setzen, damit der Dienst beim Start schon "aktiv" sieht
         _state.value = ClientState(status = ClientStatus.CONNECTING, hostName = hostNameOf(address))
         KeepAliveService.start(ctx)
         job = scope.launch(Dispatchers.IO) {
-            while (isActive && wanted) {
-                _state.update { it.copy(status = ClientStatus.CONNECTING, hostName = hostNameOf(address)) }
-                val ok = runSession(address, name, ageBand)
-                if (!wanted || !ok) break
-                _state.update { it.copy(status = ClientStatus.LOST) }
+            while (isActive && isCurrent(attempt)) {
+                if (!canUse(address)) {
+                    changeState(attempt) { it.withoutLiveChildData(ClientStatus.REFUSED) }
+                    break
+                }
+                val hostName = hostNameOf(address)
+                changeState(attempt) { it.copy(status = ClientStatus.CONNECTING, hostName = hostName) }
+                if (!runSession(attempt, address, name, ageBand) || !isCurrent(attempt)) break
+                changeState(attempt) { it.withoutLiveChildData(ClientStatus.LOST) }
                 delay(5_000)
             }
         }
@@ -106,52 +92,99 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope) {
 
     private fun hostNameOf(address: String) = runCatching { adapter?.getRemoteDevice(address)?.name }.getOrNull()
 
-    /** Gibt true zurueck, wenn die Verbindung stand und verloren ging (dann neu versuchen). */
-    private fun runSession(address: String, name: String, ageBand: String): Boolean {
-        val a = adapter ?: return false
-        var connectedOnce = false
+    private fun isCurrent(attempt: Long) = wanted && generation == attempt
+
+    private fun changeState(attempt: Long, transform: (ClientState) -> ClientState) {
+        synchronized(this) { if (isCurrent(attempt)) _state.update(transform) }
+    }
+
+    /** Returns true to retry after ordinary transport loss, never after revocation or cancellation. */
+    private fun runSession(attempt: Long, address: String, name: String, ageBand: String): Boolean {
+        var opened: BluetoothSocket? = null
         try {
-            val device = a.getRemoteDevice(address)
-            a.cancelDiscovery()
-            val s = device.createRfcommSocketToServiceRecord(LINK_UUID)
-            socket = s
+            if (!isCurrent(attempt) || !canUse(address)) return false
+            val a = adapter ?: return false
+            val s = a.getRemoteDevice(address).createRfcommSocketToServiceRecord(LINK_UUID)
+            opened = s
+            synchronized(this) {
+                if (!isCurrent(attempt)) return false
+                socket = s
+            }
             s.connect()
-            connectedOnce = true
-            send(ClientMsg.Hello(name, ageBand))
-            _state.update { it.copy(status = ClientStatus.WAITING) }
+            if (!isCurrent(attempt)) return false
+            if (!canUse(address)) {
+                changeState(attempt) { it.withoutLiveChildData(ClientStatus.REFUSED) }
+                return false
+            }
+            changeState(attempt) { it.copy(status = ClientStatus.WAITING) }
+            synchronized(s) {
+                if (!isCurrent(attempt) || socket !== s) return false
+                s.outputStream.write(Wire.encode(ClientMsg.Hello(name, ageBand)).toByteArray(Charsets.UTF_8))
+                s.outputStream.flush()
+            }
             val reader = LineReader()
             val buf = ByteArray(4096)
             val input = s.inputStream
-            while (true) {
+            while (isCurrent(attempt) && socket === s) {
                 val n = input.read(buf)
                 if (n < 0) break
-                for (line in reader.feed(buf, n)) Wire.decodeHost(line)?.let(::onHostMessage)
+                for (line in reader.feed(buf, n)) {
+                    if (!isCurrent(attempt) || socket !== s) break
+                    if (!canUse(address)) {
+                        changeState(attempt) { it.withoutLiveChildData(ClientStatus.REFUSED) }
+                        return false
+                    }
+                    val message = Wire.decodeHost(line) ?: continue
+                    synchronized(this) {
+                        if (isCurrent(attempt) && socket === s) onHostMessage(message)
+                    }
+                }
             }
         } catch (_: IOException) {
+            // Expected for a disconnected/missing peer. Only the current associated attempt may retry.
         } catch (_: SecurityException) {
-            wanted = false
+            changeState(attempt) { it.withoutLiveChildData(ClientStatus.REFUSED) }
+            return false
+        } catch (_: IllegalArgumentException) {
+            changeState(attempt) { it.withoutLiveChildData(ClientStatus.REFUSED) }
+            return false
         } finally {
-            runCatching { socket?.close() }
-            socket = null
+            runCatching { opened?.close() }
+            synchronized(this) { if (socket === opened) socket = null }
         }
         val terminal = _state.value.status in setOf(ClientStatus.REFUSED, ClientStatus.FULL, ClientStatus.VERSION)
-        if (terminal) { wanted = false; return false }
-        // Verbindung nie zustande gekommen: nach einer Pause erneut versuchen (Hauptgeraet evtl. noch nicht bereit)
-        if (!connectedOnce) _state.update { it.copy(status = ClientStatus.LOST) }
-        return wanted
+        return isCurrent(attempt) && !terminal
     }
 
     private fun onHostMessage(m: HostMsg) {
+        if (_state.value.status != ClientStatus.CONNECTED &&
+            m !is HostMsg.Welcome && m !is HostMsg.Denied && m != HostMsg.Bye) return
         when (m) {
-            is HostMsg.Welcome -> _state.update { it.copy(status = ClientStatus.CONNECTED, role = m.role, player = m.player) }
+            is HostMsg.Welcome -> {
+                if (m.role == Role.KID && !onChildLink()) {
+                    wanted = false
+                    _state.update { ClientState(status = ClientStatus.REFUSED, hostName = it.hostName) }
+                    return
+                }
+                _state.update {
+                    val state = if (m.role == Role.KID) it.withoutLiveChildData(ClientStatus.CONNECTED, m.role)
+                        else it.copy(status = ClientStatus.CONNECTED, role = m.role)
+                    state.copy(player = m.player)
+                }
+            }
             is HostMsg.Denied -> _state.update {
                 it.copy(status = when (m.reason) { DenyReason.REFUSED -> ClientStatus.REFUSED; DenyReason.FULL -> ClientStatus.FULL; DenyReason.VERSION -> ClientStatus.VERSION })
             }
-            is HostMsg.SnapshotMsg -> _state.update { it.copy(snapshot = m.snapshot) }
+            is HostMsg.SnapshotMsg -> _state.update {
+                it.copy(snapshot = m.snapshot.copy(
+                    quest = m.snapshot.quest?.toQuest()?.toDto(),
+                    plan = m.snapshot.plan.map { q -> q.toQuest().toDto() },
+                ))
+            }
             is HostMsg.RouteMsg -> _state.update { it.copy(route = m.route) }
             is HostMsg.PositionMsg -> _state.update { it.copy(pos = m.pos) }
             is HostMsg.DriveMsg -> _state.update { it.copy(drive = m.drive) }
-            is HostMsg.ExtrasMsg -> _state.update { it.copy(extras = m.extras) }
+            is HostMsg.ExtrasMsg -> _state.update { it.copy(extras = m.extras.copy(stopoverStory = null)) }
             is HostMsg.PhotoRequest -> _state.update { it.copy(photoRequest = m) }
             HostMsg.Bye -> { wanted = false; _state.update { ClientState() } }
         }
@@ -166,11 +199,20 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope) {
     fun send(msg: ClientMsg) {
         val s = socket ?: return
         scope.launch(Dispatchers.IO) {
-            try { synchronized(s) { s.outputStream.write(Wire.encode(msg).toByteArray(Charsets.UTF_8)); s.outputStream.flush() } } catch (_: IOException) { }
+            try {
+                synchronized(s) {
+                    if (socket !== s || !wanted || !canUse(s.remoteDevice.address)) return@launch
+                    if (_state.value.status != ClientStatus.CONNECTED) return@launch
+                    s.outputStream.write(Wire.encode(msg).toByteArray(Charsets.UTF_8))
+                    s.outputStream.flush()
+                }
+            } catch (_: IOException) { } catch (_: SecurityException) { }
         }
     }
 
+    @Synchronized
     fun disconnect() {
+        generation++
         wanted = false
         job?.cancel(); job = null
         runCatching { socket?.close() }; socket = null

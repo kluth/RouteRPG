@@ -27,7 +27,11 @@ internal fun UiState.isParkedForGames(): Boolean = settings.carParkedGames && na
  * Kleines Tierquiz fuer das Auto-Display, nur im Stand: erlaubtes ListTemplate, keine Eingabe, kein Distraction-Flag.
  * Sobald das Auto faehrt (oder die Messung fehlt), schliesst sich der Bildschirm von selbst. Fragen laufen offline (Rueckfall-Arten).
  */
-class ParkedQuizScreen(carContext: CarContext, private val nav: NavController) : Screen(carContext) {
+class ParkedQuizScreen(
+    carContext: CarContext,
+    private val nav: NavController,
+    private val isOnline: () -> Boolean,
+) : Screen(carContext) {
     private val questions: List<WildlifeQuestion> = WildlifeQuiz.generate(emptyList(), System.nanoTime(), 5)
     private var index = 0
     private var answered = -1
@@ -35,6 +39,7 @@ class ParkedQuizScreen(carContext: CarContext, private val nav: NavController) :
     init {
         lifecycleScope.launch {
             nav.state.collect { st ->
+                if (!isOnline()) return@collect
                 if (!st.isParkedForGames()) {
                     CarToast.makeText(carContext, carContext.getString(R.string.car_games_stopped), CarToast.LENGTH_LONG).show()
                     finish()
@@ -49,6 +54,7 @@ class ParkedQuizScreen(carContext: CarContext, private val nav: NavController) :
     }
 
     override fun onGetTemplate(): Template {
+        if (!isOnline()) return offlineCarTemplate(carContext)
         val list = ItemList.Builder()
         if (index >= questions.size) {
             list.addItem(Row.Builder().setTitle(carContext.getString(R.string.wild_done)).build())
@@ -56,11 +62,11 @@ class ParkedQuizScreen(carContext: CarContext, private val nav: NavController) :
         }
         val q = questions[index]
         if (answered < 0) {
-            q.options.forEachIndexed { i, sp -> list.addItem(Row.Builder().setTitle(name(sp)).setOnClickListener { answered = i; invalidate() }.build()) }
+            q.options.forEachIndexed { i, sp -> list.addItem(Row.Builder().setTitle(name(sp)).setOnClickListener { if (isOnline()) { answered = i; invalidate() } }.build()) }
         } else {
             val text = if (q.isCorrect(answered)) carContext.getString(R.string.mini_great) else carContext.getString(R.string.kids_wrong, name(q.correct))
             list.addItem(Row.Builder().setTitle(text).build())
-            list.addItem(Row.Builder().setTitle(carContext.getString(R.string.car_games_next)).setOnClickListener { index += 1; answered = -1; invalidate() }.build())
+            list.addItem(Row.Builder().setTitle(carContext.getString(R.string.car_games_next)).setOnClickListener { if (isOnline()) { index += 1; answered = -1; invalidate() } }.build())
         }
         return template(carContext.stringByKey(q.textKey), list)
     }

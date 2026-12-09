@@ -26,13 +26,19 @@ import kotlinx.coroutines.launch
  * Karte (Surface) + Abbiegeinfo mit Pfeil, Strassenname, naechstem Schritt und Ankunftszeit.
  * Nur erlaubte Templates, keine Spiel-UI (Ablenkungsregeln); Spiel laeuft auf dem Handy, im Auto nur Audio.
  */
-class NavScreen(carContext: CarContext, private val nav: NavController, private val map: CarMapView) : Screen(carContext) {
+class NavScreen(
+    carContext: CarContext,
+    private val nav: NavController,
+    private val map: CarMapView,
+    private val isOnline: () -> Boolean,
+) : Screen(carContext) {
 
     private var lastToastError: Int? = null
 
     init {
         lifecycleScope.launch {
             nav.state.collect { st ->
+                if (!isOnline()) return@collect
                 // Fehler (z. B. keine GPS-Position) auch im Auto sichtbar machen
                 val err = st.error
                 if (err != null && err != lastToastError) CarToast.makeText(carContext, carContext.getString(err), CarToast.LENGTH_LONG).show()
@@ -43,6 +49,7 @@ class NavScreen(carContext: CarContext, private val nav: NavController, private 
     }
 
     override fun onGetTemplate(): Template {
+        if (!isOnline()) return offlineCarTemplate(carContext)
         val s = nav.state.value
         val builder = NavigationTemplate.Builder()
             .setBackgroundColor(CarColor.SECONDARY)
@@ -89,7 +96,7 @@ class NavScreen(carContext: CarContext, private val nav: NavController, private 
     private fun actionStrip(s: UiState): ActionStrip {
         val actions = ActionStrip.Builder()
         fun add(title: Int, onClick: () -> Unit) = actions.addAction(
-            Action.Builder().setTitle(carContext.getString(title)).setOnClickListener(onClick).build(),
+            Action.Builder().setTitle(carContext.getString(title)).setOnClickListener { if (isOnline()) onClick() }.build(),
         )
         when {
             s.proposal != null -> { add(R.string.reroute_accept) { nav.acceptReroute() }; add(R.string.reroute_dismiss) { nav.dismissReroute() } }
@@ -99,7 +106,7 @@ class NavScreen(carContext: CarContext, private val nav: NavController, private 
                 if (s.route != null) add(R.string.start_navigation) { nav.startNavigation() }
                 add(R.string.search_action) {
                     nav.clearResults()
-                    screenManager.push(SearchScreen(carContext, nav))
+                    screenManager.push(SearchScreen(carContext, nav, isOnline))
                 }
             }
         }
@@ -109,13 +116,13 @@ class NavScreen(carContext: CarContext, private val nav: NavController, private 
     /** Karte: Verschieben (vom Auto bereitgestellt), Zoom, auf Position zentrieren. */
     private fun mapActionStrip(): ActionStrip {
         fun iconAction(res: Int, onClick: () -> Unit) =
-            Action.Builder().setIcon(carIcon(carContext, res)).setOnClickListener(onClick).build()
+            Action.Builder().setIcon(carIcon(carContext, res)).setOnClickListener { if (isOnline()) onClick() }.build()
         val b = ActionStrip.Builder().addAction(Action.PAN)
         // Waehrend der Fahrt keine Zoom-Tasten (Ablenkung); die Karte zoomt selbst nach Tempo.
         if (nav.state.value.navigating) {
             b.addAction(iconAction(R.drawable.ic_car_recenter) { map.recenter() })
             // Quiz nur im Stand, nur wenn in den Einstellungen eingeschaltet (siehe ParkedQuizScreen)
-            if (nav.state.value.isParkedForGames()) b.addAction(iconAction(R.drawable.ic_apps) { screenManager.push(ParkedQuizScreen(carContext, nav)) })
+            if (nav.state.value.isParkedForGames()) b.addAction(iconAction(R.drawable.ic_apps) { screenManager.push(ParkedQuizScreen(carContext, nav, isOnline)) })
         } else {
             b.addAction(iconAction(R.drawable.ic_car_zoom_in) { map.zoomIn() })
                 .addAction(iconAction(R.drawable.ic_car_zoom_out) { map.zoomOut() })
