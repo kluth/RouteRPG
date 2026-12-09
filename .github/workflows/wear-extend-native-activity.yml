@@ -1,0 +1,126 @@
+name: Wear pause extension instrumentation
+
+on:
+  push:
+    branches:
+      - qa/wear-extend-native-activity
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wear-extend-native-qa
+  cancel-in-progress: false
+
+jobs:
+  native-wear-activity:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/wear-extend-native-activity'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare disposable API 35 x86_64 emulator
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          export ANDROID_USER_HOME="$RUNNER_TEMP/wear-extend-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          image='system-images;android-35;google_apis;x86_64'
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-36' 'build-tools;35.0.0' "$image"
+          sed -n -E 's/^Pkg.Revision[[:blank:]]*=[[:blank:]]*([0-9]+)(\.0+)*[[:blank:]]*$/\1/p' "$sdk/system-images/android-35/google_apis/x86_64/source.properties" | grep -Fx 9
+          test -c /dev/kvm
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends libpulse0
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name wear-extend-qa --package "$image" <<< no
+          test -s "$ANDROID_AVD_HOME/wear-extend-qa.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx wear-extend-qa
+      - name: Build candidate and the baseline in the QA workspace
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in WearActivity PausePlan; do
+            f="wearos/src/main/java/app/kiloquest/wear/$name.java"
+            git show "c38120e5578568e88275613d3ed844ee0445276f:$f" | cmp - "$f"
+          done
+          ./gradlew --no-daemon -p wearos assembleDebug assembleDebugAndroidTest
+          cp wearos/build/outputs/apk/debug/wearos-debug.apk "$RUNNER_TEMP/candidate.apk"
+          cp wearos/build/outputs/apk/androidTest/debug/wearos-debug-androidTest.apk "$RUNNER_TEMP/qa-test.apk"
+          for name in WearActivity PausePlan; do
+            f="wearos/src/main/java/app/kiloquest/wear/$name.java"
+            git show "68b044520a8d114f44c368198e84380199e873a1:$f" > "$f"
+          done
+          ./gradlew --no-daemon -p wearos assembleDebug
+          cp wearos/build/outputs/apk/debug/wearos-debug.apk "$RUNNER_TEMP/baseline.apk"
+          sha256sum "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/qa-test.apk" "$RUNNER_TEMP/baseline.apk"
+      - name: Exercise actual Wear Activity on the API 35 test VM
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          export ANDROID_USER_HOME="$RUNNER_TEMP/wear-extend-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          test -s "$ANDROID_AVD_HOME/wear-extend-qa.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx wear-extend-qa
+          adb="$sdk/platform-tools/adb"
+          "$adb" start-server
+          "$sdk/emulator/emulator" -avd wear-extend-qa -port 5554 -accel on -gpu swiftshader -no-window -no-snapshot -no-boot-anim -no-audio >"$RUNNER_TEMP/wear-extend-emulator.log" 2>&1 &
+          emu_pid=$!
+          cleanup() {
+            status=$?
+            if [[ "$status" != 0 ]]; then
+              "$adb" devices -l || true
+              tail -80 "$RUNNER_TEMP/wear-extend-emulator.log" || true
+            fi
+            kill "$emu_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          attached_deadline=$((SECONDS + 100))
+          until [[ "$("$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]]; do
+            kill -0 "$emu_pid" 2>/dev/null || { echo "Emulator exited before ADB attached"; exit 1; }
+            (( SECONDS < attached_deadline )) || { echo "ADB attach timed out"; exit 1; }
+            sleep 2
+          done
+          dead=$((SECONDS + 120))
+          until [[ "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
+            (( SECONDS < dead )) || { tail -60 "$RUNNER_TEMP/wear-extend-emulator.log"; exit 1; }
+            sleep 2
+          done
+          "$adb" -s emulator-5554 shell cmd connectivity airplane-mode enable
+          "$adb" -s emulator-5554 shell svc wifi disable
+          "$adb" -s emulator-5554 shell svc data disable
+          test "$("$adb" -s emulator-5554 shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          "$adb" -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          "$adb" -s emulator-5554 shell wm dismiss-keyguard
+          for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
+            "$adb" -s emulator-5554 shell settings put global "$animation" 0
+          done
+          "$adb" -s emulator-5554 install -t "$RUNNER_TEMP/candidate.apk"
+          "$adb" -s emulator-5554 install -t "$RUNNER_TEMP/qa-test.apk"
+          testpkg=cloud.kluth.kiloquest.wear.debug.test
+          runner="$testpkg/androidx.test.runner.AndroidJUnitRunner"
+          pkg=cloud.kluth.kiloquest.wear.debug
+          cls=app.kiloquest.wear.BreakExtensionNativeQaTest
+          "$adb" -s emulator-5554 shell pm list instrumentation | tr -d '\r' | grep -Fx "instrumentation:$runner (target=$pkg)"
+          timeout 110 "$adb" -s emulator-5554 shell am instrument -w -e class "$cls" "$runner" | tee "$RUNNER_TEMP/wear-extend-tests.log"
+          grep -Ex 'OK \(3 tests\)[[:space:]]*' "$RUNNER_TEMP/wear-extend-tests.log"
+          "$adb" -s emulator-5554 shell am force-stop "$pkg"
+          "$adb" -s emulator-5554 install -r -t "$RUNNER_TEMP/baseline.apk"
+          timeout 85 "$adb" -s emulator-5554 shell am instrument -w -e class "$cls#activePauseWithFutureStartCannotExtend" "$runner" | tee "$RUNNER_TEMP/wear-baseline-tests.log"
+          grep -F 'Future start must hide Extend expected:<8> but was:<0>' "$RUNNER_TEMP/wear-baseline-tests.log"
+          grep -F 'Tests run: 1,  Failures: 1' "$RUNNER_TEMP/wear-baseline-tests.log"
+          echo WEAR_NATIVE_ACTIVITY_BASELINE_FAILS_ON_VISIBILITY_AS_EXPECTED
