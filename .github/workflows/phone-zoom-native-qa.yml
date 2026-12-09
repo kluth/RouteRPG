@@ -51,10 +51,24 @@ jobs:
           set -euo pipefail
           sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
           adb="$sdk/platform-tools/adb"
-          "$sdk/emulator/emulator" -avd phone-zoom-qa -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/phone-zoom-emulator.log" 2>&1 &
+          "$adb" start-server
+          "$sdk/emulator/emulator" -avd phone-zoom-qa -port 5554 -accel on -gpu swiftshader -no-window -no-snapshot -no-boot-anim -no-audio >"$RUNNER_TEMP/phone-zoom-emulator.log" 2>&1 &
           emu_pid=$!
-          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
-          timeout 90 "$adb" -s emulator-5554 wait-for-device
+          cleanup() {
+            status=$?
+            if [[ "$status" != 0 ]]; then
+              "$adb" devices -l || true
+              tail -80 "$RUNNER_TEMP/phone-zoom-emulator.log" || true
+            fi
+            kill "$emu_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          attached_deadline=$((SECONDS + 100))
+          until [[ "$("$adb" -s emulator-5554 get-state 2>/dev/null || true)" == device ]]; do
+            kill -0 "$emu_pid" 2>/dev/null || { echo "Emulator exited before ADB attached"; exit 1; }
+            (( SECONDS < attached_deadline )) || { echo "ADB attach timed out"; exit 1; }
+            sleep 2
+          done
           dead=$((SECONDS + 120))
           until [[ "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
             (( SECONDS < dead )) || { tail -60 "$RUNNER_TEMP/phone-zoom-emulator.log"; exit 1; }
