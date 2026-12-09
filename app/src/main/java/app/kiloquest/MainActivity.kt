@@ -639,11 +639,23 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
         if (position == null) marker.clear() else marker.update(position.lat, position.lon, bearing)
     }
 
-    // Waehrend der Navigation folgt die Kamera der (weich gleitenden) Figur; hier nur der Zoom beim Start
-    LaunchedEffect(follow, styleReady) {
+    // A delayed first fix must still zoom in once. Later marker moves preserve the current zoom.
+    val initialZoom = remember(map, follow) { PhoneInitialFollowZoom() }
+    DisposableEffect(map, follow, initialZoom) {
+        val m = map
+        val gesture = MapLibreMap.OnCameraMoveStartedListener { reason ->
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) initialZoom.onGesture()
+        }
+        if (follow) m?.addOnCameraMoveStartedListener(gesture)
+        onDispose { if (follow) m?.removeOnCameraMoveStartedListener(gesture) }
+    }
+    LaunchedEffect(map, follow, styleReady, PhoneInitialFollowZoom.usable(position)) {
+        if (!follow) return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
-        val p = position ?: return@LaunchedEffect
-        if (follow) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0))
+        val p = initialZoom.target(styleReady, position) ?: return@LaunchedEffect
+        // The avatar animator also moves the same camera. Apply zoom in one move so it
+        // cannot cancel an in-progress zoom animation on the next position frame.
+        m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), PhoneInitialFollowZoom.ZOOM))
     }
 
     DisposableEffect(lifecycle, mapView) {
