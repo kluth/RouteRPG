@@ -6,6 +6,7 @@ dependencies {
     implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.3.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 val wearResources = layout.buildDirectory.dir("generated/wear-res")
@@ -32,6 +33,12 @@ android {
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.7-wear"
     }
     buildTypes.named("debug") { applicationIdSuffix = ".wear.debug" }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
+    }
     sourceSets.named("main") {
         manifest.srcFile("AndroidManifest.xml")
         res.setSrcDirs(listOf(wearResources.get().asFile))
