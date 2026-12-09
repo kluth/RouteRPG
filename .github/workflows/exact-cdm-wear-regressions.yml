@@ -1,0 +1,46 @@
+name: Exact Android and Wear unsigned QA
+on:
+  push:
+    branches: [qa/exact-cdm-wear-regressions]
+
+permissions:
+  contents: read
+
+jobs:
+  phone-cdm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9a9c5a6f0d6fa0724d08ef6204da401b0cc6d891
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run Companion Device Manager regression directly
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'app.kiloquest.link.CompanionAttemptTest'
+      - name: Run Android app and link tests without release signing
+        run: ./gradlew --no-daemon :link-core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+  wear-pause:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c38120e5578568e88275613d3ed844ee0445276f
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the exact pure-Java Wear pause tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          javac -d "$dir" wearos/src/main/java/app/kiloquest/wear/PausePlan.java wearos/PausePlanTest.java
+          java -cp "$dir" app.kiloquest.wear.PausePlanTest
+      - name: Compile and test Wear without release signing
+        run: ./gradlew --no-daemon -p wearos assembleDebug lintDebug testDebugUnitTest
