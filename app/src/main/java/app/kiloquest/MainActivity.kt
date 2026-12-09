@@ -552,7 +552,7 @@ private fun formatDuration(seconds: Double): String {
 }
 
 @Composable
-private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, incidents: List<LatLon>, avatar: String, bearing: Float?) {
+internal fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, incidents: List<LatLon>, avatar: String, bearing: Float?, qaStyleJson: String? = null, qaNativeMap: ((MapLibreMap) -> Unit)? = null) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -572,7 +572,9 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
             getMapAsync { m ->
                 map = m
-                m.setStyle(STYLE_URL) { style ->
+                qaNativeMap?.invoke(m)
+                val styleBuilder = qaStyleJson?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URL)
+                m.setStyle(styleBuilder) { style ->
                     if (isDiagnosticBuild) DiagnosticHooks.record(DiagnosticEvent.PHONE_MAP_READY)
                     style.addSource(GeoJsonSource(ROUTE_SOURCE))
                     style.addLayer(

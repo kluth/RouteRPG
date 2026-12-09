@@ -35,6 +35,7 @@ android {
         applicationId = playApplicationId ?: "app.kiloquest"
         manifestPlaceholders["appDisplayLabel"] = "@string/app_name"
         manifestPlaceholders["diagnosticProviderEnabled"] = "false"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         // Release: -PversionCode=N -PversionName=x.y.z (Play verlangt je Upload einen hoeheren versionCode)
@@ -112,6 +113,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation(project(":game-engine"))
     implementation(project(":nav-core"))
     implementation(project(":link-core"))

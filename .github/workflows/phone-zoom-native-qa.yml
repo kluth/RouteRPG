@@ -1,0 +1,78 @@
+name: Phone zoom native QA
+
+on:
+  push:
+    branches:
+      - qa/phone-zoom-native-device
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-zoom-native-qa
+  cancel-in-progress: false
+
+jobs:
+  native-map:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/phone-zoom-native-device'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare disposable API 35 x86_64 emulator
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          image='system-images;android-35;google_apis;x86_64'
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-36' 'build-tools;35.0.0' "$image"
+          sed -n -E 's/^Pkg.Revision[[:blank:]]*=[[:blank:]]*([0-9]+)(\.0+)*[[:blank:]]*$/\1/p' "$sdk/system-images/android-35/google_apis/x86_64/source.properties" | grep -Fx 9
+          test -c /dev/kvm
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends libpulse0
+          "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name phone-zoom-qa --package "$image" <<< no
+      - name: Build unsigned QA app and instrumentation
+        timeout-minutes: 10
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Exercise actual phone map with synthetic fixes
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          adb="$sdk/platform-tools/adb"
+          "$sdk/emulator/emulator" -avd phone-zoom-qa -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/phone-zoom-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
+          timeout 90 "$adb" -s emulator-5554 wait-for-device
+          dead=$((SECONDS + 120))
+          until [[ "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
+            (( SECONDS < dead )) || { tail -60 "$RUNNER_TEMP/phone-zoom-emulator.log"; exit 1; }
+            sleep 2
+          done
+          "$adb" -s emulator-5554 shell cmd connectivity airplane-mode enable
+          "$adb" -s emulator-5554 shell svc wifi disable
+          "$adb" -s emulator-5554 shell svc data disable
+          test "$("$adb" -s emulator-5554 shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          "$adb" -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          "$adb" -s emulator-5554 shell wm dismiss-keyguard
+          for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
+            "$adb" -s emulator-5554 shell settings put global "$animation" 0
+          done
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          sha256sum "$app" "$test_apk"
+          "$adb" -s emulator-5554 install -t "$app"
+          "$adb" -s emulator-5554 install -t "$test_apk"
+          timeout 100 "$adb" -s emulator-5554 shell am instrument -w -e class app.kiloquest.PhoneZoomNativeTest app.kiloquest.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/phone-zoom-tests.log"
+          grep -Ex 'OK \(3 tests\)[[:blank:]]*' "$RUNNER_TEMP/phone-zoom-tests.log"
