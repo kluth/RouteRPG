@@ -1,0 +1,52 @@
+name: Wear Activity extension QA
+on:
+  push:
+    branches: [qa/wear-extend-activity-acceptance]
+permissions:
+  contents: read
+jobs:
+  activity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Confirm production files still match the exact Wear candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in WearActivity PausePlan; do
+            file="wearos/src/main/java/app/kiloquest/wear/$name.java"
+            git show "c38120e5578568e88275613d3ed844ee0445276f:$file" | cmp - "$file"
+          done
+      - name: Run three Wear Activity controls with the fix
+        run: ./gradlew --no-daemon -p wearos testDebugUnitTest --tests 'app.kiloquest.wear.BreakExtensionActivityQaTest'
+      - name: Confirm the same Activity test catches the old bug
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in WearActivity PausePlan; do
+            file="wearos/src/main/java/app/kiloquest/wear/$name.java"
+            git show "68b044520a8d114f44c368198e84380199e873a1:$file" > "$file"
+          done
+          if ./gradlew --no-daemon -p wearos testDebugUnitTest --tests 'app.kiloquest.wear.BreakExtensionActivityQaTest.activePauseWithFutureStartCannotExtend'; then
+            echo "Baseline unexpectedly passed"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = "wearos/build/test-results/testDebugUnitTest/TEST-app.kiloquest.wear.BreakExtensionActivityQaTest.xml"
+          root = ET.parse(path).getroot()
+          case, = root.findall("testcase")
+          assert case.get("name") == "activePauseWithFutureStartCannotExtend"
+          failure, = case.findall("failure")
+          assert failure.get("type") == "java.lang.AssertionError", failure.attrib
+          assert "expected:<8> but was:<0>" in failure.get("message", ""), failure.attrib
+          print("WEAR_EXTEND_ACTIVITY_BASELINE_FAILS_ON_VISIBILITY_AS_EXPECTED")
+          PY
