@@ -989,7 +989,7 @@ class NavController(private val app: Application) : KidsActions {
             speakQuest(app.getString(res))
         }
         updateBreaks(loc, g.alongMeters, now0)
-        checkStopover(g.alongMeters, if (loc.hasSpeed()) loc.speed * 3.6 else 0.0)
+        checkStopover(g, if (loc.hasSpeed()) loc.speed * 3.6 else null)
         checkCountry(g.alongMeters)
         // Auf kurvigen Abschnitten keine neue Bildschirm-Aufgabe ausloesen; sie kommt auf gerader Strecke
         if (!curvy) {
@@ -1941,20 +1941,27 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     /** Ankunft am Zwischenstopp erkennen (nah dran und langsam) und die Kinder-Pause starten; wer nicht anhaelt, verliert den Stopp stillschweigend. */
-    private fun checkStopover(along: Double, kmh: Double) {
+    private fun checkStopover(guidance: GuidanceState, kmh: Double?) {
         val so = _state.value.stopover ?: return
         val wp = stopoverAlong ?: return
-        if (so.phase == StopoverPhase.HEADING && wp - along <= 60.0 && kmh < 15.0) {
+        val along = guidance.projectedAlongMeters
+        if (so.phase != StopoverPhase.HEADING || guidance.isOffRoute || !along.isFinite() || !wp.isFinite()) return
+
+        val distancePast = along - wp
+        if (distancePast > 400.0) {
+            stopoverAlong = null
+            _state.update { it.copy(stopover = null) }
+            return
+        }
+        // Display progress never moves backwards; arrival must use this fix's actual projection.
+        if (distancePast in -60.0..60.0 && kmh != null && kmh.isFinite() && kmh >= 0.0 && kmh < 15.0) {
             _state.update { it.copy(stopover = so.copy(phase = StopoverPhase.ARRIVED)) }
             speak(app.getString(R.string.stopover_arrived, so.label))
             logDiary(DiaryKind.QUEST, so.label.take(90))
-            val q = QuestCatalog.default.filter { it.type == QuestType.BREAK }.random().toQuest(questOffset + along)
+            val q = QuestCatalog.default.filter { it.type == QuestType.BREAK }.random().toQuest(questOffset + guidance.alongMeters)
             adventure?.forceQuest(q)
             breakPlanner.reset()
             _state.update { it.copy(quest = q, feedback = null, newSticker = null) }
-        } else if (so.phase == StopoverPhase.HEADING && along > wp + 400.0) {
-            stopoverAlong = null
-            _state.update { it.copy(stopover = null) }
         }
     }
 
