@@ -85,7 +85,9 @@ class TrafficTest {
         val adv = RerouteAdvisor(minDelayMinutes = 10)
         val small = RouteIncident(inc("s", LatLon(50.01, 8.0), delay = 3), 1000.0, 0.0, 1000.0)
         val big = RouteIncident(inc("g", LatLon(50.02, 8.0), delay = 25), 2000.0, 0.0, 2000.0)
-        val closed = RouteIncident(inc("c", LatLon(50.03, 8.0), delay = null, blocked = true, type = IncidentType.CLOSURE), 3000.0, 0.0, 3000.0)
+        val closure = inc("c", LatLon(50.03, 8.0), LatLon(50.031, 8.0), delay = null,
+            blocked = true, type = IncidentType.CLOSURE)
+        val closed = IncidentMatcher.match(route, listOf(closure), 0.0).single()
         assertEquals("g", adv.next(listOf(small, big, closed))?.incident?.id)
         adv.markConsidered("g")
         assertEquals("c", adv.next(listOf(small, big, closed))?.incident?.id)

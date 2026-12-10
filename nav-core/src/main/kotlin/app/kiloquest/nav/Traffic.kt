@@ -14,6 +14,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val MIN_DIRECTIONAL_SPAN_METERS = 30.0
+
 enum class IncidentType { JAM, ACCIDENT, CLOSURE, HAZARD }
 
 data class TrafficIncident(
@@ -114,7 +116,7 @@ object IncidentMatcher {
         val pe = route.line.project(end)
         if (ps.offsetMeters > maxOffsetMeters || pe.offsetMeters > maxOffsetMeters) return@mapNotNull null
         // Fahrtrichtung: Meldung (Anfang -> Ende) muss in Routenrichtung zeigen. Bei Punktmeldung egal.
-        if (inc.geometry.size >= 2 && haversine(start, end) > 30.0 && pe.alongMeters < ps.alongMeters) return@mapNotNull null
+        if (inc.geometry.size >= 2 && haversine(start, end) > MIN_DIRECTIONAL_SPAN_METERS && pe.alongMeters < ps.alongMeters) return@mapNotNull null
         val len = (pe.alongMeters - ps.alongMeters).coerceAtLeast(0.0)
         val ahead = ps.alongMeters - progressMeters
         if (ahead + len < 0 || ahead > maxAheadMeters) return@mapNotNull null
@@ -134,7 +136,22 @@ class RerouteAdvisor(
 
     /** Die naechste noch nicht geprueft Meldung, die relevant ist und nicht zu weit voraus liegt. */
     fun next(onRoute: List<RouteIncident>): RouteIncident? =
-        onRoute.firstOrNull { it.incident.id !in considered && it.aheadMeters in -1.0..lookAheadMeters && isSignificant(it) }
+        onRoute.firstOrNull {
+            it.incident.id !in considered &&
+                it.aheadMeters in -1.0..lookAheadMeters &&
+                isSignificant(it) &&
+                hasSufficientDetourDirection(it)
+        }
+
+    private fun hasSufficientDetourDirection(ri: RouteIncident): Boolean {
+        if (!ri.incident.blocked) return true
+        // Short or point notices can remain visible, but do not establish which
+        // carriageway to exclude. Require meaningful forward geometric extent.
+        val points = ri.incident.geometry
+        return points.size >= 2 &&
+            haversine(points.first(), points.last()) > MIN_DIRECTIONAL_SPAN_METERS &&
+            ri.lengthMeters > MIN_DIRECTIONAL_SPAN_METERS
+    }
 
     fun markConsidered(id: String) { considered += id }
 }
