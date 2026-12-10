@@ -1,0 +1,35 @@
+name: CDM and Android 1014 integration QA
+on:
+  push:
+    branches: [qa/cdm-android1014-integration-check]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Apply only the two verified CDM files to the exact 1014 base
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=40cc5b6c63835dc94a64eebfdd0a6a7e65976272
+          old=f71c67a17e8a8cdc693baf43d605d1c12c37435b
+          patch=9a9c5a6f0d6fa0724d08ef6204da401b0cc6d891
+          git switch --detach "$base"
+          files=(app/src/main/java/app/kiloquest/link/CompanionAttempt.kt app/src/test/java/app/kiloquest/link/CompanionAttemptTest.kt)
+          git diff --exit-code "$old" "$base" -- "${files[@]}"
+          for f in "${files[@]}"; do git show "$patch:$f" > "$f"; done
+          mapfile -t changed < <(git diff --name-only)
+          [[ "${#changed[@]}" == 2 && "${changed[0]}" == "${files[0]}" && "${changed[1]}" == "${files[1]}" ]]
+          git diff --check
+      - name: Verify the combined unsigned Android build
+        run: ./gradlew --no-daemon :game-engine:test :nav-core:test :link-core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
