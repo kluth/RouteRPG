@@ -62,6 +62,37 @@ object AutobahnApi {
         return items.mapNotNull { runCatching { toIncident(it.jsonObject, service) }.getOrNull() }
     }
 
+    /** Only a recognized, fully decoded source array is authoritative for replacement. */
+    data class SourceCoverage(val incidents: List<TrafficIncident>, val complete: Boolean)
+
+    fun parseCoverage(body: String, service: String): SourceCoverage {
+        val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+        val rows = root?.get(service) as? JsonArray ?: return SourceCoverage(emptyList(), false)
+        val decoded = rows.mapNotNull { row ->
+            val obj = row as? JsonObject ?: return@mapNotNull null
+            runCatching { toIncident(obj, service) }.getOrNull()?.takeIf { incident ->
+                val coords = (obj["geometry"] as? JsonObject)?.get("coordinates")
+                val explicitLineComplete = when (coords) {
+                    null -> true
+                    is JsonArray -> coords.isEmpty() || (coords.size == incident.geometry.size && coords.all { raw ->
+                        val point = raw as? JsonArray ?: return@all false
+                        val lon = (point.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
+                        val lat = (point.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
+                        lon != null && lat != null && lon in -180.0..180.0 && lat in -90.0..90.0
+                    })
+                    else -> false
+                }
+                val id = obj["identifier"] as? JsonPrimitive
+                id?.isString == true && incident.id.isNotBlank() && explicitLineComplete &&
+                    incident.geometry.all { it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
+            }
+        }
+        // IDs are slice-local. For ambiguous duplicates emit no new point for that ID;
+        // the slice is non-authoritative even when another entry was valid.
+        val distinct = decoded.groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
+        return SourceCoverage(distinct, distinct.size == rows.size)
+    }
+
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun toIncident(o: JsonObject, service: String): TrafficIncident? {
