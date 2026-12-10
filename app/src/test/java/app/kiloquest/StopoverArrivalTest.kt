@@ -10,12 +10,9 @@ import app.kiloquest.nav.BreakPlanner
 import app.kiloquest.nav.DiaryKind
 import app.kiloquest.nav.GuidanceEngine
 import app.kiloquest.nav.GuidanceState
-import app.kiloquest.nav.IncidentType
 import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.Polyline
 import app.kiloquest.nav.Route
-import app.kiloquest.nav.RouteIncident
-import app.kiloquest.nav.TrafficIncident
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -194,12 +191,7 @@ class StopoverArrivalTest {
     }
 
     private fun offerReroute(nav: NavController, replacement: Route) {
-        val incident = TrafficIncident("fixture", IncidentType.CLOSURE, "synthetic", "Fixture", "", null, true,
-            listOf(replacement.line.points.first()), false)
-        val state = mutableState(nav)
-        state.value = state.value.copy(
-            proposal = RerouteProposal(replacement, emptyList(), 1, true, RouteIncident(incident, 500.0, 0.0, 500.0)),
-        )
+        publishSyntheticReroute(nav, mutableState(nav), "fixture", replacement)
     }
 
     private fun viaCommit(nav: NavController, route: Route, waypoints: List<Double>) {

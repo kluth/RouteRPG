@@ -468,8 +468,8 @@ private fun ProposalCard(p: RerouteProposal, vm: NavController) {
                     if (p.savedMinutes > 0) " · " + stringResource(R.string.reroute_saves, p.savedMinutes) else "",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::acceptReroute) { Text(stringResource(R.string.reroute_accept)) }
-                androidx.compose.material3.OutlinedButton(onClick = vm::dismissReroute) { Text(stringResource(R.string.reroute_dismiss)) }
+                Button(onClick = { vm.acceptReroute(p) }) { Text(stringResource(R.string.reroute_accept)) }
+                androidx.compose.material3.OutlinedButton(onClick = { vm.dismissReroute(p) }) { Text(stringResource(R.string.reroute_dismiss)) }
             }
         }
     }

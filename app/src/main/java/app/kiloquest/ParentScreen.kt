@@ -96,8 +96,8 @@ fun ParentScreen(state: UiState, nav: NavController) {
                     )
                     Text(stringResource(R.string.parent_driver_hears), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = nav::acceptReroute, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.reroute_accept)) }
-                        OutlinedButton(onClick = nav::dismissReroute, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.reroute_dismiss)) }
+                        Button(onClick = { nav.acceptReroute(p) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.reroute_accept)) }
+                        OutlinedButton(onClick = { nav.dismissReroute(p) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.reroute_dismiss)) }
                     }
                 }
             }
