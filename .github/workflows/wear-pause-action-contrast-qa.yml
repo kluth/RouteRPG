@@ -4,6 +4,9 @@ on:
     branches: [qa/wear-pause-action-contrast-check]
 permissions:
   contents: read
+concurrency:
+  group: wear-pause-action-contrast-qa
+  cancel-in-progress: true
 jobs:
   verify:
     if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/wear-pause-action-contrast-check'
@@ -12,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
@@ -24,11 +27,11 @@ jobs:
           set -euo pipefail
           sha=8912f49ad239041e521e23d1248821e7bc3d86d3
           file=wearos/src/main/java/app/kiloquest/wear/WearActivity.java
-          test "$(git rev-parse HEAD^)" = "$sha"
+          git merge-base --is-ancestor "$sha" HEAD
           git diff --quiet "$sha" -- wearos
           test "$(git diff-tree --no-commit-id --name-only -r "$sha")" = "$file"
           python3 - "$file" <<'PY'
-          import math, re, sys
+          import re, sys
           s = open(sys.argv[1]).read()
           used = re.findall(r'button\(R\.string\.([a-z_]+), false, [^\n]*?, PAUSE_ACTION_OUTLINE\)', s)
           assert used == ['start_break', 'start_short_break'], used
