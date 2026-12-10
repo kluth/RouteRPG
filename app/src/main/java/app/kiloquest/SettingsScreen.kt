@@ -517,7 +517,7 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
                         // leeres Tokenfeld = bisherigen Token behalten
-                        if (ServerConfig.save(prefs, url, token.ifBlank { ServerConfig.token })) dialog = Dlg.NONE else bad = true
+                        if (ServerConfig.save(prefs, url, token)) dialog = Dlg.NONE else bad = true
                     }) { Text(stringResource(R.string.dlg_save)) }
                 },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = Dlg.NONE }) { Text(cancel) } },
