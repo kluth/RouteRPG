@@ -39,6 +39,13 @@ public final class PausePlan {
         return (remaining + 999) / 1000;
     }
 
+    static boolean canExtendBreak(long end, long startedAt, long now, boolean isBreak,
+                                  long maxBreakMs, long extensionMs) {
+        return isBreak && startedAt > 0 && startedAt <= now && end > now
+            && end <= Long.MAX_VALUE - extensionMs
+            && end - startedAt <= maxBreakMs - extensionMs;
+    }
+
     static boolean canStartShortBreak(boolean foreground, long end, int plannedBreakMinutes) {
         return foreground && end == 0
             && validMinutes(plannedBreakMinutes, true) != SHORT_BREAK_MINUTES;

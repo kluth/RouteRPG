@@ -4,6 +4,16 @@ public final class PausePlanTest {
     private static int checks;
     public static void main(String[] args) {
         long now = 100_000_000;
+        long extension = 5 * 60_000L;
+        long maxBreak = 30 * 60_000L;
+        eq(true, PausePlan.canExtendBreak(now + 600_000, now, now, true, maxBreak, extension));
+        eq(true, PausePlan.canExtendBreak(now + 1_500_000, now, now, true, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(now + 1_500_001, now, now, true, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(now + 600_000, now + 1, now, true, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(now + 600_000, Long.MAX_VALUE, now, true, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(now, now - 1, now, true, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(now + 1, now - 1, now, false, maxBreak, extension));
+        eq(false, PausePlan.canExtendBreak(Long.MAX_VALUE, Long.MAX_VALUE - 10, Long.MAX_VALUE - 1, true, maxBreak, extension));
         equal(now + 45 * 60_000, PausePlan.deadline(now, 45, false));
         equal(now + 15 * 60_000, PausePlan.deadline(now, 15, true));
         equal(now + 90 * 60_000, PausePlan.deadline(now, 10, false));
