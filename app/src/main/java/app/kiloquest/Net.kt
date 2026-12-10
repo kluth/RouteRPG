@@ -138,7 +138,10 @@ object ServerConfig {
         if (endpoint != null && endpoint == bundledEndpoint) BuildConfig.VALHALLA_TOKEN else ""
 }
 
-internal class RoutingServerSnapshot(val endpoint: String?, val token: String)
+internal class RoutingServerSnapshot(val endpoint: String?, val token: String) {
+    // A caller may retain this opaque identity without retaining the endpoint or credentials.
+    val authorityIdentity: Any = Any()
+}
 
 internal fun normalizeRoutingEndpoint(raw: String): String? {
     val parsed = try { URI(raw.trim()) } catch (_: java.net.URISyntaxException) { return null }

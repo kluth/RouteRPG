@@ -99,7 +99,11 @@ class NavScreen(
             Action.Builder().setTitle(carContext.getString(title)).setOnClickListener { if (isOnline()) onClick() }.build(),
         )
         when {
-            s.proposal != null -> { add(R.string.reroute_accept) { nav.acceptReroute() }; add(R.string.reroute_dismiss) { nav.dismissReroute() } }
+            s.proposal != null -> {
+                val proposal = s.proposal
+                add(R.string.reroute_accept) { nav.acceptReroute(proposal) }
+                add(R.string.reroute_dismiss) { nav.dismissReroute(proposal) }
+            }
             s.breakProposal != null -> { add(R.string.break_accept) { nav.acceptBreak() }; add(R.string.break_later) { nav.laterBreak() } }
             s.navigating -> add(R.string.stop_navigation) { nav.stopNavigation() }
             else -> {

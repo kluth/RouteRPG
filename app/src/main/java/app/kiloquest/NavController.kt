@@ -141,9 +141,14 @@ import app.kiloquest.nav.LatLon
 import app.kiloquest.nav.Route
 import app.kiloquest.nav.ValhallaApi
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -188,12 +193,22 @@ data class EmergencyUi(
 )
 
 /** Vorschlag fuer eine schnellere Route um eine Verkehrsmeldung herum. */
+/** App-local validity context, not part of any Bluetooth message. */
+class RerouteOfferContext internal constructor(
+    internal val route: Route,
+    internal val destination: Place,
+    internal val avoid: Set<RouteAvoid>,
+    internal val version: Long,
+    internal val serverIdentity: Any,
+)
+
 data class RerouteProposal(
     val route: Route,
     val lanes: List<LaneGuidance>,
     val savedMinutes: Int,
     val blocked: Boolean,
     val incident: RouteIncident,
+    internal val source: RerouteOfferContext? = null,
 )
 
 /** Mehrtagesreise: vom Nutzer gesetzte Etappenziele; jede Etappe ist eine eigene Route mit eigenem Abenteuer. */
@@ -427,6 +442,13 @@ class NavController(private val app: Application) : KidsActions {
     private var lastPraise = 0
     private var lastRetry = 0
     private val advisor = RerouteAdvisor()
+    private val rerouteOfferEpoch = AtomicLong()
+    private val rerouteContextVersion = AtomicLong()
+
+    private fun invalidateRerouteContext() {
+        rerouteContextVersion.incrementAndGet()
+        rerouteOfferEpoch.incrementAndGet()
+    }
     private val announcedIncidents = HashSet<String>()
     private var trafficJob: Job? = null
     private var speedProfile = SpeedProfile()
@@ -676,6 +698,7 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Richtet Fuehrung, Spuren und Tempolimit-Cache fuer eine neue Route ein. */
     private fun installRoute(l: LoadedRoute) {
+        if (l.route !== _state.value.route) invalidateRerouteContext()
         // A pending stop's distance belongs to the old route's origin and geometry.
         // Leave an already reached pause intact; "Weiter" still owns that state.
         if (l.route !== _state.value.route && _state.value.stopover?.phase == StopoverPhase.HEADING) {
@@ -747,10 +770,15 @@ class NavController(private val app: Application) : KidsActions {
     fun showSettings(show: Boolean) = _state.update { it.copy(settingsScreen = show) }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_state.value.settings)
+        val previous = _state.value.settings
+        val next = transform(previous)
+        if (next.detourSuggestions != previous.detourSuggestions ||
+            next.avoidTolls != previous.avoidTolls || next.avoidHighways != previous.avoidHighways ||
+            next.avoidFerries != previous.avoidFerries
+        ) invalidateRerouteContext()
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
-        val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
+        val cloudChanged = next.cloudVoice != previous.cloudVoice
         _state.update { it.copy(settings = next, voiceAvailable = VoiceAnswers.isAvailable(app)) }
         if (cloudChanged) _state.value.route?.let(::prepareVoicePack)
     }
@@ -918,6 +946,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopNavigation() {
+        invalidateRerouteContext()
         if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
@@ -2794,7 +2823,9 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Holt Meldungen fuer die Autobahnen der Route (DE) und gleicht sie mit der Route ab. */
     private suspend fun refreshTraffic() {
-        val route = _state.value.route ?: return
+        val basis = _state.value
+        val route = basis.route ?: return
+        if (!basis.navigating || !AppNetwork.allowed) return
         val roads = AutobahnApi.roadsFromNames(route.maneuvers.flatMap { it.streetNames }).take(MAX_TRAFFIC_ROADS)
         if (roads.isEmpty()) return
         val all = withContext(Dispatchers.IO) {
@@ -2804,8 +2835,11 @@ class NavController(private val app: Application) : KidsActions {
                 }
             }
         }
-        if (_state.value.route !== route) return // Route hat sich inzwischen geaendert
-        val progress = _state.value.guidance?.alongMeters ?: 0.0
+        val current = _state.value
+        if (!current.navigating || !AppNetwork.allowed || current.route !== route ||
+            current.destination != basis.destination
+        ) return
+        val progress = current.guidance?.alongMeters ?: 0.0
         val onRoute = IncidentMatcher.match(route, all, progress)
         _state.update { it.copy(incidents = onRoute) }
 
@@ -2839,31 +2873,93 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     /** Berechnet eine Route um die Meldung herum und schlaegt sie vor, wenn sie sich lohnt. */
-    private suspend fun considerReroute(ri: RouteIncident) {
-        advisor.markConsidered(ri.incident.id)
-        if (!_state.value.settings.detourSuggestions) return
+    private suspend fun considerReroute(ri: RouteIncident) = considerReroute(ri) { from, to, excludes ->
+        val loaded = loadRoute(from, to, excludes)
+        loaded.route to loaded.lanes
+    }
+
+    /** The prospective route and announcement must still belong to the same active trip on return. */
+    internal suspend fun considerReroute(
+        ri: RouteIncident,
+        compute: suspend (LatLon, LatLon, List<List<LatLon>>) -> Pair<Route, List<LaneGuidance>>,
+    ) {
         val s = _state.value
+        if (!s.navigating || !s.settings.detourSuggestions || !AppNetwork.allowed) return
         val from = s.position ?: return
         val dest = s.destination ?: return
         val route = s.route ?: return
-        val loaded = runCatching {
-            loadRoute(from, dest.position, ExclusionZones.forIncident(ri.incident))
-        }.getOrNull() ?: return
-        val alt = loaded.route
+        if (!incidentStillAhead(s, ri)) return
+        advisor.markConsidered(ri.incident.id)
+        val epoch = rerouteOfferEpoch.incrementAndGet()
+        val source = RerouteOfferContext(
+            route, dest, routeAvoid(), rerouteContextVersion.get(), ServerConfig.snapshot().authorityIdentity,
+        )
+        val (alt, lanes) = try {
+            compute(from, dest.position, ExclusionZones.forIncident(ri.incident))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        // The optional lane fetch can return an empty result after cancellation.
+        currentCoroutineContext().ensureActive()
+        fun owns(current: UiState) = epoch == rerouteOfferEpoch.get() &&
+            rerouteContextIsCurrent(source, ri, current)
 
         val remainingFraction = ((s.guidance?.remainingMeters ?: route.lengthMeters) / route.lengthMeters).coerceIn(0.0, 1.0)
         val currentSeconds = route.durationSeconds * remainingFraction + (ri.incident.delayMinutes ?: 0) * 60.0
         val savedMin = ((currentSeconds - alt.durationSeconds) / 60.0).toInt()
         // Bei Vollsperrung immer anbieten, sonst nur wenn es sich lohnt
         if (ri.incident.blocked || savedMin >= MIN_SAVED_MINUTES) {
-            _state.update { it.copy(proposal = RerouteProposal(alt, loaded.lanes, savedMin.coerceAtLeast(0), ri.incident.blocked, ri)) }
-            speak(app.getString(R.string.reroute_speech))
+            val proposal = RerouteProposal(alt, lanes, savedMin.coerceAtLeast(0), ri.incident.blocked, ri, source)
+            val published = _state.updateAndGet { current ->
+                if (owns(current)) current.copy(proposal = proposal) else current
+            }
+            val latest = _state.value
+            if (published.proposal === proposal && latest.proposal === proposal && owns(latest)) {
+                speak(app.getString(R.string.reroute_speech))
+            }
         }
     }
 
+    private fun rerouteContextIsCurrent(source: RerouteOfferContext, incident: RouteIncident, current: UiState) =
+        AppNetwork.allowed && current.navigating && current.settings.detourSuggestions &&
+            current.route === source.route && current.destination == source.destination &&
+            routeAvoid() == source.avoid && source.version == rerouteContextVersion.get() &&
+            ServerConfig.snapshot().authorityIdentity === source.serverIdentity && incidentStillAhead(current, incident)
+
+    private fun incidentStillAhead(current: UiState, requested: RouteIncident): Boolean {
+        val length = current.route?.line?.lengthMeters ?: return false
+        val fix = current.guidance ?: return false
+        if (fix.isOffRoute || fix.arrived || !length.isFinite() || length <= 0.0 ||
+            fix.alongMeters !in 0.0..length || fix.projectedAlongMeters !in 0.0..length
+        ) return false
+        // aheadMeters changes with each fix; the source incident and matched section must not change.
+        val incident = current.incidents.firstOrNull {
+            it.incident == requested.incident && it.alongMeters == requested.alongMeters &&
+                it.lengthMeters == requested.lengthMeters
+        } ?: return false
+        val end = incident.alongMeters + incident.lengthMeters
+        if (incident.alongMeters !in 0.0..length || incident.lengthMeters !in 0.0..length ||
+            end !in incident.alongMeters..length
+        ) return false
+        // No stale offer for an already passed section, even if a subsequent projection jumps backwards.
+        return maxOf(fix.alongMeters, fix.projectedAlongMeters) <= end
+    }
+
     fun acceptReroute() {
-        val p = _state.value.proposal ?: return
-        questOffset += _state.value.guidance?.alongMeters ?: 0.0
+        val current = _state.value.proposal ?: return
+        acceptReroute(current)
+    }
+
+    /** Local actions may be delivered after the proposal they showed has been replaced. */
+    internal fun acceptReroute(expected: RerouteProposal) {
+        val current = _state.value
+        val p = current.proposal ?: return
+        if (p !== expected) return
+        val source = p.source ?: return
+        if (!rerouteContextIsCurrent(source, p.incident, current)) return
+        questOffset += current.guidance?.alongMeters ?: 0.0
         installRoute(LoadedRoute(p.route, p.lanes))
         _state.update { it.copy(route = p.route, guidance = null, proposal = null, incidents = emptyList(), lanes = null) }
         scope.launch { refreshTraffic() }
@@ -2871,6 +2967,10 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun dismissReroute() = _state.update { it.copy(proposal = null) }
+
+    internal fun dismissReroute(expected: RerouteProposal) = _state.update {
+        if (it.proposal === expected) it.copy(proposal = null) else it
+    }
 
     /** Navigationsansage: hat Vorrang und unterbricht Quest-Ansagen. */
     private fun speak(text: String) {
