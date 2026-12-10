@@ -1,0 +1,50 @@
+name: Wear pause-action contrast QA
+on:
+  push:
+    branches: [qa/wear-pause-action-contrast-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/wear-pause-action-contrast-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Confirm product scope and color controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=8912f49ad239041e521e23d1248821e7bc3d86d3
+          file=wearos/src/main/java/app/kiloquest/wear/WearActivity.java
+          test "$(git rev-parse HEAD^)" = "$sha"
+          git diff --quiet "$sha" -- wearos
+          test "$(git diff-tree --no-commit-id --name-only -r "$sha")" = "$file"
+          python3 - "$file" <<'PY'
+          import math, re, sys
+          s = open(sys.argv[1]).read()
+          used = re.findall(r'button\(R\.string\.([a-z_]+), false, [^\n]*?, PAUSE_ACTION_OUTLINE\)', s)
+          assert used == ['start_break', 'start_short_break'], used
+          assert s.count('PAUSE_ACTION_OUTLINE') == 3
+          assert 'OUTLINE = 0xff344a5d;' in s
+          assert 'primary ? Color.TRANSPARENT : outline' in s
+          def luminance(rgb):
+              c=[int(rgb[i:i+2],16)/255 for i in [0,2,4]]
+              return sum(w*(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4) for x,w in zip(c,[.2126,.7152,.0722]))
+          outline = re.search(r'PAUSE_ACTION_OUTLINE = 0xff([0-9a-f]{6});', s)[1]
+          assert outline == '718b9c'
+          for background in ['000000','192a36']:
+              u,v=sorted([luminance(background),luminance(outline)])
+              ratio=(v+.05)/(u+.05)
+              assert ratio>=3,(background,ratio)
+              print(f'{background}: {ratio:.2f}:1')
+          PY
+      - name: Build, lint and run Wear OS unit tests
+        run: ./gradlew --no-daemon -p wearos assembleDebug lintDebug testDebugUnitTest
