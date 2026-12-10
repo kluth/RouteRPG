@@ -14,6 +14,8 @@ interface KidsActions {
     fun setRealMap(on: Boolean)
     /** Spielt eine Kilo-Aufnahme zum Text ab; false, wenn es keine gibt (dann liest die Sprachausgabe des Geraets vor). */
     fun speakAloud(text: String): Boolean = false
+    /** Explicit Vorlesen action; local controller reports whether this clip actually started. */
+    fun speakAloudExplicitly(text: String): Boolean = speakAloud(text)
     /** Hoergeschichte zu einem Ort in der Naehe vorlesen lassen (nur auf dem Hauptgeraet). */
     fun tellStory() {}
     fun dismissStory() {}
@@ -21,4 +23,9 @@ interface KidsActions {
     fun startGame(type: app.kiloquest.game.AudioGameType) {}
     fun stopGame() {}
     fun tellSeries() {}
+}
+
+/** Keep fallback choice on the existing local reader; never trigger this from automatic prompts. */
+internal fun KidsActions.readExplicitly(text: String, localFallback: (String) -> Unit) {
+    if (!speakAloudExplicitly(text)) localFallback(text)
 }

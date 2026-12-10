@@ -36,6 +36,16 @@ class KiloVoicePlayer(private val context: Context) {
         return true
     }
 
+    /**
+     * The manual reader already interrupts any queued speech. For this single, fresh clip
+     * only, a player surviving the synchronous prepare/start path means it started.
+     * Do not query platform isPlaying() or alter the legacy enqueue/async semantics.
+     */
+    internal fun restartForExplicitReadAloud(text: String): Boolean {
+        stop()
+        return play(text) && player != null
+    }
+
     /** Spielt mehrere Saetze nacheinander, aber nur, wenn es fuer ALLE eine Aufnahme gibt (sonst false, nichts wird eingereiht). */
     fun playAll(texts: List<String>): Boolean {
         val lang = Locale.getDefault().language
