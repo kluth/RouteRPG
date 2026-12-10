@@ -34,5 +34,48 @@ jobs:
           mapfile -t changed < <(git diff --name-only)
           [[ "${#changed[@]}" == 2 && "${changed[0]}" == "${files[0]}" && "${changed[1]}" == "${files[1]}" ]]
           git diff --check
+      - name: Cache only the two pinned Robolectric SDK jars
+        id: robolectric-cache
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7
+        with:
+          path: |
+            ${{ runner.temp }}/kq-robolectric-sdk/android-all-instrumented-14-robolectric-10818077-i7.jar
+            ${{ runner.temp }}/kq-robolectric-sdk/android-all-instrumented-15-robolectric-12650502-i7.jar
+          key: qa-cdm-android1014-robolectric-14-i7-7cdc0b13-15-i7-87bdd034-v1
+      - name: Verify the pinned Robolectric SDK jars
+        shell: bash
+        env:
+          SDK_JARS: ${{ runner.temp }}/kq-robolectric-sdk
+          SDK_CACHE_HIT: ${{ steps.robolectric-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          case "$SDK_CACHE_HIT" in
+            true|"") ;;
+            *) echo "::error::Robolectric cache did not match the exact pinned key."; exit 1 ;;
+          esac
+          install -d -m 700 "$SDK_JARS"
+          sdk_jar() {
+            local version="$1" digest="$2" jar dest partial
+            jar="android-all-instrumented-$version.jar"
+            dest="$SDK_JARS/$jar"
+            if [[ -z "$SDK_CACHE_HIT" ]]; then
+              [[ ! -e "$dest" && ! -L "$dest" ]] || return 1
+              partial="$(mktemp "$SDK_JARS/.download.XXXXXX")"
+              if ! curl --proto '=https' --fail --silent --show-error --connect-timeout 15 --max-time 180 --max-filesize 250000000 --retry 0 \
+                  --output "$partial" "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar" \
+                  || ! printf '%s  %s\n' "$digest" "$partial" | sha512sum --check --strict --status; then
+                rm -f -- "$partial"
+                echo "::error::Failed to fetch or verify the pinned Robolectric SDK $version (no automatic retry)."
+                return 1
+              fi
+              mv -- "$partial" "$dest"
+            fi
+            [[ -f "$dest" && ! -L "$dest" ]] || return 1
+            printf '%s  %s\n' "$digest" "$dest" | sha512sum --check --strict
+          }
+          sdk_jar 14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+          sdk_jar 15-robolectric-12650502-i7 87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7
       - name: Verify the combined unsigned Android build
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.offline=true -Drobolectric.dependency.dir=${{ runner.temp }}/kq-robolectric-sdk
         run: ./gradlew --no-daemon :game-engine:test :nav-core:test :link-core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
