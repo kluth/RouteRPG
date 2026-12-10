@@ -820,6 +820,11 @@ class NavController(private val app: Application) : KidsActions {
         return kiloClips.play(text)
     }
 
+    override fun speakAloudExplicitly(text: String): Boolean {
+        if (!_state.value.settings.kiloVoice) return false
+        return kiloClips.restartForExplicitReadAloud(text)
+    }
+
     override fun answerQuest(choice: Int?) = answerQuestFrom(choice, null)
 
     /** [player]: Spieler eines gekoppelten Geraets, der antwortet (bekommt die Punkte); null = aktueller Spieler. */
