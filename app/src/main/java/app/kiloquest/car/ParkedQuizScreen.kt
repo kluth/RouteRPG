@@ -6,8 +6,10 @@ import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.OnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.kiloquest.NavController
 import app.kiloquest.R
@@ -22,6 +24,15 @@ import kotlinx.coroutines.launch
 internal const val PARKED_MAX_KMH = 3
 
 internal fun UiState.isParkedForGames(): Boolean = settings.carParkedGames && navigating && (speedKmh?.let { it < PARKED_MAX_KMH } == true)
+
+/** A host can retain callbacks from a template built before the parked state changed. */
+internal fun parkedQuizAction(
+    canDeliver: () -> Boolean,
+    state: () -> UiState,
+    action: () -> Unit,
+): OnClickListener = OnClickListener {
+    if (canDeliver() && state().isParkedForGames()) action()
+}
 
 /**
  * Kleines Tierquiz fuer das Auto-Display, nur im Stand: erlaubtes ListTemplate, keine Eingabe, kein Distraction-Flag.
@@ -62,14 +73,30 @@ class ParkedQuizScreen(
         }
         val q = questions[index]
         if (answered < 0) {
-            q.options.forEachIndexed { i, sp -> list.addItem(Row.Builder().setTitle(name(sp)).setOnClickListener { if (isOnline()) { answered = i; invalidate() } }.build()) }
+            q.options.forEachIndexed { i, sp ->
+                list.addItem(Row.Builder().setTitle(name(sp)).setOnClickListener(quizAction {
+                    answered = i
+                    invalidate()
+                }).build())
+            }
         } else {
             val text = if (q.isCorrect(answered)) carContext.getString(R.string.mini_great) else carContext.getString(R.string.kids_wrong, name(q.correct))
             list.addItem(Row.Builder().setTitle(text).build())
-            list.addItem(Row.Builder().setTitle(carContext.getString(R.string.car_games_next)).setOnClickListener { if (isOnline()) { index += 1; answered = -1; invalidate() } }.build())
+            list.addItem(Row.Builder().setTitle(carContext.getString(R.string.car_games_next))
+                .setOnClickListener(quizAction {
+                    index += 1
+                    answered = -1
+                    invalidate()
+                }).build())
         }
         return template(carContext.stringByKey(q.textKey), list)
     }
+
+    private fun quizAction(action: () -> Unit): OnClickListener = parkedQuizAction(
+        { isOnline() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
+        { nav.state.value },
+        action,
+    )
 
     private fun template(title: String, list: ItemList.Builder): Template =
         ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK).setSingleList(list.build()).build()
