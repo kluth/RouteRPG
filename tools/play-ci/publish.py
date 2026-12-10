@@ -12,6 +12,8 @@ from pathlib import Path
 
 PACKAGE = "cloud.kluth.kiloquest"
 BASE = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}/edits"
+CORE_LIFECYCLE_URLS = {track: f"{BASE.rsplit('/', 1)[0]}/tracks/{track}/releases"
+                       for track in ("internal", "wear:internal")}
 UPLOAD = BASE.replace(".com/androidpublisher/", ".com/upload/androidpublisher/")
 CORE_REF = "refs/heads/release/kiloquest-0.2.0"
 WEAR_REF = "refs/heads/feature/wearos-pause-planner"
@@ -74,7 +76,9 @@ class Play:
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def call(self, method, url, data=None, binary=False):
-        require(url == BASE or url.startswith(BASE + "/") or url.startswith(UPLOAD + "/"), "invalid API origin")
+        require(url == BASE or url.startswith(BASE + "/") or url.startswith(UPLOAD + "/")
+                or (method == "GET" and data is None and not binary and url in CORE_LIFECYCLE_URLS.values()),
+                "invalid API origin")
         body = data if binary or data is None else json.dumps(data).encode()
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         if body is not None:
@@ -176,6 +180,35 @@ def push_production(api, proof, sha):
         active_release(check.track("production"), version)
 
 
+LIFECYCLE_PREFIX = "RELEASE_LIFECYCLE_STATE_"
+LIFECYCLE_STATES = set("UNSPECIFIED DRAFT NOT_SENT_FOR_REVIEW IN_REVIEW APPROVED_NOT_PUBLISHED NOT_APPROVED PUBLISHED".split())
+
+
+def read_core_release_status(api, target):
+    require(target in CORE_LIFECYCLE_URLS, "unsupported Core track")
+    response = api.call("GET", CORE_LIFECYCLE_URLS[target])
+    require(isinstance(response, dict), "invalid Core release report")
+    # Protobuf JSON may omit an empty repeated field. An empty report never
+    # establishes that any version code is unused or eligible for an upload.
+    releases = response.get("releases", [])
+    require(isinstance(releases, list) and len(releases) <= 20, "invalid Core release list")
+    observed = {}
+    for release in releases:
+        require(isinstance(release, dict) and release.get("track") == target, "Core track mismatch")
+        state = release.get("releaseLifecycleState", "")
+        require(isinstance(state, str) and state.startswith(LIFECYCLE_PREFIX)
+                and state[len(LIFECYCLE_PREFIX):] in LIFECYCLE_STATES, "unknown Core lifecycle state")
+        artifacts = release.get("activeArtifacts", [])
+        require(isinstance(artifacts, list), "invalid Core artifact list")
+        for artifact in artifacts:
+            require(isinstance(artifact, dict) and type(artifact.get("versionCode")) is int,
+                    "invalid Core artifact version")
+            code = parse_code(artifact["versionCode"])
+            require(code not in observed, "duplicate code in Core release report")
+            observed[code] = state[len(LIFECYCLE_PREFIX):]
+    return dict(sorted(observed.items()))
+
+
 def check_core_access(api, target):
     require(target in ("internal", "wear:internal"), "preflight only supports the Core identity")
     with api.edit() as edit:
@@ -197,7 +230,9 @@ def check_core_access(api, target):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--preflight", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true")
+    mode.add_argument("--track-status", action="store_true")
     p.add_argument("--version-code")
     p.add_argument("--version-name")
     p.add_argument("--bundle", type=Path)
@@ -205,6 +240,12 @@ def main():
     args = p.parse_args()
     target = target_for(os.environ.get("GITHUB_REF"), os.environ.get("GITHUB_EVENT_NAME"))
     api = Play(os.environ.get("PLAY_TOKEN", ""))
+    if args.track_status:
+        require(target in CORE_LIFECYCLE_URLS and not any((args.bundle, args.proof, args.version_code, args.version_name)),
+                "Core status read does not accept publish parameters")
+        result = {track: read_core_release_status(api, track) for track in CORE_LIFECYCLE_URLS}
+        print(json.dumps(result, sort_keys=True))
+        return
     if args.preflight:
         check_core_access(api, target)
         return

@@ -111,3 +111,10 @@ laufende Jobs/aktive Edits prüfen. Keinen niedrigeren versionCode hochladen.
 - [Google Play: Nebenläufigkeit](https://developers.google.com/android-publisher/concurrency-considerations)
 - [Google Play: Track-API](https://developers.google.com/android-publisher/tracks)
 - [Google Play: Commit-Verhalten](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)
+
+### Release-Lebenszyklus lesen, ohne einen Edit zu öffnen (Kandidat)
+`python3 tools/play-ci/publish.py --track-status` listet in einer geeigneten Core-CI-Ausführung nur Versionscodes und Status für `internal` und `wear:internal`. Dieser Modus nutzt zwei direkte GETs, akzeptiert keine Upload-Parameter und erzeugt keinen Edit. Der bestehende Workflow ruft ihn noch nicht auf.
+
+`PUBLISHED` ist kein Beweis für einen vollständigen Rollout oder eine erfolgreiche Installation. Ein fehlender Code ist kein Nachweis, dass er noch nie verwendet wurde. Der Modus prüft weder Schreibrechte noch die übrigen Änderungen in der Veröffentlichungsübersicht. Browser-Freigaben, Flags und die Regeln für einen echten Upload bleiben unverändert.
+
+Siehe [Google Play: Release-Liste](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list) und [Lebenszyklus](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases).
