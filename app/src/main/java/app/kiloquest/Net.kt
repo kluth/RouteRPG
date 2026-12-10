@@ -3,6 +3,8 @@ package app.kiloquest
 import app.kiloquest.nav.AutobahnApi
 import app.kiloquest.nav.LatLon
 import java.net.HttpURLConnection
+import java.net.URI
+import java.util.Locale
 import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
@@ -13,16 +15,21 @@ data class Place(val name: String, val position: LatLon)
 
 private const val USER_AGENT = "KiloQuest/0.1 (private use)"
 
-private suspend fun http(
+private fun openHttpConnection(url: String): HttpURLConnection =
+    URL(url).openConnection() as HttpURLConnection
+
+internal suspend fun http(
     url: String,
     method: String = "GET",
     body: String? = null,
     headers: Map<String, String> = emptyMap(),
     contentType: String = "application/json",
+    forbidRedirects: Boolean = false,
+    openConnection: (String) -> HttpURLConnection = ::openHttpConnection,
 ): String =
     withContext(Dispatchers.IO) {
         check(AppNetwork.allowed) { "Online navigation is disabled on this device" }
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = openConnection(url)
         val cancel = { c.disconnect() }
         if (!AppNetwork.requests.register(cancel)) {
             c.disconnect()
@@ -30,6 +37,7 @@ private suspend fun http(
         }
         try {
             c.requestMethod = method
+            if (forbidRedirects) c.instanceFollowRedirects = false
             c.connectTimeout = 10_000
             c.readTimeout = 60_000
             c.setRequestProperty("User-Agent", USER_AGENT)
@@ -82,38 +90,88 @@ suspend fun searchPlaces(query: String, languageCode: String): List<Place> {
 object ServerConfig {
     private const val KEY_URL = "server_url"
     private const val KEY_TOKEN = "server_token"
-    @Volatile private var urlOverride = ""
-    @Volatile private var tokenOverride = ""
+    private const val KEY_TOKEN_SCOPE = "server_token_scope"
+    private val bundledEndpoint = normalizeRoutingEndpoint(BuildConfig.VALHALLA_URL)
+    @Volatile private var current = RoutingServerSnapshot(bundledEndpoint, if (bundledEndpoint == null) "" else BuildConfig.VALHALLA_TOKEN)
 
-    val url: String get() = urlOverride.ifBlank { BuildConfig.VALHALLA_URL }
-    val token: String get() = tokenOverride.ifBlank { BuildConfig.VALHALLA_TOKEN }
-    val configured: Boolean get() = url.isNotBlank()
+    val url: String get() = current.endpoint.orEmpty()
+    val token: String get() = current.token
+    val configured: Boolean get() = current.endpoint != null
+    internal fun snapshot(): RoutingServerSnapshot = current
 
-    fun load(p: android.content.SharedPreferences) {
-        urlOverride = p.getString(KEY_URL, "") ?: ""
-        tokenOverride = p.getString(KEY_TOKEN, "") ?: ""
+    @Synchronized fun load(p: android.content.SharedPreferences) {
+        val stored = p.getString(KEY_URL, "").orEmpty()
+        val endpoint = effective(stored)
+        val savedToken = p.getString(KEY_TOKEN, "").orEmpty()
+        // Only migrate a legacy token with an explicitly persisted, usable URL.
+        // A blank legacy URL names no host independently of the installed build.
+        val scope = p.getString(KEY_TOKEN_SCOPE, null)
+        val storedScope = if (scope == null) normalizeRoutingEndpoint(stored) else normalizeRoutingEndpoint(scope)
+        val token = if (endpoint != null && storedScope == endpoint && savedToken.isNotBlank()) {
+            savedToken
+        } else bundledTokenFor(endpoint)
+        current = RoutingServerSnapshot(endpoint, token)
     }
 
-    /** Nur https:// ist erlaubt (der Token darf nie im Klartext uebers Netz). Leere URL = Build-Vorgabe. */
-    fun save(p: android.content.SharedPreferences, newUrl: String, newToken: String): Boolean {
-        val u = newUrl.trim()
-        if (u.isNotEmpty() && !u.startsWith("https://", ignoreCase = true)) return false
-        p.edit().putString(KEY_URL, u).putString(KEY_TOKEN, newToken.trim()).apply()
-        load(p)
+    /** Blank token input may retain a saved token only for the same normalized endpoint. */
+    @Synchronized fun save(p: android.content.SharedPreferences, newUrl: String, newToken: String): Boolean {
+        val raw = newUrl.trim()
+        val endpoint = effective(raw)
+        if (endpoint == null && (raw.isNotEmpty() || newToken.isNotBlank())) return false
+        val entered = newToken.trim()
+        val prior = current
+        val nextToken = when {
+            entered.isNotEmpty() -> entered
+            endpoint != null && prior.endpoint == endpoint -> prior.token
+            else -> bundledTokenFor(endpoint)
+        }
+        p.edit().putString(KEY_URL, if (raw.isBlank()) "" else endpoint)
+            .putString(KEY_TOKEN, nextToken).putString(KEY_TOKEN_SCOPE, endpoint.orEmpty()).apply()
+        current = RoutingServerSnapshot(endpoint, nextToken)
         return true
     }
+
+    private fun effective(raw: String): String? =
+        if (raw.isBlank()) bundledEndpoint else normalizeRoutingEndpoint(raw)
+
+    private fun bundledTokenFor(endpoint: String?): String =
+        if (endpoint != null && endpoint == bundledEndpoint) BuildConfig.VALHALLA_TOKEN else ""
+}
+
+internal class RoutingServerSnapshot(val endpoint: String?, val token: String)
+
+internal fun normalizeRoutingEndpoint(raw: String): String? {
+    val parsed = try { URI(raw.trim()) } catch (_: java.net.URISyntaxException) { return null }
+    if (!"https".equals(parsed.scheme, ignoreCase = true) || parsed.isOpaque ||
+        parsed.rawUserInfo != null || parsed.rawQuery != null || parsed.rawFragment != null) return null
+    val host = parsed.host?.lowercase(Locale.ROOT) ?: return null
+    if (parsed.port != -1 && parsed.port !in 1..65535) return null
+    val port = if (parsed.port == -1 || parsed.port == 443) "" else ":${parsed.port}"
+    return "https://$host$port${parsed.rawPath.trimEnd('/')}"
 }
 
 suspend fun fetchRoute(requestJson: String): String = fetchValhalla("route", requestJson)
 
 /** POST an den eigenen Valhalla-Server (`route`, `trace_attributes` ...). */
-suspend fun fetchValhalla(endpoint: String, requestJson: String): String {
-    val base = ServerConfig.url.trimEnd('/')
-    require(base.isNotBlank()) { "no server" }
-    return http(
-        "$base/$endpoint", "POST", requestJson,
-        mapOf("X-Api-Token" to ServerConfig.token),
-    )
+suspend fun fetchValhalla(endpoint: String, requestJson: String): String =
+    fetchValhalla(endpoint, requestJson, ::openHttpConnection)
+
+internal suspend fun fetchValhalla(
+    endpoint: String,
+    requestJson: String,
+    openConnection: (String) -> HttpURLConnection,
+): String {
+    val target = routingRequestTarget(ServerConfig.snapshot(), endpoint)
+    return http(target.url, "POST", requestJson, target.headers,
+        forbidRedirects = true, openConnection = openConnection)
+}
+
+internal class RoutingRequestTarget(val url: String, val headers: Map<String, String>)
+
+internal fun routingRequestTarget(config: RoutingServerSnapshot, action: String): RoutingRequestTarget {
+    val base = requireNotNull(config.endpoint) { "no server" }
+    val headers = if (config.token.isBlank()) emptyMap() else mapOf("X-Api-Token" to config.token)
+    return RoutingRequestTarget("$base/$action", headers)
 }
 
 /** Overpass-API (OSM-Daten). Oeffentlicher Server, nur wenige Anfragen pro Fahrt, privat okay. */

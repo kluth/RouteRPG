@@ -58,6 +58,7 @@ import app.kiloquest.game.Quest
 import app.kiloquest.game.QuestKind
 import app.kiloquest.game.StickerBook
 import app.kiloquest.questSpeech
+import app.kiloquest.readExplicitly
 import app.kiloquest.stringByKey
 import app.kiloquest.ui.AlarmYellow
 import app.kiloquest.ui.KidMapCard
@@ -192,7 +193,7 @@ private fun QuestCard(state: UiState, q: Quest, style: KidsStyle, nav: KidsActio
     val ctx = LocalContext.current
     val mini = style.band == AgeBand.MINI
     val deb = rememberDebouncer(q)
-    val read = { ctx.questSpeech(q, withOptions = true).let { t -> if (!nav.speakAloud(t)) speak(t) } }
+    val read = { nav.readExplicitly(ctx.questSpeech(q, withOptions = true), speak) }
     Surface(shape = RoundedCornerShape(36.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (mini && q.kind == QuestKind.CHOICE) 10.dp else 14.dp)) {
             MissionHeading(R.string.kids_home_mission_current, style)
