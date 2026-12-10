@@ -55,9 +55,10 @@ internal class CompanionAttempt(private val newId: () -> Long = { UUID.randomUUI
                 it.address != candidate.address ||
                     (it.associationId != null && candidate.associationId != null && it.associationId != candidate.associationId)
             } == true) return null
+        val expectedAssociationId = candidate.associationId ?: current.created?.associationId
         return candidate.address.takeIf { address ->
             readLive().any { it.address == address &&
-                (candidate.associationId == null || candidate.associationId == it.associationId) }
+                (expectedAssociationId == null || expectedAssociationId == it.associationId) }
         }
     }
 }
