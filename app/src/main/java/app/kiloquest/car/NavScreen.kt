@@ -13,6 +13,7 @@ import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.kiloquest.NavController
 import app.kiloquest.R
@@ -122,7 +123,16 @@ class NavScreen(
         if (nav.state.value.navigating) {
             b.addAction(iconAction(R.drawable.ic_car_recenter) { map.recenter() })
             // Quiz nur im Stand, nur wenn in den Einstellungen eingeschaltet (siehe ParkedQuizScreen)
-            if (nav.state.value.isParkedForGames()) b.addAction(iconAction(R.drawable.ic_apps) { screenManager.push(ParkedQuizScreen(carContext, nav, isOnline)) })
+            if (nav.state.value.isParkedForGames()) {
+                b.addAction(
+                    Action.Builder().setIcon(carIcon(carContext, R.drawable.ic_apps))
+                        .setOnClickListener(parkedQuizAction(
+                            { isOnline() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
+                            { nav.state.value },
+                        ) { screenManager.push(ParkedQuizScreen(carContext, nav, isOnline)) })
+                        .build(),
+                )
+            }
         } else {
             b.addAction(iconAction(R.drawable.ic_car_zoom_in) { map.zoomIn() })
                 .addAction(iconAction(R.drawable.ic_car_zoom_out) { map.zoomOut() })
