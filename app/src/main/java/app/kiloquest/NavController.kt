@@ -69,6 +69,7 @@ import app.kiloquest.nav.SicknessCoach
 import app.kiloquest.nav.StopKind
 import app.kiloquest.game.toQuest
 import app.kiloquest.nav.AutobahnApi
+import app.kiloquest.nav.TrafficIncident
 import app.kiloquest.nav.ExclusionZones
 import app.kiloquest.nav.IncidentMatcher
 import app.kiloquest.nav.LaneAnnouncer
@@ -85,6 +86,7 @@ import app.kiloquest.nav.Itinerary
 import app.kiloquest.nav.ItineraryPlanner
 import app.kiloquest.nav.PackItem
 import app.kiloquest.nav.PlanPlace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import app.kiloquest.nav.OfflinePackMeta
@@ -429,6 +431,17 @@ class NavController(private val app: Application) : KidsActions {
     private val advisor = RerouteAdvisor()
     private val announcedIncidents = HashSet<String>()
     private var trafficJob: Job? = null
+    // Main-confined. A poll may suspend while a newer one or a navigation transition wins.
+    private data class TrafficSource(val road: String, val service: String)
+    private var trafficRoute: Route? = null
+    private var trafficPoll: Any? = null
+    private val trafficSlices = mutableMapOf<TrafficSource, List<TrafficIncident>>()
+
+    private fun resetTrafficCoverage() {
+        trafficRoute = null
+        trafficPoll = null
+        trafficSlices.clear()
+    }
     private var speedProfile = SpeedProfile()
     private var speedFetching = false
     private var speedRetryAt = 0L
@@ -676,6 +689,7 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Richtet Fuehrung, Spuren und Tempolimit-Cache fuer eine neue Route ein. */
     private fun installRoute(l: LoadedRoute) {
+        resetTrafficCoverage()
         // A pending stop's distance belongs to the old route's origin and geometry.
         // Leave an already reached pause intact; "Weiter" still owns that state.
         if (l.route !== _state.value.route && _state.value.stopover?.phase == StopoverPhase.HEADING) {
@@ -918,6 +932,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun stopNavigation() {
+        resetTrafficCoverage()
         if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
@@ -2793,28 +2808,50 @@ class NavController(private val app: Application) : KidsActions {
     // ---------------------------------------------------------------- Verkehr
 
     /** Holt Meldungen fuer die Autobahnen der Route (DE) und gleicht sie mit der Route ab. */
-    private suspend fun refreshTraffic() {
-        val route = _state.value.route ?: return
+    @androidx.annotation.MainThread
+    internal suspend fun refreshTraffic(fetch: suspend (String, String) -> String = ::fetchAutobahn) {
+        val start = _state.value
+        if (!start.navigating) return
+        val route = start.route ?: return
+        if (trafficRoute !== route) {
+            resetTrafficCoverage()
+            trafficRoute = route
+        }
         val roads = AutobahnApi.roadsFromNames(route.maneuvers.flatMap { it.streetNames }).take(MAX_TRAFFIC_ROADS)
         if (roads.isEmpty()) return
-        val all = withContext(Dispatchers.IO) {
-            roads.flatMap { r ->
-                listOf(AutobahnApi.WARNING, AutobahnApi.CLOSURE).flatMap { svc ->
-                    runCatching { AutobahnApi.parse(fetchAutobahn(r, svc), svc) }.getOrDefault(emptyList())
+        val poll = Any()
+        trafficPoll = poll
+        val authoritative = withContext(Dispatchers.IO) {
+            buildMap {
+                for (road in roads) for (service in listOf(AutobahnApi.WARNING, AutobahnApi.CLOSURE)) {
+                    try {
+                        val coverage = AutobahnApi.parseCoverage(fetch(road, service), service)
+                        if (coverage.complete) put(TrafficSource(road, service), coverage.incidents)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // No authority to replace this source; its last complete slice remains.
+                    }
                 }
             }
         }
-        if (_state.value.route !== route) return // Route hat sich inzwischen geaendert
-        val progress = _state.value.guidance?.alongMeters ?: 0.0
-        val onRoute = IncidentMatcher.match(route, all, progress)
-        _state.update { it.copy(incidents = onRoute) }
+        currentCoroutineContext().ensureActive()
+        val current = _state.value
+        if (trafficPoll !== poll || trafficRoute !== route || current.route !== route || !current.navigating) return
+        trafficSlices.putAll(authoritative)
+        val progress = current.guidance?.alongMeters ?: 0.0
+        val projected = trafficSlices.mapValues { (_, incidents) -> IncidentMatcher.match(route, incidents, progress) }
+        val visible = projected.values.flatten().sortedBy { it.alongMeters }
+        _state.update { it.copy(incidents = visible) }
 
-        for (ri in onRoute) {
+        // Keep failed slices visible, but don't use unrefreshed data to trigger a new announcement or detour.
+        val fresh = projected.filterKeys { it in authoritative }.values.flatten().sortedBy { it.alongMeters }
+        for (ri in fresh) {
             if (advisor.isSignificant(ri) && ri.aheadMeters in 0.0..ANNOUNCE_AHEAD_METERS && announcedIncidents.add(ri.incident.id)) {
                 speak(trafficAheadText(ri))
             }
         }
-        advisor.next(onRoute)?.let { considerReroute(it) }
+        advisor.next(fresh)?.let { considerReroute(it) }
     }
 
     private fun typeName(t: IncidentType): String = app.getString(
