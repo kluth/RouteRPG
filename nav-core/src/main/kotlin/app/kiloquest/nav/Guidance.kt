@@ -8,6 +8,8 @@ data class GuidanceState(
     val metersToNextManeuver: Double,
     val remainingMeters: Double,
     val arrived: Boolean,
+    /** Projection of this fix, before applying the monotonic navigation progress floor. */
+    val projectedAlongMeters: Double = alongMeters,
 )
 
 /** Verfolgt den Fortschritt auf einer Route anhand von GPS-Positionen. */
@@ -47,6 +49,7 @@ class GuidanceEngine(
             metersToNextManeuver = toNext.coerceAtLeast(0.0),
             remainingMeters = remaining.coerceAtLeast(0.0),
             arrived = arrived,
+            projectedAlongMeters = proj.alongMeters,
         )
     }
 }
