@@ -676,6 +676,12 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Richtet Fuehrung, Spuren und Tempolimit-Cache fuer eine neue Route ein. */
     private fun installRoute(l: LoadedRoute) {
+        // A pending stop's distance belongs to the old route's origin and geometry.
+        // Leave an already reached pause intact; "Weiter" still owns that state.
+        if (l.route !== _state.value.route && _state.value.stopover?.phase == StopoverPhase.HEADING) {
+            stopoverAlong = null
+            _state.update { it.copy(stopover = null) }
+        }
         engine = GuidanceEngine(l.route)
         planner = AnnouncementPlanner(l.route, spokenLang = SpokenLang.of(Locale.getDefault().language))
         prepareVoicePack(l.route)
@@ -1923,21 +1929,31 @@ class NavController(private val app: Application) : KidsActions {
                 if (BuildConfig.PRIVATE_DIAGNOSTICS)
                     (app as? KiloQuestApp)?.diagnostics?.route(pos, dest.position, dest.name,
                         loaded.route.line.points, listOf(spot.position))
-                val wasNavigating = _state.value.navigating
-                val along = _state.value.guidance?.alongMeters ?: 0.0
-                installRoute(loaded)
-                if (adventure == null || !wasNavigating) newAdventure(loaded.route) else questOffset += along
-                stopoverAlong = loaded.waypoints.firstOrNull()
-                _state.update {
-                    it.copy(
-                        route = loaded.route, guidance = null, incidents = emptyList(), proposal = null, breakProposal = null, breakTarget = null,
-                        stopover = StopoverState(label, StopoverPhase.HEADING), spots = emptyList(), spotsSearched = false,
-                    )
-                }
-                speak(app.getString(R.string.stopover_spoken, label))
-                if (!wasNavigating) startNavigation()
+                installStopoverRoute(loaded, label)
             }.onFailure { _state.update { it.copy(error = R.string.error_route) } }
         }
+    }
+
+    /** Only an explicit via response may bind a stop to freshly calculated route meters. */
+    private fun installStopoverRoute(loaded: LoadedRoute, label: String) {
+        val waypoint = loaded.waypoints.firstOrNull()?.takeIf { it.isFinite() && it in 0.0..loaded.route.line.lengthMeters }
+        if (waypoint == null) {
+            _state.update { it.copy(error = R.string.error_route) }
+            return
+        }
+        val wasNavigating = _state.value.navigating
+        val along = _state.value.guidance?.alongMeters ?: 0.0
+        installRoute(loaded)
+        if (adventure == null || !wasNavigating) newAdventure(loaded.route) else questOffset += along
+        stopoverAlong = waypoint
+        _state.update {
+            it.copy(
+                route = loaded.route, guidance = null, incidents = emptyList(), proposal = null, breakProposal = null, breakTarget = null,
+                stopover = StopoverState(label, StopoverPhase.HEADING), spots = emptyList(), spotsSearched = false,
+            )
+        }
+        speak(app.getString(R.string.stopover_spoken, label))
+        if (!wasNavigating) startNavigation()
     }
 
     /** Ankunft am Zwischenstopp erkennen (nah dran und langsam) und die Kinder-Pause starten; wer nicht anhaelt, verliert den Stopp stillschweigend. */
