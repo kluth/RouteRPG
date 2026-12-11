@@ -106,8 +106,11 @@ class KiloVoicePlayer(private val context: Context) {
             )
             if (isFile(path)) mp.setDataSource(path)
             else context.assets.openFd(path).use { afd -> mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length) }
-            mp.setOnCompletionListener { release(); next() }
-            mp.setOnErrorListener { _, _, _ -> release(); next(); true }
+            mp.setOnCompletionListener(::advanceIfCurrent)
+            mp.setOnErrorListener { emitting, _, _ ->
+                advanceIfCurrent(emitting)
+                true
+            }
             mp.prepare()
             requestFocus()
             player = mp
@@ -117,6 +120,12 @@ class KiloVoicePlayer(private val context: Context) {
             player = null
             next()
         }
+    }
+
+    private fun advanceIfCurrent(emitting: MediaPlayer) {
+        if (player !== emitting) return // An obsolete callback cannot advance the current clip's queue.
+        release()
+        next()
     }
 
     private fun release() {
