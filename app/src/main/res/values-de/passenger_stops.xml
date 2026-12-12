@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passenger_stop_title">Rastplätze voraus</string>
+    <string name="passenger_stop_loading">Rastplätze werden gesucht…</string>
+    <string name="passenger_stop_search">Rastplatz suchen</string>
+    <string name="passenger_stop_ahead">%1$s voraus · %2$s</string>
+    <string name="passenger_stop_source">Quelle: OpenStreetMap · Kartendaten vom %1$s · nicht live</string>
+    <string name="passenger_stop_source_unknown">Quelle: OpenStreetMap · Datenstand unbekannt · nicht live</string>
+    <string name="passenger_stop_detour">Geschätzte Mehrstrecke auf dem Abschnitt: %1$s</string>
+    <string name="passenger_stop_detour_unknown">Zusätzliche Fahrstrecke unbekannt</string>
+    <string name="passenger_stop_access_unknown">Zufahrt und Öffnungszeiten nicht bestätigt.</string>
+    <string name="passenger_stop_none">Im geprüften Bereich liegt kein erfasster Rastplatz voraus.</string>
+    <string name="passenger_stop_unavailable">Für die aktuelle Route ist kein Ergebnis verfügbar.</string>
+    <string name="passenger_stop_fetched">Abgefragt am %1$s</string>
+    <string name="passenger_stop_wc_nearby">WC in der Nähe erfasst; Zugang unbekannt.</string>
+    <string name="passenger_stop_wc_unknown">WC-Verfügbarkeit unbekannt.</string>
+    <string name="passenger_stop_network_note">Die Suche fragt den Streckenabschnitt voraus bei OpenStreetMap ab. Dein eingestellter Navi-Server kann die Mehrstrecke schätzen.</string>
+</resources>

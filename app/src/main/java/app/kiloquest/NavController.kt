@@ -2501,6 +2501,44 @@ class NavController internal constructor(
         planBreak(route, along)
     }
 
+    private class PassengerRouteIdentity(val route: Route) {
+        override fun equals(other: Any?): Boolean = other is PassengerRouteIdentity && route === other.route
+        override fun hashCode(): Int = System.identityHashCode(route)
+    }
+
+    private data class PassengerStopAuthority(
+        val routeIdentity: PassengerRouteIdentity,
+        val guidanceEngine: GuidanceEngine?,
+        val requestGeneration: Long,
+        val server: RoutingServerSnapshot,
+        val preferences: Set<RouteAvoid>,
+    )
+
+    private fun passengerStopAuthority(route: Route) =
+        PassengerStopAuthority(PassengerRouteIdentity(route), engine, routeRequestGeneration, ServerConfig.snapshot(), routeAvoid())
+
+    internal fun passengerStopViewKey(route: Route): Any = passengerStopAuthority(route)
+
+    /** Read-only trip planning in Mitfahren; never publishes a driver break proposal. */
+    internal suspend fun inspectPassengerRestStop(
+        route: Route, overpass: suspend (String) -> String = ::fetchOverpass,
+        routePost: suspend (String) -> String = ::fetchRoute,
+    ): PassengerStopResult {
+        val authority = passengerStopAuthority(route)
+        fun eligible(): Boolean {
+            val current = _state.value
+            return AppNetwork.allowed && current.parentScreen && current.navigating && current.route === route &&
+                current.guidance?.let { !it.isOffRoute && !it.arrived } == true && authority == passengerStopAuthority(route)
+        }
+        val along = _state.value.guidance?.alongMeters ?: return PassengerStopResult.Unavailable
+        val result = findPassengerStop(route, along, Locale.getDefault().toLanguageTag(), authority.preferences, ::eligible, overpass,
+            if (authority.server.endpoint == null) null else routePost)
+        return if (result is PassengerStopResult.Found &&
+            (result.stop.alongMeters <= (_state.value.guidance?.alongMeters ?: Double.POSITIVE_INFINITY) || !eligible())) {
+            PassengerStopResult.Unavailable
+        } else result
+    }
+
     private fun planBreak(route: Route, along: Double) {
         if (route.lengthMeters - along < 8_000.0) { breakPlanner.snooze(); return }
         breakPlanning = true

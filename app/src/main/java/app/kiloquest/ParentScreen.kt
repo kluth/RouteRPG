@@ -2,6 +2,11 @@ package app.kiloquest
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import app.kiloquest.link.toDriveDto
 import app.kiloquest.link.toExtrasDto
@@ -66,6 +71,8 @@ fun ParentScreen(state: UiState, nav: NavController) {
             } else {
                 app.kiloquest.ui.ToiletStatusCard(state.toilet, nav::resumeAfterToilet)
             }
+
+            PassengerStopsCard(state, nav)
 
             if (state.navigating && state.breakProposal == null && state.toilet == null) {
                 OutlinedButton(onClick = nav::suggestBreakNow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
@@ -134,6 +141,61 @@ fun ParentScreen(state: UiState, nav: NavController) {
             Text(stringResource(R.string.parent_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { nav.showParent(false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.kids_back))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PassengerStopsCard(
+    state: UiState,
+    nav: NavController,
+    lookup: suspend (app.kiloquest.nav.Route) -> PassengerStopResult = { nav.inspectPassengerRestStop(it) },
+) {
+    val route = state.route ?: return
+    val along = state.guidance?.alongMeters ?: return
+    if (!state.parentScreen || !state.navigating || state.guidance.isOffRoute || state.guidance.arrived || !AppNetwork.allowed) return
+    key(nav.passengerStopViewKey(route)) {
+        var pending by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<PassengerStopResult?>(null) }
+        val screen = rememberCoroutineScope()
+        Card(MaterialTheme.colorScheme.surfaceVariant) {
+            Text(stringResource(R.string.passenger_stop_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.passenger_stop_network_note), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    pending = true
+                    result = null
+                    screen.launch {
+                        try {
+                            result = lookup(route)
+                        } finally {
+                            pending = false
+                        }
+                    }
+                },
+                enabled = !pending,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) { Text(stringResource(if (pending) R.string.passenger_stop_loading else R.string.passenger_stop_search)) }
+            val item = result
+            when {
+                item is PassengerStopResult.Found && item.stop.alongMeters > along -> {
+                    Text(stringResource(R.string.passenger_stop_ahead, formatKm(item.stop.alongMeters - along), nav.stopText(item.stop)))
+                    val locale = androidx.core.os.ConfigurationCompat.getLocales(
+                        androidx.compose.ui.platform.LocalConfiguration.current
+                    )[0] ?: java.util.Locale.getDefault()
+                    val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale)
+                    val stamp = item.osmBase?.let { dates.format(java.util.Date(it.toEpochMilli())) }
+                    Text(if (stamp == null) stringResource(R.string.passenger_stop_source_unknown)
+                        else stringResource(R.string.passenger_stop_source, stamp))
+                    Text(stringResource(R.string.passenger_stop_fetched, dates.format(java.util.Date(item.fetchedAt.toEpochMilli()))))
+                    Text(stringResource(if (item.stop.toiletsNearby) R.string.passenger_stop_wc_nearby else R.string.passenger_stop_wc_unknown))
+                    Text(item.extraMeters?.let { stringResource(R.string.passenger_stop_detour, formatKm(it)) }
+                        ?: stringResource(R.string.passenger_stop_detour_unknown))
+                    Text(stringResource(R.string.passenger_stop_access_unknown), style = MaterialTheme.typography.bodySmall)
+                }
+                item is PassengerStopResult.None -> Text(stringResource(R.string.passenger_stop_none))
+                item != null -> Text(stringResource(R.string.passenger_stop_unavailable))
             }
         }
     }
