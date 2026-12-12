@@ -34,6 +34,10 @@ import androidx.compose.ui.Modifier
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -160,7 +164,11 @@ internal fun PassengerStopsCard(
         var result by remember { mutableStateOf<PassengerStopResult?>(null) }
         val screen = rememberCoroutineScope()
         Card(MaterialTheme.colorScheme.surfaceVariant) {
-            Text(stringResource(R.string.passenger_stop_title), style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.passenger_stop_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+            )
             Text(stringResource(R.string.passenger_stop_network_note), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = {
@@ -176,26 +184,45 @@ internal fun PassengerStopsCard(
                 },
                 enabled = !pending,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) { Text(stringResource(if (pending) R.string.passenger_stop_loading else R.string.passenger_stop_search)) }
+            ) { Text(stringResource(R.string.passenger_stop_search)) }
             val item = result
-            when {
-                item is PassengerStopResult.Found && item.stop.alongMeters > along -> {
-                    Text(stringResource(R.string.passenger_stop_ahead, formatKm(item.stop.alongMeters - along), nav.stopText(item.stop)))
-                    val locale = androidx.core.os.ConfigurationCompat.getLocales(
-                        androidx.compose.ui.platform.LocalConfiguration.current
-                    )[0] ?: java.util.Locale.getDefault()
-                    val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale)
-                    val stamp = item.osmBase?.let { dates.format(java.util.Date(it.toEpochMilli())) }
-                    Text(if (stamp == null) stringResource(R.string.passenger_stop_source_unknown)
-                        else stringResource(R.string.passenger_stop_source, stamp))
-                    Text(stringResource(R.string.passenger_stop_fetched, dates.format(java.util.Date(item.fetchedAt.toEpochMilli()))))
-                    Text(stringResource(if (item.stop.toiletsNearby) R.string.passenger_stop_wc_nearby else R.string.passenger_stop_wc_unknown))
-                    Text(item.extraMeters?.let { stringResource(R.string.passenger_stop_detour, formatKm(it)) }
-                        ?: stringResource(R.string.passenger_stop_detour_unknown))
-                    Text(stringResource(R.string.passenger_stop_access_unknown), style = MaterialTheme.typography.bodySmall)
+            val stopAhead = (item as? PassengerStopResult.Found)?.takeIf { it.stop.alongMeters > along }
+            val status = when {
+                pending -> stringResource(R.string.passenger_stop_loading)
+                stopAhead != null -> stringResource(
+                    R.string.passenger_stop_ahead,
+                    formatKm(stopAhead.stop.alongMeters - along),
+                    nav.stopText(stopAhead.stop),
+                )
+                item is PassengerStopResult.None -> stringResource(R.string.passenger_stop_none)
+                item != null -> stringResource(R.string.passenger_stop_unavailable)
+                else -> null
+            }
+            if (status != null) {
+                Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (stopAhead != null) {
+                Text(stopAhead.extraMeters?.let { stringResource(R.string.passenger_stop_detour, formatKm(it)) }
+                    ?: stringResource(R.string.passenger_stop_detour_unknown))
+                Text(stringResource(if (stopAhead.stop.toiletsNearby) R.string.passenger_stop_wc_nearby else R.string.passenger_stop_wc_unknown))
+                Text(stringResource(R.string.passenger_stop_access_unknown), style = MaterialTheme.typography.bodySmall)
+
+                val locale = androidx.core.os.ConfigurationCompat.getLocales(
+                    androidx.compose.ui.platform.LocalConfiguration.current
+                )[0] ?: java.util.Locale.getDefault()
+                val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale)
+                val stamp = stopAhead.osmBase?.let { dates.format(java.util.Date(it.toEpochMilli())) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (stamp == null) stringResource(R.string.passenger_stop_source_unknown)
+                        else stringResource(R.string.passenger_stop_source, stamp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.passenger_stop_fetched, dates.format(java.util.Date(stopAhead.fetchedAt.toEpochMilli()))),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                item is PassengerStopResult.None -> Text(stringResource(R.string.passenger_stop_none))
-                item != null -> Text(stringResource(R.string.passenger_stop_unavailable))
             }
         }
     }
