@@ -17,6 +17,7 @@ object TripOps {
             packed = emptyList(),
             pinnedPacking = emptyList(),
             packingOrder = emptyList(),
+            packingBags = emptyList(),
         )
     }
 }

@@ -14,6 +14,9 @@ import kotlinx.serialization.json.Json
     val checkOutDay: Int get() = checkInDay + nights.coerceAtLeast(1)
 }
 
+/** Local labels and built-in checklist IDs, with no change to packing completion. */
+@Serializable data class PackingBag(val id: String, val name: String, val items: List<String> = emptyList())
+
 @Serializable data class PlannedTrip(
     val id: String,
     val name: String,
@@ -29,6 +32,7 @@ import kotlinx.serialization.json.Json
     val pinnedPacking: List<String> = emptyList(),
     /** Manually arranged built-in checklist IDs; filtered/seasonal rows keep their saved positions. */
     val packingOrder: List<String> = emptyList(),
+    val packingBags: List<PackingBag> = emptyList(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */

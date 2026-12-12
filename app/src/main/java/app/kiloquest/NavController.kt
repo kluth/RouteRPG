@@ -84,6 +84,7 @@ import app.kiloquest.nav.LodgingOption
 import app.kiloquest.nav.Itinerary
 import app.kiloquest.nav.ItineraryPlanner
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingBag
 import app.kiloquest.nav.PlanPlace
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -2358,6 +2359,20 @@ class NavController internal constructor(
         ) return false
         if (proposed != baseline) {
             savePlans(state.plans.map { if (it.id == planId) it.copy(packingOrder = proposed.toList()) else it })
+        }
+        return true
+    }
+
+    /** Bag edits are per trip, use existing IDs only, and cannot alter packing completion. */
+    internal fun savePackingBags(planId: String, expected: List<PackingBag>, proposed: List<PackingBag>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val available = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL)
+        if (plan.packingBags != expected || !validPackingBags(expected, proposed, available)) return false
+        if (proposed != expected) {
+            val snapshot = proposed.map { it.copy(items = it.items.toList()) }
+            savePlans(state.plans.map { if (it.id == planId) it.copy(packingBags = snapshot) else it })
         }
         return true
     }

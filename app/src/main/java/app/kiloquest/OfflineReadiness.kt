@@ -2,6 +2,9 @@ package app.kiloquest
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,7 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import app.kiloquest.game.QuestKind
 import app.kiloquest.nav.OfflinePack
 import app.kiloquest.nav.OfflinePackCodec
@@ -91,7 +99,7 @@ internal fun SavedPackReadiness(
         // Capture cancellation on disposal without reaching into the next composition's state.
         onDispose { task?.cancel() }
     }
-    TextButton(enabled = !running, onClick = {
+    TextButton(enabled = !running, modifier = Modifier.heightIn(min = 48.dp), onClick = {
         result = null
         task = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -102,16 +110,28 @@ internal fun SavedPackReadiness(
         }
         // Assign before starting, even for an instant local response.
         task?.start()
-    }) { Text(stringResource(if (running) R.string.pack_check_running else R.string.pack_check_button)) }
-    result?.let { status ->
-        listOf(
-            R.string.pack_check_route to status.route,
-            R.string.pack_check_map to status.map,
-            R.string.pack_check_quests to status.quests,
-            R.string.pack_check_stops to status.stops,
-        ).forEach { (row, value) ->
-            Text(stringResource(row, stringResource(value.label)), style = MaterialTheme.typography.bodySmall)
+    }) { Text(stringResource(R.string.pack_check_button)) }
+    val status = result
+    if (running || status != null) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (running) {
+                Text(stringResource(R.string.pack_check_running), style = MaterialTheme.typography.bodyMedium)
+            } else if (status != null) {
+                listOf(
+                    R.string.pack_check_route to status.route,
+                    R.string.pack_check_map to status.map,
+                    R.string.pack_check_quests to status.quests,
+                    R.string.pack_check_stops to status.stops,
+                ).forEach { (row, value) ->
+                    Text(stringResource(row, stringResource(value.label)), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
+    }
+    if (!running && status != null) {
         Text(stringResource(R.string.pack_check_scope), style = MaterialTheme.typography.bodySmall)
         if (status.route != OfflineEvidence.AVAILABLE || status.map != OfflineEvidence.AVAILABLE ||
             status.quests != OfflineEvidence.AVAILABLE || status.stops != OfflineEvidence.AVAILABLE

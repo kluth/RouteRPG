@@ -71,16 +71,16 @@ internal class PackingChecklist(available: List<PackItem>, packedNames: List<Str
         PackingFilter.PACKED -> items.filter(::isPacked)
     }
 
-    fun sections(filter: PackingFilter, pinNames: List<String>): PackingSections {
-        val visible = visibleItems(filter)
+    fun sections(filter: PackingFilter, pinNames: List<String>, scope: Set<String>? = null): PackingSections {
+        val visible = visibleItems(filter).filter { scope == null || it.name in scope }
         val byName = visible.associateBy { it.name }
         val pinned = pinNames.distinct().take(MAX_PACKING_PINS).mapNotNull(byName::get)
         return PackingSections(pinned, visible.filterNot { it in pinned }.groupBy { it.category })
     }
 
     /** Count all suggested entries in the category, independently of the visible-items filter. */
-    fun categoryProgress(category: PackCategory): PackingCategoryProgress {
-        val categoryItems = itemsByCategory[category].orEmpty()
+    fun categoryProgress(category: PackCategory, scope: Set<String>? = null): PackingCategoryProgress {
+        val categoryItems = itemsByCategory[category].orEmpty().filter { scope == null || it.name in scope }
         return PackingCategoryProgress(categoryItems.count(::isPacked), categoryItems.size)
     }
 

@@ -492,7 +492,12 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         rememberSaveable { mutableStateOf(PackingFilter.ALL) }
     }
     var packingUndo by remember(plan.id) { mutableStateOf<PackingUndo?>(null) }
-    val sections = checklist.sections(filter, plan.pinnedPacking)
+    var bag by rememberSaveable(plan.id) { mutableStateOf(ALL_PACKING_BAGS) }
+    val visibleBag = bag.takeIf { it == UNASSIGNED_PACKING_BAG || plan.packingBags.any { b -> b.id == it } }
+        ?.takeIf { plan.packingBags.isNotEmpty() } ?: ALL_PACKING_BAGS
+    val allItems = checklist.visibleItems(PackingFilter.ALL)
+    val bagScope = packingBagScope(visibleBag, plan.packingBags, allItems)
+    val sections = checklist.sections(filter, plan.pinnedPacking, bagScope)
     Text(
         stringResource(R.string.plan_pack_title),
         modifier = Modifier.semantics { heading() },
@@ -506,6 +511,13 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         }
         ManagePackingOrder(all, plan.packingOrder, ::packLabel, ::packCategoryLabel) { before, keys, after ->
             nav.savePackingOrder(plan.id, before, keys, after)
+        }
+        ManagePackingBags(all, plan.packingBags, ::packLabel) { before, after ->
+            if (!nav.savePackingBags(plan.id, before, after)) false
+            else {
+                if (bag != ALL_PACKING_BAGS && bag != UNASSIGNED_PACKING_BAG && after.none { it.id == bag }) bag = ALL_PACKING_BAGS
+                true
+            }
         }
     }
     packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
@@ -521,22 +533,27 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         return
     }
 
-    val remaining = checklist.totalCount - checklist.packedCount
+    val remaining = checklist.visibleItems(PackingFilter.OPEN).count { bagScope == null || it.name in bagScope }
     Text(
         pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
-    if (remaining > 0) {
+    if (remaining > 0 && bagScope == null) {
         CopyOpenPackingButton(checklist)
     }
     PackingFilterChips(selected = filter, onSelect = { filter = it })
+    if (plan.packingBags.isNotEmpty()) PackingBagFilters(plan.packingBags, visibleBag) { bag = it }
 
     if (sections.pinned.isEmpty() && sections.grouped.isEmpty()) {
-        val complete = filter == PackingFilter.OPEN
+        val complete = bagScope == null && filter == PackingFilter.OPEN
         PackingListNotice(
-            text = stringResource(if (complete) R.string.pack_checklist_complete else R.string.pack_checklist_no_packed),
+            text = stringResource(when {
+                bagScope != null -> R.string.packing_bags_filter_empty
+                complete -> R.string.pack_checklist_complete
+                else -> R.string.pack_checklist_no_packed
+            }),
             complete = complete,
-            onShowAll = { filter = PackingFilter.ALL },
+            onShowAll = { filter = PackingFilter.ALL; bag = ALL_PACKING_BAGS },
         )
         return
     }
@@ -559,7 +576,7 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         if (inCat.isNotEmpty()) {
             key(cat) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PackingCategoryHeader(cat, checklist.categoryProgress(cat))
+                    PackingCategoryHeader(cat, checklist.categoryProgress(cat, bagScope))
                     inCat.forEach { item ->
                         key(item) {
                             PackingItemRow(stringResource(packLabel(item)), checklist.isPacked(item)) { toggle(item) }
