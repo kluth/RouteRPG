@@ -84,4 +84,6 @@
     <string name="reminder_option_on">%1$s: an</string>
     <string name="reminder_option_off">%1$s: aus</string>
     <string name="reminder_option_blocked">%1$s: gewählt, blockiert</string>
+    <string name="timer_contrast_off">Timerkontrast: Standard</string>
+    <string name="timer_contrast_on">Timerkontrast: Hoch</string>
 </resources>

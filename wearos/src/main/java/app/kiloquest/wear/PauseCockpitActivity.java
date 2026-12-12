@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +31,11 @@ public final class PauseCockpitActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
     private TextView phase, remaining, time;
+    private LinearLayout timerCard;
+    private Button planner;
+    private Drawable defaultPlannerBackground;
+    private ColorStateList defaultPlannerTint, defaultPlannerText;
+    private boolean highContrastShown;
     private ProgressBar progress;
     private long renderedSeconds = Long.MIN_VALUE;
     private long renderedEnd;
@@ -59,6 +66,7 @@ public final class PauseCockpitActivity extends Activity {
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
 
         var card = new LinearLayout(this);
+        timerCard = card;
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(6), dp(8), dp(6), dp(10));
@@ -86,7 +94,10 @@ public final class PauseCockpitActivity extends Activity {
         card.addView(progress, bar);
         time = label(card, 12, FOREGROUND);
 
-        var planner = new Button(this);
+        planner = new Button(this);
+        defaultPlannerBackground = planner.getBackground();
+        defaultPlannerTint = planner.getBackgroundTintList();
+        defaultPlannerText = planner.getTextColors();
         planner.setAllCaps(false);
         planner.setText(R.string.cockpit_planner);
         planner.setTextSize(13);
@@ -123,6 +134,7 @@ public final class PauseCockpitActivity extends Activity {
             remaining.setVisibility(active ? View.VISIBLE : View.GONE);
             time.setVisibility(active ? View.VISIBLE : View.GONE);
         }
+        renderContrast(active && state.getBoolean(TimerContrast.KEY, false));
         if (active && seconds != renderedSeconds) {
             remaining.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
             int minutes = (int) (seconds / 60);
@@ -141,6 +153,34 @@ public final class PauseCockpitActivity extends Activity {
         int value = active ? PauseCockpitState.progress(state.getLong(WearActivity.STARTED_AT, 0), end, now) : -1;
         progress.setVisibility(value >= 0 ? View.VISIBLE : View.GONE);
         if (value >= 0) progress.setProgress(value);
+    }
+
+    private void renderContrast(boolean high) {
+        if (high == highContrastShown) return;
+        highContrastShown = high;
+        var card = new GradientDrawable();
+        card.setColor(high ? TimerContrast.BACKGROUND : SURFACE);
+        card.setCornerRadius(dp(20));
+        if (high) card.setStroke(dp(1), TimerContrast.FOREGROUND);
+        timerCard.setBackground(card);
+        phase.setTextColor(high ? TimerContrast.FOREGROUND : AMBER);
+        remaining.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
+        time.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
+        progress.setProgressTintList(ColorStateList.valueOf(high ? TimerContrast.FOREGROUND : AMBER));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(high ? TimerContrast.TRACK : 0xff344a5d));
+        if (high) {
+            var edge = new GradientDrawable();
+            edge.setColor(TimerContrast.BACKGROUND);
+            edge.setStroke(dp(1), TimerContrast.FOREGROUND);
+            edge.setCornerRadius(dp(24));
+            planner.setBackgroundTintList(null);
+            planner.setBackground(new RippleDrawable(ColorStateList.valueOf(TimerContrast.RIPPLE), edge, null));
+            planner.setTextColor(TimerContrast.FOREGROUND);
+        } else {
+            planner.setBackground(defaultPlannerBackground);
+            planner.setBackgroundTintList(defaultPlannerTint);
+            planner.setTextColor(defaultPlannerText);
+        }
     }
 
     private TextView label(LinearLayout parent, int sizeSp, int color) {

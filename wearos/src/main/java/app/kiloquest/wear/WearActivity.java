@@ -66,7 +66,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
     private ScrollView plannerScroll;
-    private LinearLayout stack, openDurationOptions;
+    private LinearLayout stack, openDurationOptions, timerCard;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
     private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp;
@@ -87,7 +87,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private int reminderStatusLabel, pendingReminderPermission;
     private Button normalDisplayTimeout;
     private long pauseDisplayUntilElapsed;
-    private boolean foreground, pauseDisplayOn;
+    private Button timerContrast;
+    private boolean foreground, pauseDisplayOn, highContrastShown;
     private SensorManager sensors;
     private boolean reading, pulsePermissionPending;
     private boolean visible;
@@ -138,6 +139,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         title.setAccessibilityHeading(true);
 
         LinearLayout card = new LinearLayout(this);
+        timerCard = card;
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setPadding(dp(9), dp(10), dp(9), dp(13));
@@ -192,6 +194,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         normalDisplayTimeout.setHapticFeedbackEnabled(false);
 
         intervalHeading = section(R.string.plan_heading);
+        timerContrast = button(R.string.timer_contrast_off, false, this::toggleTimerContrast);
+        timerContrast.setSoundEffectsEnabled(false);
+        timerContrast.setHapticFeedbackEnabled(false);
         travelDurationControl = durationButton(false);
         breakDurationControl = durationButton(true);
         button(R.string.reset_intervals, false, this::resetIntervals);
@@ -406,16 +411,57 @@ public final class WearActivity extends Activity implements SensorEventListener 
         view.setAllCaps(false);
         view.setText(label);
         view.setTextSize(14);
-        view.setTextColor(primary ? INK : TEXT);
         view.setMinHeight(dp(48));
         view.setPadding(dp(10), dp(6), dp(10), dp(6));
         view.setBackgroundTintList(null);
         view.setStateListAnimator(null);
-        view.setBackground(new RippleDrawable(
-            ColorStateList.valueOf(primary ? 0x440c151c : 0x4076ead3),
-            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : outline, 25), null));
+        paintButton(view, primary, outline, false);
         parent.addView(view, row(5));
         return view;
+    }
+
+    private void paintButton(Button view, boolean primary, int outline, boolean high) {
+        view.setTextColor(high ? TimerContrast.FOREGROUND : primary ? INK : TEXT);
+        view.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(high ? TimerContrast.RIPPLE : primary ? 0x440c151c : 0x4076ead3),
+            shape(high ? TimerContrast.BACKGROUND : primary ? TEAL : SURFACE,
+                high ? TimerContrast.FOREGROUND : primary ? Color.TRANSPARENT : outline, 25), null));
+    }
+
+    private boolean canToggleTimerContrast(long end, boolean isBreak) {
+        // Do not add a new appearance control to an ongoing travel interval.
+        return foreground && (end == 0 || isBreak);
+    }
+
+    private void toggleTimerContrast() {
+        long end = state.getLong(PauseReminder.END, 0);
+        if (!canToggleTimerContrast(end, state.getBoolean(PauseReminder.BREAK, false))) return;
+        state.edit().putBoolean(TimerContrast.KEY, !state.getBoolean(TimerContrast.KEY, false)).apply();
+        refresh();
+    }
+
+    private boolean refreshTimerContrast(long end, boolean isBreak) {
+        boolean selected = state.getBoolean(TimerContrast.KEY, false);
+        int label = selected ? R.string.timer_contrast_on : R.string.timer_contrast_off;
+        if (!getText(label).toString().contentEquals(timerContrast.getText())) timerContrast.setText(label);
+        timerContrast.setVisibility(canToggleTimerContrast(end, isBreak)
+            ? View.VISIBLE : View.GONE);
+        boolean high = selected && end != 0;
+        if (high == highContrastShown) return false;
+        highContrastShown = high;
+        int text = high ? TimerContrast.FOREGROUND : TEXT;
+        timerCard.setBackground(shape(high ? TimerContrast.BACKGROUND : SURFACE,
+            high ? TimerContrast.FOREGROUND : OUTLINE, 22));
+        countdown.setTextColor(text);
+        endTime.setTextColor(text);
+        nextInterval.setTextColor(high ? TimerContrast.FOREGROUND : MUTED);
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(high ? TimerContrast.TRACK : OUTLINE));
+        paintButton(startTravel, true, OUTLINE, high);
+        paintButton(startBreak, false, PAUSE_ACTION_OUTLINE, high);
+        paintButton(shortBreak, false, PAUSE_ACTION_OUTLINE, high);
+        paintButton(extendBreak, true, OUTLINE, high);
+        paintButton(stop, false, OUTLINE, high);
+        return true;
     }
 
     private int minutes(boolean isBreak) {
@@ -635,11 +681,14 @@ public final class WearActivity extends Activity implements SensorEventListener 
             spokenIsBreak = isBreak;
         }
 
-        int color = end == 0 ? MUTED : (isBreak || seconds == 0 ? AMBER : TEAL);
-        if (currentProgressColor != color) {
+        boolean contrastChanged = refreshTimerContrast(end, isBreak);
+        int color = highContrastShown ? TimerContrast.FOREGROUND
+            : end == 0 ? MUTED : (isBreak || seconds == 0 ? AMBER : TEAL);
+        if (contrastChanged || currentProgressColor != color) {
             int phaseSurface = color == AMBER ? BREAK_PHASE_SURFACE
                 : color == TEAL ? TRAVEL_PHASE_SURFACE : INK;
-            timerPhase.setBackground(shape(phaseSurface, Color.TRANSPARENT, 10));
+            timerPhase.setBackground(shape(highContrastShown ? TimerContrast.BACKGROUND : phaseSurface,
+                highContrastShown ? TimerContrast.FOREGROUND : Color.TRANSPARENT, 10));
             timerPhase.setTextColor(color);
             progress.setProgressTintList(ColorStateList.valueOf(color));
             currentProgressColor = color;
