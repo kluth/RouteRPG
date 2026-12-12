@@ -40,6 +40,8 @@
     <string name="extend_break">Extend break by 5 min</string>
     <string name="pause_display_keep">Keep screen on for up to 5 min</string>
     <string name="pause_display_release">Allow screen timeout</string>
+    <string name="pause_display_normal">Use normal screen timeout</string>
+    <string name="pause_display_allow_brief">Allow brief keep-awake again</string>
     <string name="interval_ends_at">Ends at %1$s</string>
     <string name="reset_intervals">Restore default intervals</string>
     <string name="intervals_reset">Defaults restored: %1$d min travel, %2$d min break.</string>

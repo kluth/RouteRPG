@@ -40,6 +40,8 @@
     <string name="extend_break">Pause um 5 Min. verlängern</string>
     <string name="pause_display_keep">Display max. 5 Min. anlassen</string>
     <string name="pause_display_release">Display-Timeout erlauben</string>
+    <string name="pause_display_normal">Bildschirm wie gewohnt ausgehen lassen</string>
+    <string name="pause_display_allow_brief">Kurzes Wachhalten wieder erlauben</string>
     <string name="interval_ends_at">Endet um %1$s</string>
     <string name="reset_intervals">Standardzeiten wiederherstellen</string>
     <string name="intervals_reset">Standardzeiten: %1$d Min. Fahrt, %2$d Min. Pause.</string>

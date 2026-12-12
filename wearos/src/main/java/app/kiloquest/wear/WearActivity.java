@@ -45,6 +45,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
     private static final String TIMER_ONLY = "planner_timer_only";
+    private static final String NORMAL_DISPLAY_TIMEOUT = "normal_display_timeout";
     private static final String PULSE_PERMISSION_PENDING = "pulse_permission_pending";
     static final String STARTED_AT = "started_at";
     private static final long EXTEND_MS = 5 * 60_000L;
@@ -82,6 +83,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak, String owner) {}
     private ReminderSettingsTarget returningFromReminderSettings;
     private int reminderButtonLabel, reminderStatusLabel;
+    private Button normalDisplayTimeout;
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
     private SensorManager sensors;
@@ -182,6 +184,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         });
 
         pauseDisplay = button(R.string.pause_display_keep, false, this::togglePauseDisplay);
+        normalDisplayTimeout = button(R.string.pause_display_normal, false, this::toggleNormalDisplayTimeout);
+        normalDisplayTimeout.setSoundEffectsEnabled(false);
+        normalDisplayTimeout.setHapticFeedbackEnabled(false);
 
         intervalHeading = section(R.string.plan_heading);
         travelDurationControl = durationButton(false);
@@ -549,7 +554,18 @@ public final class WearActivity extends Activity implements SensorEventListener 
         refresh();
     }
 
+    private void toggleNormalDisplayTimeout() {
+        if (!foreground) return;
+        boolean normal = !state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false);
+        state.edit().putBoolean(NORMAL_DISPLAY_TIMEOUT, normal).apply();
+        // Re-enabling the option never restores a previous keep-awake request.
+        pauseDisplayUntilElapsed = 0;
+        applyPauseDisplayFlag(false);
+        refresh();
+    }
+
     private void togglePauseDisplay() {
+        if (state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false)) return;
         long end = state.getLong(PauseReminder.END, 0);
         boolean isBreak = state.getBoolean(PauseReminder.BREAK, false);
         long now = System.currentTimeMillis();
@@ -570,12 +586,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void refreshPauseDisplay(boolean isBreak, long end, long now) {
-        boolean enabled = PausePlan.keepPauseDisplayOn(
+        boolean normal = state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false);
+        boolean enabled = !normal && PausePlan.keepPauseDisplayOn(
             foreground, isBreak, end, now, pauseDisplayUntilElapsed, SystemClock.elapsedRealtime());
         if (!enabled) pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(enabled);
-        pauseDisplay.setVisibility(PausePlan.canOfferPauseDisplay(foreground, isBreak, end, now)
+        pauseDisplay.setVisibility(!normal && PausePlan.canOfferPauseDisplay(foreground, isBreak, end, now)
             ? View.VISIBLE : View.GONE);
+        int action = normal ? R.string.pause_display_allow_brief : R.string.pause_display_normal;
+        if (!getText(action).equals(normalDisplayTimeout.getText())) normalDisplayTimeout.setText(action);
+        normalDisplayTimeout.setVisibility(foreground ? View.VISIBLE : View.GONE);
     }
 
     private void refresh() {
