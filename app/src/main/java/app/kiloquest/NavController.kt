@@ -352,6 +352,7 @@ data class UiState(
     val seriesHeard: Int = 0,
     val seriesPlaybackUi: SeriesPlaybackUi? = null,
     val seriesCanResume: Boolean = false,
+    val seriesReplayCount: Int = 0,
     /** Hoergeschichte auf Wunsch (Wikipedia, wird vorgelesen). */
     val storyCard: StoryCard? = null,
     /** Gespeicherte Offline-Pakete (Routen, die ohne Netz navigierbar sind). */
@@ -497,6 +498,7 @@ class NavController internal constructor(
             seriesNext = seriesNextNow(),
             seriesHeard = KiloSeries.decode(prefs.getString("series_heard", null)).size,
             seriesPlaybackUi = initialSeriesUi(),
+            seriesReplayCount = localSeriesCompletedCount(),
             riddles = loadRiddles(),
             voiceMode = prefs.getBoolean("voice_mode", false),
             voiceAvailable = VoiceAnswers.isAvailable(app),
@@ -1837,6 +1839,10 @@ class NavController internal constructor(
 
     private fun readSeriesCursor() = BundledStoryCursor.decode(prefs.getString("series_cursor_v1", null))
 
+    /** Count only episodes completed in the standalone player. No legacy finished-early history. */
+    private fun localSeriesCompletedCount(): Int =
+        prefs.getInt("series_local_next_v1", 1).coerceIn(1, KiloSeries.EPISODES + 1) - 1
+
     /** Standalone progression lives entirely on this device and is not included in the paired ExtraDto. */
     private fun localSeriesNextNow(): Int? {
         val next = prefs.getInt("series_local_next_v1", 1)
@@ -1881,7 +1887,12 @@ class NavController internal constructor(
                 if (!prefs.contains("series_local_first_day_v1"))
                     putInt("series_local_first_day_v1", java.time.LocalDate.now().toEpochDay().toInt())
             }.apply()
-            _state.update { it.copy(seriesPlaybackUi = initialSeriesUi(), seriesCanResume = false) }
+            _state.update { it.copy(seriesPlaybackUi = initialSeriesUi(), seriesCanResume = false,
+                seriesReplayCount = localSeriesCompletedCount()) }
+        },
+        onReplayFinished = {
+            val playback = initialSeriesUi()
+            _state.update { it.copy(seriesPlaybackUi = playback, seriesCanResume = playback == SeriesPlaybackUi.RESUME) }
         },
     )
 
@@ -1930,6 +1941,16 @@ class NavController internal constructor(
         kiloClips.stop()
         endForeign()
         seriesPlayback.start(bundledStory(ep), fromBeginning)
+    }
+
+    override fun replaySeries(episode: Int) {
+        val st = _state.value
+        val completed = localSeriesCompletedCount()
+        if (episode !in 1..completed || st.navigating && st.curvy || st.seriesPlaybackUi == SeriesPlaybackUi.PLAYING) return
+        stopAudioGame()
+        kiloClips.stop()
+        endForeign()
+        seriesPlayback.replay(bundledStory(episode), completed)
     }
 
     override fun pauseSeries() = seriesPlayback.pause()

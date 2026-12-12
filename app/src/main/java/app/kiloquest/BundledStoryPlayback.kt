@@ -46,8 +46,9 @@ internal class BundledStoryPlayback(
     private val stopVoice: () -> Unit,
     private val onState: (SeriesPlaybackUi) -> Unit,
     private val onEpisodeDone: (Int) -> Unit,
+    private val onReplayFinished: () -> Unit = {},
 ) {
-    private data class Active(val story: BundledStory, val section: Int, val id: String)
+    private data class Active(val story: BundledStory, val section: Int, val id: String, val replay: Boolean)
     private var active: Active? = null
 
     fun stateFor(story: BundledStory): SeriesPlaybackUi {
@@ -67,8 +68,13 @@ internal class BundledStoryPlayback(
         queue(story, section)
     }
 
-    private fun queue(story: BundledStory, section: Int) {
-        val token = Active(story, section, "kq-bundled-series-${java.util.UUID.randomUUID()}")
+    fun replay(story: BundledStory, completedCount: Int) {
+        if (active != null || story.sections.isEmpty() || story.episode !in 1..completedCount) return
+        queue(story, 0, replay = true)
+    }
+
+    private fun queue(story: BundledStory, section: Int, replay: Boolean = false) {
+        val token = Active(story, section, "kq-bundled-series-${java.util.UUID.randomUUID()}", replay)
         active = token
         if (play(story.sections[section], story.locale, token.id)) onState(SeriesPlaybackUi.PLAYING)
         else { active = null; onState(SeriesPlaybackUi.VOICE_MISSING) }
@@ -77,6 +83,13 @@ internal class BundledStoryPlayback(
     fun callback(id: String?, done: Boolean, failed: Boolean = false) {
         val current = active?.takeIf { it.id == id } ?: return
         active = null
+        if (current.replay) {
+            val next = current.section + 1
+            if (done && next < current.story.sections.size) queue(current.story, next, replay = true)
+            else if (failed) onState(SeriesPlaybackUi.VOICE_MISSING)
+            else onReplayFinished()
+            return
+        }
         if (!done) {
             onState(if (failed) SeriesPlaybackUi.VOICE_MISSING else stateFor(current.story))
             return
@@ -95,6 +108,6 @@ internal class BundledStoryPlayback(
         val current = active ?: return
         active = null // Retire before stop; late completion cannot change the cursor.
         stopVoice()
-        onState(stateFor(current.story))
+        if (current.replay) onReplayFinished() else onState(stateFor(current.story))
     }
 }

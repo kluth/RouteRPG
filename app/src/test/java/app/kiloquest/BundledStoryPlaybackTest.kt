@@ -80,4 +80,29 @@ class BundledStoryPlaybackTest {
         assertEquals(1, f.cursor!!.next)
         assertTrue(f.finished.isEmpty())
     }
+
+    @Test fun replayUsesOnlyCompletedEpisodesAndNeverWritesOrClearsTheNextStoryCursor() {
+        val cursor = BundledStoryCursor(2, manuscript.key, 1)
+        var reread = 0
+        var stopped = 0
+        val commands = mutableListOf<Pair<String, String>>()
+        val p = BundledStoryPlayback({ cursor }, { fail("Replay wrote progression") },
+            { line, _, token -> commands.add(line to token) }, { stopped++ }, {},
+            { fail("Replay incremented completion") }, { reread++ })
+        p.replay(manuscript, completedCount = 0)
+        assertTrue(commands.isEmpty())
+        p.replay(manuscript, completedCount = 1)
+        val first = commands.single().second
+        p.callback(first, done = true)
+        val stale = commands.last().second
+        p.pause()
+        assertEquals(1, stopped)
+        assertEquals(1, reread)
+        p.callback(stale, done = true)
+        assertEquals(2, commands.size)
+        p.replay(manuscript, completedCount = 1)
+        repeat(manuscript.sections.size) { p.callback(commands.last().second, done = true) }
+        assertEquals(manuscript.sections, commands.takeLast(manuscript.sections.size).map { it.first })
+        assertEquals(2, reread)
+    }
 }

@@ -95,4 +95,46 @@ class KidsStoryResumeFlowTest {
             assertFalse(finished)
         }
     }
+
+    @Test fun actualStoryPickerShowsNeutralCompletedTitleAndNeverStartsSoundUntilSelected() {
+        val state = mutableStateOf(UiState(ageBand = AgeBand.MINI, seriesPlaybackUi = SeriesPlaybackUi.RESUME,
+            seriesReplayCount = 1))
+        val selected = mutableListOf<Int>()
+        var stops = 0
+        val nav = object : KidsActions {
+            override fun answerQuest(choice: Int?) = Unit
+            override fun skipQuest() = Unit
+            override fun dismissFeedback() = Unit
+            override fun showKids(show: Boolean) = Unit
+            override fun requestToilet() = Unit
+            override fun setAvatar(emoji: String) = Unit
+            override fun setRealMap(on: Boolean) = Unit
+            override fun replaySeries(episode: Int) {
+                selected += episode
+                state.value = state.value.copy(seriesPlaybackUi = SeriesPlaybackUi.PLAYING)
+            }
+            override fun pauseSeries() {
+                stops++
+                state.value = state.value.copy(seriesPlaybackUi = SeriesPlaybackUi.RESUME)
+            }
+        }
+        rule.setContent {
+            KiloQuestTheme(dark = false) {
+                KidsMore(state.value, nav, rememberKidsStyle(AgeBand.MINI), {}, {}, {})
+            }
+        }
+        nextTapReady()
+        Thread.sleep(450)
+        text(R.string.kids_tile_series).performScrollTo().performClick()
+        text(R.string.series_replay_list).performScrollTo().performClick()
+        text(R.string.series_replay_neutral).performScrollTo().assertIsDisplayed()
+        val names = rule.activity.resources.getStringArray(R.array.series_replay_titles)
+        fun episode(index: Int) = rule.onNodeWithText(rule.activity.getString(R.string.series_replay_episode, index, names[index - 1]))
+        episode(2).assertDoesNotExist()
+        rule.runOnIdle { assertTrue(selected.isEmpty()) }
+        episode(1).performScrollTo().performClick()
+        text(R.string.series_pause).performScrollTo().performClick()
+        text(R.string.series_resume).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(1), selected); assertEquals(1, stops) }
+    }
 }

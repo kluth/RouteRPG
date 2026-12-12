@@ -391,7 +391,7 @@ internal fun KidsMore(
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(if (section == "series") storyScroll else menuScroll),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (section) {
-                "series" -> KidsSeriesControls(state, nav, style)
+                "series" -> KidsSeriesControls(state, nav, style, showReplay = true)
                 "album" -> {
                     Text(stringResource(R.string.kids_album, state.album.size, StickerBook.ALL.size), style = kidsText(20, androidx.compose.ui.text.font.FontWeight.Bold))
                     StickerGrid(StickerBook.ALL, state.album, size = 64.dp)
