@@ -234,6 +234,9 @@ fun TripScreen(state: UiState, nav: NavController) {
                             stringResource(R.string.packs_info, stringResource(R.string.unit_km, p.lengthMeters / 1000.0), p.mapMb, p.quests, p.toilets),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (!state.navigating) {
+                            SavedPackReadiness(p, state.offlineMapRevision) { nav.checkSavedPack(it) }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Button(onClick = { nav.loadPack(p.id) }) { Text(stringResource(R.string.packs_navigate)) }
                             TextButton(onClick = { nav.deletePack(p.id) }) { Text(stringResource(R.string.packs_delete)) }

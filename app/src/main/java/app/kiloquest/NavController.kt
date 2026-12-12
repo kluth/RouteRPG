@@ -354,6 +354,7 @@ data class UiState(
     val storyCard: StoryCard? = null,
     /** Gespeicherte Offline-Pakete (Routen, die ohne Netz navigierbar sind). */
     val packs: List<OfflinePackMeta> = emptyList(),
+    val offlineMapRevision: Long = 0,
     val planOpenId: String? = null,
     val planResult: PlanResult? = null,
     /** Hinweise zur letzten Aufteilung (z. B. Umweg, lange Etappe). */
@@ -2774,6 +2775,17 @@ class NavController internal constructor(
 
     private var packLoadGeneration = 0L
 
+    /** Checks one saved package without installing a route, starting navigation, or downloading data. */
+    internal suspend fun checkSavedPack(
+        id: String,
+        readMap: suspend (Route) -> OfflineEvidence = { route ->
+            offline.inspectStoredRegions(Corridor.boxes(route), PACKAGE_MIN_ZOOM, PACKAGE_MAX_ZOOM)
+        },
+    ): OfflineReadiness {
+        val pack = withContext(Dispatchers.IO) { packStore.load(id) }
+        return inspectOfflinePack(app, id, pack, readMap)
+    }
+
     /** Laedt ein gespeichertes Paket ohne Netz: Route, Tempolimits, Laender, Halte, Spuren und Aufgaben. */
     fun loadPack(id: String) {
         val generation = ++packLoadGeneration
@@ -2827,7 +2839,10 @@ class NavController internal constructor(
     }
 
     fun clearOfflineMaps() {
-        offline.clear { _state.update { it.copy(pkg = PackageState(estimatedMb = it.pkg.estimatedMb)) } }
+        _state.update { it.copy(offlineMapRevision = it.offlineMapRevision + 1) }
+        offline.clear {
+            _state.update { it.copy(pkg = PackageState(estimatedMb = it.pkg.estimatedMb), offlineMapRevision = it.offlineMapRevision + 1) }
+        }
     }
 
     /** Ein Tempolimit-Fenster laden und in den Cache eintragen (wirft bei Fehler). */
