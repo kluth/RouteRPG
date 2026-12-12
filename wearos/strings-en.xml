@@ -89,4 +89,16 @@
     <string name="reminder_option_blocked">%1$s: selected, blocked</string>
     <string name="timer_contrast_off">Timer contrast: standard</string>
     <string name="timer_contrast_on">Timer contrast: high</string>
+    <string name="demo_open">Try the pause planner</string>
+    <string name="demo_title">Demo only</string>
+    <string name="demo_disclaimer">Not a real trip. The example times do not count down.</string>
+    <string name="demo_intro">Switch from travel to a break.</string>
+    <string name="demo_travel">Example travel\n45 min to break</string>
+    <string name="demo_break">Example break\n15 min left</string>
+    <string name="demo_end">Demo finished. Only an example.</string>
+    <string name="demo_start">Start demo</string>
+    <string name="demo_switch">Switch to example break</string>
+    <string name="demo_finish">End demo</string>
+    <string name="demo_replay">Repeat demo</string>
+    <string name="demo_close">Leave demo</string>
 </resources>

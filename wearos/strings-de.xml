@@ -86,4 +86,16 @@
     <string name="reminder_option_blocked">%1$s: gewählt, blockiert</string>
     <string name="timer_contrast_off">Timerkontrast: Standard</string>
     <string name="timer_contrast_on">Timerkontrast: Hoch</string>
+    <string name="demo_open">Pausenplaner ausprobieren</string>
+    <string name="demo_title">Nur Probe</string>
+    <string name="demo_disclaimer">Keine echte Fahrt. Die Beispielzeiten laufen nicht.</string>
+    <string name="demo_intro">Wechsle von Fahrt zu Rast.</string>
+    <string name="demo_travel">Beispielfahrt\n45 Min. bis Pause</string>
+    <string name="demo_break">Beispielrast\nNoch 15 Min.</string>
+    <string name="demo_end">Probe vorbei. Nur ein Beispiel.</string>
+    <string name="demo_start">Probe starten</string>
+    <string name="demo_switch">Zur Beispielrast</string>
+    <string name="demo_finish">Probe beenden</string>
+    <string name="demo_replay">Probe wiederholen</string>
+    <string name="demo_close">Probe verlassen</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.kiloquest.wear;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -56,24 +57,34 @@ public final class TileSetupHelpActivity extends Activity {
             text(content, getString(R.string.tile_setup_step_select, getText(R.string.pause_tile_provider)), 16, 8);
         }
 
-        Button back = new Button(this);
-        back.setAllCaps(false);
-        back.setText(R.string.tile_setup_back);
-        back.setTextSize(15);
-        back.setTextColor(TEXT);
-        back.setMinHeight(dp(48));
-        back.setPadding(dp(10), dp(6), dp(10), dp(6));
-        back.setSoundEffectsEnabled(false);
-        back.setHapticFeedbackEnabled(false);
-        back.setBackgroundTintList(null);
-        back.setStateListAnimator(null);
+        if (plannerHelp) {
+            action(content, R.string.demo_open,
+                () -> startActivity(new Intent(this, PlannerDemoActivity.class)));
+        }
+        action(content, R.string.tile_setup_back, this::finish);
+    }
+
+    private void action(LinearLayout content, int textId, Runnable callback) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(textId);
+        button.setTextSize(15);
+        button.setTextColor(TEXT);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(10), dp(6), dp(10), dp(6));
+        button.setSoundEffectsEnabled(false);
+        button.setHapticFeedbackEnabled(false);
+        button.setBackgroundTintList(null);
+        button.setStateListAnimator(null);
         GradientDrawable surface = new GradientDrawable();
         surface.setColor(0xff192a36);
         surface.setCornerRadius(dp(25));
         surface.setStroke(dp(1), 0xff718b9c);
-        back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4076ead3), surface, null));
-        back.setOnClickListener(v -> finish());
-        content.addView(back, row(12));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4076ead3), surface, null));
+        button.setOnClickListener(v -> {
+            if (!isFinishing()) callback.run();
+        });
+        content.addView(button, row(12));
     }
 
     private static boolean hasRotaryScrollInput() {
