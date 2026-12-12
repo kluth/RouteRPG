@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_age_not_recorded">Date unknown</string>
+    <string name="pack_age_inconsistent">Date not plausible</string>
+    <string name="pack_age_check_clock">The package date conflicts with the device date. Check the device date and time.</string>
+    <string name="pack_age_source_unknown">Data age for the route, maps and saved stops: unknown. Reading the package locally does not check for updates.</string>
+</resources>

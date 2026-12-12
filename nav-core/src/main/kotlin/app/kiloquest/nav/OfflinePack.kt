@@ -32,8 +32,8 @@ import kotlinx.serialization.json.Json
     val id: String,
     val name: String,
     val destinationName: String,
-    /** Tag der Erstellung (Epochentag). */
-    val createdDay: Int,
+    /** Lokaler Erstellungs-Tag (Epochentag); 0 falls ein älteres Paket kein Datum belegt. */
+    val createdDay: Int = 0,
     val shape: String,
     val lengthMeters: Double,
     val durationSeconds: Double,
@@ -48,7 +48,7 @@ import kotlinx.serialization.json.Json
 )
 
 /** Kleine Kopfdaten fuer die Liste, ohne die ganze Route zu laden. */
-@Serializable data class OfflinePackMeta(val id: String, val name: String, val destinationName: String, val createdDay: Int, val lengthMeters: Double, val mapMb: Int, val quests: Int, val toilets: Int)
+@Serializable data class OfflinePackMeta(val id: String, val name: String, val destinationName: String, val createdDay: Int = 0, val lengthMeters: Double, val mapMb: Int, val quests: Int, val toilets: Int)
 
 object OfflinePackCodec {
     const val VERSION = 1

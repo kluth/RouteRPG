@@ -4,4 +4,6 @@
     <string name="series_pause">Pause story</string>
     <string name="series_changed">The story has changed. You can listen from the beginning.</string>
     <string name="series_local_voice_missing">The story could not play offline right now.</string>
+    <string name="series_start">Play story</string>
+    <string name="series_try_again">Try playing again</string>
 </resources>

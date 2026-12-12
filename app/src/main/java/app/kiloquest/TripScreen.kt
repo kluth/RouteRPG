@@ -32,7 +32,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -250,17 +249,8 @@ fun TripScreen(state: UiState, nav: NavController) {
                             it.id != p.id && (state.packAliases[it.id] ?: it.name) == displayName &&
                                 it.destinationName == p.destinationName && it.createdDay == p.createdDay
                         }
-                        val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
-                        val savedDay = java.time.LocalDate.ofEpochDay(p.createdDay.toLong()).format(
-                            java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT)
-                                .withLocale(locale),
-                        )
                         Text(displayName, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            if (duplicate) stringResource(R.string.pack_alias_duplicate, p.destinationName, savedDay, p.id)
-                            else stringResource(R.string.pack_alias_original, p.destinationName, savedDay),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        SavedPackProvenance(p, duplicate)
                         Text(
                             stringResource(R.string.packs_info, stringResource(R.string.unit_km, p.lengthMeters / 1000.0), p.mapMb, p.quests, p.toilets),
                             style = MaterialTheme.typography.bodySmall,

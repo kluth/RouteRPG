@@ -58,9 +58,9 @@ internal fun KidsSeriesControls(state: UiState, nav: KidsActions, style: KidsSty
                 if (state.seriesCanResume) {
                     StoryControl(style, R.string.series_resume) { nav.continueSeries(fromBeginning = false) }
                     StoryControl(style, R.string.series_restart) { nav.continueSeries(fromBeginning = true) }
-                } else StoryControl(style, R.string.kids_tile_series) { nav.continueSeries(fromBeginning = false) }
+                } else StoryControl(style, R.string.series_try_again) { nav.continueSeries(fromBeginning = false) }
             }
-            SeriesPlaybackUi.READY, null -> StoryControl(style, R.string.kids_tile_series) {
+            SeriesPlaybackUi.READY, null -> StoryControl(style, R.string.series_start) {
                 if (state.remote) nav.tellSeries() else nav.continueSeries(fromBeginning = false)
             }
         }
