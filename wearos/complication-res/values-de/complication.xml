@@ -6,4 +6,7 @@
     <string name="neutral_complication_provider">Kilo Quest: Schnellzugriff</string>
     <string name="neutral_complication_short">Kilo</string>
     <string name="neutral_complication_description">Kilo Quest öffnen</string>
+    <string name="direct_planner_complication_provider">Kilo Quest: Immer Pausenplaner</string>
+    <string name="direct_planner_complication_short">Planer</string>
+    <string name="direct_planner_complication_description">Kilo Quest Pausenplaner direkt öffnen</string>
 </resources>

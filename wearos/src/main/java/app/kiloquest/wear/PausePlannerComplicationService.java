@@ -15,15 +15,21 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest;
 /** Optional watch-face shortcut. The watch face receives no timer data. */
 public class PausePlannerComplicationService extends ComplicationDataSourceService {
     private final int shortText, description, openRequest;
+    private final boolean preferActiveCockpit;
 
     public PausePlannerComplicationService() {
         this(R.string.pause_complication_short, R.string.pause_complication_description, 6029);
     }
 
     PausePlannerComplicationService(int shortText, int description, int openRequest) {
+        this(shortText, description, openRequest, true);
+    }
+
+    PausePlannerComplicationService(int shortText, int description, int openRequest, boolean preferActiveCockpit) {
         this.shortText = shortText;
         this.description = description;
         this.openRequest = openRequest;
+        this.preferActiveCockpit = preferActiveCockpit;
     }
 
     @Override public void onComplicationRequest(@NonNull ComplicationRequest request,
@@ -45,9 +51,13 @@ public class PausePlannerComplicationService extends ComplicationDataSourceServi
             new PlainComplicationText.Builder(getString(shortText)).build(),
             new PlainComplicationText.Builder(getString(description)).build());
         if (tappable) {
-            var open = new Intent(this, WearActivity.class)
-                .putExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT, true)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            var open = new Intent(this, WearActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (preferActiveCockpit) {
+                open.putExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT, true);
+            } else {
+                // A watch face is outside this task; uncover an existing Planner beneath Cockpit.
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            }
             data.setTapAction(PendingIntent.getActivity(this, openRequest, open,
                 PendingIntent.FLAG_IMMUTABLE));
         }

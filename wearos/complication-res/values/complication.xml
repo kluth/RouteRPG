@@ -6,4 +6,7 @@
     <string name="neutral_complication_provider">Kilo Quest: Shortcut</string>
     <string name="neutral_complication_short">Kilo</string>
     <string name="neutral_complication_description">Open Kilo Quest</string>
+    <string name="direct_planner_complication_provider">Kilo Quest: Always open planner</string>
+    <string name="direct_planner_complication_short">Planner</string>
+    <string name="direct_planner_complication_description">Open the Kilo Quest break planner directly</string>
 </resources>
