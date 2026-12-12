@@ -75,7 +75,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private boolean spokenIsBreak;
     private Button startTravel, startBreak, shortBreak, extendBreak, stop, reminders, reminderSettings, pauseDisplay;
     private ReminderAvailability reminderAvailability = ReminderAvailability.AVAILABLE;
-    private boolean returningFromAppNotificationSettings;
+    private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak) {}
+    private ReminderSettingsTarget returningFromReminderSettings;
     private int reminderButtonLabel, reminderStatusLabel;
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
@@ -256,9 +257,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
         if (plannerScroll == null) return;
         foreground = true;
         reminderAvailability = PauseReminder.availability(this);
-        boolean returned = returningFromAppNotificationSettings;
-        returningFromAppNotificationSettings = false;
-        long end = state.getLong(PauseReminder.END, 0);
+        ReminderSettingsTarget requested = returningFromReminderSettings;
+        returningFromReminderSettings = null;
+        ReminderSettingsTarget current = reminderSettingsTarget();
+        boolean returned = requested != null && requested.equals(current);
+        long end = current.end();
         if (ReminderAvailability.shouldRearmAfterAppSettings(returned,
                 state.getBoolean(PauseReminder.ALERTS, false), reminderAvailability, end, System.currentTimeMillis())) {
             PauseReminder.armFuture(this);
@@ -684,16 +687,21 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         Intent appSettings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-        if (launchReminderSettings(appSettings)) {
-            returningFromAppNotificationSettings = !channel;
-        } else {
+        if (!launchReminderSettings(appSettings)) {
             Toast.makeText(this, R.string.reminder_settings_unavailable, Toast.LENGTH_SHORT).show();
         }
     }
 
+    private ReminderSettingsTarget reminderSettingsTarget() {
+        return new ReminderSettingsTarget(state.getLong(STARTED_AT, 0), state.getLong(PauseReminder.END, 0),
+            state.getBoolean(PauseReminder.BREAK, false));
+    }
+
     private boolean launchReminderSettings(Intent intent) {
+        ReminderSettingsTarget target = reminderSettingsTarget();
         try {
             startActivity(intent);
+            returningFromReminderSettings = target;
             return true;
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             return false;
