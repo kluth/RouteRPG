@@ -16,6 +16,8 @@
     <string name="break_length">Pause: %1$d Min.</string>
     <string name="break_ended">Geplante Pause vorbei</string>
     <string name="break_due">Zeit für eine Pause</string>
+    <string name="reminder_break_ended">Kilo: Geplante Pause vorbei</string>
+    <string name="reminder_break_due">Kilo: Zeit für eine Pause</string>
     <string name="break_countdown">Verbleibende Pause: %1$s</string>
     <string name="travel_countdown">Zeit bis zur Pause: %1$s</string>
     <string name="reminders">Pausenerinnerungen</string>

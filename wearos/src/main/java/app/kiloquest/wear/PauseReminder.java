@@ -112,7 +112,7 @@ public final class PauseReminder extends BroadcastReceiver {
             PendingIntent.FLAG_IMMUTABLE);
         var msg = new Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_watch)
-            .setContentTitle(ctx.getString(isBreak ? R.string.break_ended : R.string.break_due))
+            .setContentTitle(ctx.getString(isBreak ? R.string.reminder_break_ended : R.string.reminder_break_due))
             .setContentText(ctx.getString(isBreak ? R.string.no_clearance : R.string.safe_stop))
             .setContentIntent(open).setAutoCancel(true).build();
         nm.notify(NOTIFICATION_ID, msg);

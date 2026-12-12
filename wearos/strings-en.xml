@@ -16,6 +16,8 @@
     <string name="break_length">Break: %1$d min</string>
     <string name="break_ended">Planned break ended</string>
     <string name="break_due">Time for a break</string>
+    <string name="reminder_break_ended">Kilo: Planned break ended</string>
+    <string name="reminder_break_due">Kilo: Time for a break</string>
     <string name="break_countdown">Break time remaining: %1$s</string>
     <string name="travel_countdown">Time until break: %1$s</string>
     <string name="reminders">Break reminders</string>
