@@ -21,8 +21,6 @@
     <string name="break_countdown">Break time remaining: %1$s</string>
     <string name="travel_countdown">Time until break: %1$s</string>
     <string name="reminders">Break reminders</string>
-    <string name="reminders_on">Reminders: on</string>
-    <string name="reminders_off">Reminders: off</string>
     <string name="reminder_note">The system may delay notifications.</string>
     <string name="reminder_app_blocked">App notifications are blocked by the watch.</string>
     <string name="reminder_channel_blocked">Pause reminders are blocked in the watch settings.</string>
@@ -84,4 +82,9 @@
     <string name="planner_help_rotary">If your watch supports rotary scrolling, you can also turn its scroll control in the pause planner.</string>
     <string name="planner_help_back">Back closes the screen. A running timer stays active.</string>
     <string name="planner_help_stop">To end a running timer, choose “%1$s” in the pause planner.</string>
+    <string name="reminder_option_travel">Travel interval ended</string>
+    <string name="reminder_option_break">Break ended</string>
+    <string name="reminder_option_on">%1$s: on</string>
+    <string name="reminder_option_off">%1$s: off</string>
+    <string name="reminder_option_blocked">%1$s: selected, blocked</string>
 </resources>

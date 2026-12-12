@@ -19,11 +19,22 @@ public final class PauseReminder extends BroadcastReceiver {
     static final String STORE = "local_pause";
     static final String END = "end";
     static final String BREAK = "break";
-    static final String ALERTS = "alerts";
+    static final String ALERTS = "alerts"; // Legacy shared preference; read-only fallback.
+    private static final String TRAVEL_ALERTS = "travel_alerts";
+    private static final String BREAK_ALERTS = "break_alerts";
     static final String OWNER = "reminder_owner";
     private static final String DUE = "app.kiloquest.wear.REMINDER_DUE";
     static final String CHANNEL = "travel_break";
     private static final int NOTIFICATION_ID = 101;
+
+    static String preferenceKey(boolean isBreak) {
+        return isBreak ? BREAK_ALERTS : TRAVEL_ALERTS;
+    }
+
+    static boolean enabled(Map<String, ?> state, boolean isBreak) {
+        Object choice = state.get(preferenceKey(isBreak));
+        return choice instanceof Boolean selected ? selected : Boolean.TRUE.equals(state.get(ALERTS));
+    }
 
     static boolean hasRuntimePermission(Context ctx) {
         return Build.VERSION.SDK_INT < 33
@@ -74,7 +85,7 @@ public final class PauseReminder extends BroadcastReceiver {
         var state = ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE).getAll();
         long end = deadline(state);
         Object owner = state.get(OWNER);
-        if (Boolean.TRUE.equals(state.get(ALERTS)) && canNotify(ctx) && end > System.currentTimeMillis()
+        if (enabled(state, Boolean.TRUE.equals(state.get(BREAK))) && canNotify(ctx) && end > System.currentTimeMillis()
                 && (!state.containsKey(OWNER) || owner instanceof String token && !token.isEmpty())) {
             // Do not update the payload of a handle that a previous schedule may still hold.
             if (replaceExisting) cancelAlarm(ctx);
@@ -102,9 +113,9 @@ public final class PauseReminder extends BroadcastReceiver {
         }
         if (!DUE.equals(intent.getAction()) || !canNotify(ctx)) return;
         var state = ctx.getSharedPreferences(STORE, Context.MODE_PRIVATE).getAll();
-        if (!Boolean.TRUE.equals(state.get(ALERTS)) || !owns(state, intent) || !PausePlan.reminderDue(
-                deadline(state), intent.getLongExtra(END, 0), System.currentTimeMillis())) return;
         boolean isBreak = Boolean.TRUE.equals(state.get(BREAK));
+        if (!enabled(state, isBreak) || !owns(state, intent) || !PausePlan.reminderDue(
+                deadline(state), intent.getLongExtra(END, 0), System.currentTimeMillis())) return;
         var nm = ctx.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, ctx.getString(R.string.reminders), NotificationManager.IMPORTANCE_DEFAULT));
         var open = PendingIntent.getActivity(ctx, 0,

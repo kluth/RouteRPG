@@ -40,7 +40,9 @@ import java.util.Date;
 
 public final class WearActivity extends Activity implements SensorEventListener {
     private static final String READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
-    private static final int REQUEST_NOTIFICATIONS = 51;
+    private static final int REQUEST_TRAVEL_NOTIFICATIONS = 51;
+    private static final int REQUEST_BREAK_NOTIFICATIONS = 53;
+    private static final String PENDING_REMINDER_PERMISSION = "pending_reminder_permission";
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
@@ -78,11 +80,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private int displayedPlanLabel, displayedPlanMinutes;
     private long spokenRemaining = -1;
     private boolean spokenIsBreak;
-    private Button startTravel, startBreak, shortBreak, extendBreak, stop, reminders, reminderSettings, pauseDisplay;
+    private Button startTravel, startBreak, shortBreak, extendBreak, stop, travelReminders, breakReminders, reminderSettings, pauseDisplay;
     private ReminderAvailability reminderAvailability = ReminderAvailability.AVAILABLE;
     private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak, String owner) {}
     private ReminderSettingsTarget returningFromReminderSettings;
-    private int reminderButtonLabel, reminderStatusLabel;
+    private int reminderStatusLabel, pendingReminderPermission;
     private Button normalDisplayTimeout;
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
@@ -110,6 +112,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         sensors = getSystemService(SensorManager.class);
         pulsePermissionPending = saved != null && saved.getBoolean(PULSE_PERMISSION_PENDING);
+        pendingReminderPermission = saved == null ? 0 : saved.getInt(PENDING_REMINDER_PERMISSION);
 
         ScrollView scroll = new ScrollView(this);
         plannerScroll = scroll;
@@ -192,7 +195,12 @@ public final class WearActivity extends Activity implements SensorEventListener 
         travelDurationControl = durationButton(false);
         breakDurationControl = durationButton(true);
         button(R.string.reset_intervals, false, this::resetIntervals);
-        reminders = button(R.string.reminders_off, false, this::toggleReminders);
+        travelReminders = button(R.string.reminder_option_travel, false, () -> toggleReminders(false));
+        breakReminders = button(R.string.reminder_option_break, false, () -> toggleReminders(true));
+        travelReminders.setSoundEffectsEnabled(false);
+        breakReminders.setSoundEffectsEnabled(false);
+        travelReminders.setHapticFeedbackEnabled(false);
+        breakReminders.setHapticFeedbackEnabled(false);
         status = label(stack, R.string.reminder_note, 12, MUTED);
         reminderSettings = button(R.string.reminder_settings, false, this::openReminderSettings);
         reminderAvailability = PauseReminder.availability(this);
@@ -224,6 +232,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     @Override protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putInt(PENDING_REMINDER_PERMISSION, pendingReminderPermission);
         outState.putBoolean(PULSE_PERMISSION_PENDING, pulsePermissionPending);
     }
 
@@ -307,7 +316,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         boolean returned = requested != null && requested.equals(current);
         long end = current.end();
         if (ReminderAvailability.shouldRearmAfterAppSettings(returned,
-                state.getBoolean(PauseReminder.ALERTS, false), reminderAvailability, end, System.currentTimeMillis())) {
+                PauseReminder.enabled(state.getAll(), current.isBreak()), reminderAvailability, end, System.currentTimeMillis())) {
             PauseReminder.armFuture(this);
         }
         refresh();
@@ -658,12 +667,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void refreshReminders(long end, boolean isBreak) {
-        boolean enabled = state.getBoolean(PauseReminder.ALERTS, false);
-        int buttonText = enabled ? R.string.reminders_on : R.string.reminders_off;
-        if (buttonText != reminderButtonLabel) {
-            reminders.setText(buttonText);
-            reminderButtonLabel = buttonText;
-        }
+        var snapshot = state.getAll();
+        boolean travelEnabled = PauseReminder.enabled(snapshot, false);
+        boolean breakEnabled = PauseReminder.enabled(snapshot, true);
+        renderReminderOption(travelReminders, R.string.reminder_option_travel, travelEnabled);
+        renderReminderOption(breakReminders, R.string.reminder_option_break, breakEnabled);
         boolean canOpen = foreground && ReminderAvailability.canOpenSettings(end, isBreak);
         final int statusText;
         if (reminderAvailability == ReminderAvailability.APP_BLOCKED) {
@@ -671,7 +679,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         } else if (reminderAvailability == ReminderAvailability.CHANNEL_BLOCKED) {
             statusText = R.string.reminder_channel_blocked;
         } else {
-            statusText = enabled ? R.string.reminder_note : 0;
+            statusText = travelEnabled || breakEnabled ? R.string.reminder_note : 0;
         }
         status.setVisibility(canOpen && statusText != 0 ? View.VISIBLE : View.GONE);
         if (statusText != 0 && statusText != reminderStatusLabel) {
@@ -680,6 +688,15 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         reminderSettings.setVisibility(canOpen && reminderAvailability != ReminderAvailability.AVAILABLE
             ? View.VISIBLE : View.GONE);
+    }
+
+    private void renderReminderOption(Button control, int label, boolean enabled) {
+        int stateText = !enabled ? R.string.reminder_option_off
+            : reminderAvailability == ReminderAvailability.AVAILABLE ? R.string.reminder_option_on
+            : R.string.reminder_option_blocked;
+        String text = getString(stateText, getText(label));
+        if (!text.contentEquals(control.getText())) control.setText(text);
+        control.setEnabled(pendingReminderPermission == 0);
     }
 
     private void refreshEndTime(long deadline, boolean running) {
@@ -728,18 +745,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setVisibility(View.VISIBLE);
     }
 
-    private void toggleReminders() {
-        boolean enabled = state.getBoolean(PauseReminder.ALERTS, false);
+    private void toggleReminders(boolean isBreak) {
+        if (!foreground || pendingReminderPermission != 0) return;
+        boolean enabled = PauseReminder.enabled(state.getAll(), isBreak);
         reminderAvailability = PauseReminder.availability(this);
         if (enabled) {
-            setReminders(false);
+            setReminders(isBreak, false);
         } else if (!PauseReminder.hasRuntimePermission(this)) {
             if (canOpenReminderSettings()) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+                pendingReminderPermission = isBreak ? REQUEST_BREAK_NOTIFICATIONS : REQUEST_TRAVEL_NOTIFICATIONS;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, pendingReminderPermission);
             }
         } else if (reminderAvailability == ReminderAvailability.AVAILABLE || canOpenReminderSettings()) {
             // Keep the user's local choice separate from Android's notification controls.
-            setReminders(true);
+            setReminders(isBreak, true);
         }
         refresh();
     }
@@ -787,10 +806,12 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
     }
 
-    private void setReminders(boolean enabled) {
-        state.edit().putBoolean(PauseReminder.ALERTS, enabled).apply();
+    private void setReminders(boolean isBreak, boolean enabled) {
+        state.edit().putBoolean(PauseReminder.preferenceKey(isBreak), enabled).apply();
         reminderAvailability = PauseReminder.availability(this);
-        PauseReminder.schedule(this);
+        // The other choice must not replace an already-scheduled alarm or dismiss its notification.
+        ReminderSettingsTarget current = reminderSettingsTarget();
+        if (current.end() != 0 && current.isBreak() == isBreak) PauseReminder.schedule(this);
         refresh();
     }
 
@@ -864,7 +885,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] result) {
         super.onRequestPermissionsResult(code, permissions, result);
         boolean granted = result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED;
-        if (code == REQUEST_NOTIFICATIONS) setReminders(granted && PauseReminder.hasRuntimePermission(this));
+        if ((code == REQUEST_TRAVEL_NOTIFICATIONS || code == REQUEST_BREAK_NOTIFICATIONS)
+                && code == pendingReminderPermission) {
+            pendingReminderPermission = 0;
+            if (granted && PauseReminder.hasRuntimePermission(this)) {
+                setReminders(code == REQUEST_BREAK_NOTIFICATIONS, true);
+            } else {
+                reminderAvailability = PauseReminder.availability(this);
+                refresh();
+            }
+        }
         if (code == REQUEST_PULSE) {
             pulsePermissionPending = false;
             if (granted) beginPulse();
