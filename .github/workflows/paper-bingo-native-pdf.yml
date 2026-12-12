@@ -1,0 +1,95 @@
+name: Paper Bingo native PDF (isolated QA)
+
+on:
+  push:
+    branches:
+      - qa/paper-bingo-native-pdf-43
+    paths:
+      - .github/workflows/paper-bingo-native-pdf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-bingo-native-pdf-qa
+  cancel-in-progress: false
+
+jobs:
+  native-pdf:
+    if: github.repository == 'kluth/RouteRPG' && github.event_name == 'push' && github.ref == 'refs/heads/qa/paper-bingo-native-pdf-43'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        shell: bash
+    env:
+      PAPER_IMAGE_PACKAGE: 'system-images;android-35;google_apis;x86_64'
+      PAPER_IMAGE_REVISION: '9'
+      PAPER_BUILD_TOOLS: 35.0.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the exact QA source
+        run: |
+          set -euo pipefail
+          base=7f61e33c4de0b474f4ffd58e8b1f32ad8cef0e1e
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/paper-bingo-native-pdf.yml' 'app/build.gradle.kts' \
+            'app/src/androidTest/java/app/kiloquest/PaperBingoNativeInstrumentation.kt' \
+            'tools/qa/run_paper_bingo_native.sh')"
+          test -z "$(git status --porcelain)"
+          bash -n tools/qa/run_paper_bingo_native.sh
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Stage SDK and pinned API 35 x86_64 image revision
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          "$sdkmanager" --sdk_root="$sdk" --install \
+            'platforms;android-36' 'build-tools;35.0.0' "$PAPER_IMAGE_PACKAGE"
+          image="$sdk/system-images/android-35/google_apis/x86_64"
+          sed -n -E 's/^Pkg.Revision[[:blank:]]*=[[:blank:]]*([0-9]+)(\.0+)*[[:blank:]]*$/\1/p' \
+            "$image/source.properties" | grep -Fx "$PAPER_IMAGE_REVISION"
+          test -c /dev/kvm
+          # Runner VM is disposable. Grant only this user access to this device.
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          # The installed QEMU binary links PulseAudio even with -no-audio.
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends libpulse0
+          "$sdk/emulator/emulator" -version
+          # ip-netns config parent is absent on some disposable runner images.
+          test ! -L /etc/netns
+          if [[ ! -d /etc/netns ]]; then
+            sudo -n install -d -m 0755 /etc/netns
+          fi
+
+      - name: Build disposable QA APKs, never a release artifact
+        timeout-minutes: 9
+        run: ./gradlew --no-daemon -PpaperBingoNativeQa=true :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Native PDF write and platform reopening in isolated API 35 guest
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          app=app/build/outputs/apk/debug/app-debug.apk
+          probe=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          app_sha=$(sha256sum "$app" | cut -d ' ' -f1)
+          test_sha=$(sha256sum "$probe" | cut -d ' ' -f1)
+          log=$(mktemp "$RUNNER_TEMP/paper-qa.XXXXXXXX")
+          trap 'rm -f -- "$log"' EXIT
+          bash tools/qa/run_paper_bingo_native.sh "$app" "$app_sha" "$probe" "$test_sha" | tee "$log"
+          grep -Fx "KQ_PAPER_BINGO_CI_PASS app=$app_sha test=$test_sha sdk=35 offline=1" "$log"

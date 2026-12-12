@@ -32,6 +32,9 @@ android {
     }
 
     defaultConfig {
+        if (project.findProperty("paperBingoNativeQa") == "true") {
+            testInstrumentationRunner = "app.kiloquest.PaperBingoNativeInstrumentation"
+        }
         applicationId = playApplicationId ?: "app.kiloquest"
         manifestPlaceholders["appDisplayLabel"] = "@string/app_name"
         manifestPlaceholders["diagnosticProviderEnabled"] = "false"
