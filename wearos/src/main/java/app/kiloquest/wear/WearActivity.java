@@ -40,10 +40,15 @@ import java.util.Date;
 
 public final class WearActivity extends Activity implements SensorEventListener {
     private static final String READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
-    private static final int REQUEST_NOTIFICATIONS = 51;
+    private static final int REQUEST_TRAVEL_NOTIFICATIONS = 51;
+    private static final int REQUEST_BREAK_NOTIFICATIONS = 53;
+    private static final String PENDING_REMINDER_PERMISSION = "pending_reminder_permission";
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
+    private static final String TIMER_ONLY = "planner_timer_only";
+    private static final String NORMAL_DISPLAY_TIMEOUT = "normal_display_timeout";
+    private static final String PULSE_PERMISSION_PENDING = "pulse_permission_pending";
     static final String STARTED_AT = "started_at";
     private static final long EXTEND_MS = 5 * 60_000L;
     private static final long MAX_BREAK_MS = 30 * 60_000L;
@@ -51,6 +56,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int WINDOW_BACKGROUND = 0xff000000;
     private static final int SURFACE = 0xff192a36;
     private static final int OUTLINE = 0xff344a5d;
+    private static final int PAUSE_ACTION_OUTLINE = 0xff718b9c;
     private static final int TEXT = 0xffeff8ff;
     private static final int MUTED = 0xffbecfdb;
     private static final int TEAL = 0xff76ead3;
@@ -63,7 +69,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
-    private Button oneOffBreakControl;
+    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp;
+    private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
     private long displayedEndTime;
@@ -73,14 +80,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private int displayedPlanLabel, displayedPlanMinutes;
     private long spokenRemaining = -1;
     private boolean spokenIsBreak;
-    private Button startTravel, startBreak, shortBreak, extendBreak, stop, reminders, reminderSettings, pauseDisplay;
+    private Button startTravel, startBreak, shortBreak, extendBreak, stop, travelReminders, breakReminders, reminderSettings, pauseDisplay;
     private ReminderAvailability reminderAvailability = ReminderAvailability.AVAILABLE;
-    private boolean returningFromAppNotificationSettings;
-    private int reminderButtonLabel, reminderStatusLabel;
+    private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak, String owner) {}
+    private ReminderSettingsTarget returningFromReminderSettings;
+    private int reminderStatusLabel, pendingReminderPermission;
+    private Button normalDisplayTimeout;
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
     private SensorManager sensors;
-    private boolean reading;
+    private boolean reading, pulsePermissionPending;
     private boolean visible;
 
     private final Runnable tick = new Runnable() {
@@ -102,6 +111,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
             return;
         }
         sensors = getSystemService(SensorManager.class);
+        pulsePermissionPending = saved != null && saved.getBoolean(PULSE_PERMISSION_PENDING);
+        pendingReminderPermission = saved == null ? 0 : saved.getInt(PENDING_REMINDER_PERMISSION);
 
         ScrollView scroll = new ScrollView(this);
         plannerScroll = scroll;
@@ -159,8 +170,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setVisibility(View.GONE);
 
         startTravel = button(R.string.start_travel, true, () -> start(false));
-        startBreak = button(R.string.start_break, false, () -> start(true));
-        shortBreak = button(R.string.start_short_break, false, this::startShortBreak);
+        startBreak = button(R.string.start_break, false, () -> start(true), PAUSE_ACTION_OUTLINE);
+        shortBreak = button(R.string.start_short_break, false, this::startShortBreak, PAUSE_ACTION_OUTLINE);
         oneOffBreakControl = button(R.string.one_off_break, false, this::toggleOneOffBreakChoices);
         oneOffBreakControl.setStateDescription(getText(R.string.duration_collapsed));
         oneOffBreakOptions = new LinearLayout(this);
@@ -169,34 +180,77 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stack.addView(oneOffBreakOptions, row(0));
         extendBreak = button(R.string.extend_break, true, this::extend);
         stop = button(R.string.stop_timer, false, () -> {
-            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
+            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT)
+                .remove(PauseReminder.OWNER).apply();
             PauseReminder.schedule(this);
             refresh();
         });
 
         pauseDisplay = button(R.string.pause_display_keep, false, this::togglePauseDisplay);
+        normalDisplayTimeout = button(R.string.pause_display_normal, false, this::toggleNormalDisplayTimeout);
+        normalDisplayTimeout.setSoundEffectsEnabled(false);
+        normalDisplayTimeout.setHapticFeedbackEnabled(false);
 
         intervalHeading = section(R.string.plan_heading);
         travelDurationControl = durationButton(false);
         breakDurationControl = durationButton(true);
         button(R.string.reset_intervals, false, this::resetIntervals);
-        reminders = button(R.string.reminders_off, false, this::toggleReminders);
+        travelReminders = button(R.string.reminder_option_travel, false, () -> toggleReminders(false));
+        breakReminders = button(R.string.reminder_option_break, false, () -> toggleReminders(true));
+        travelReminders.setSoundEffectsEnabled(false);
+        breakReminders.setSoundEffectsEnabled(false);
+        travelReminders.setHapticFeedbackEnabled(false);
+        breakReminders.setHapticFeedbackEnabled(false);
         status = label(stack, R.string.reminder_note, 12, MUTED);
         reminderSettings = button(R.string.reminder_settings, false, this::openReminderSettings);
         reminderAvailability = PauseReminder.availability(this);
-        section(R.string.pulse_heading);
-        pulse = label(stack, R.string.pulse_hint, 13, MUTED);
+        pulseSectionToggle = button(R.string.pulse_hide_section, false, this::togglePulseSection);
+        pulseSectionToggle.setSoundEffectsEnabled(false);
+        pulseSectionToggle.setHapticFeedbackEnabled(false);
+        pulseSection = new LinearLayout(this);
+        pulseSection.setOrientation(LinearLayout.VERTICAL);
+        stack.addView(pulseSection, row(0));
+        section(pulseSection, R.string.pulse_heading);
+        pulse = label(pulseSection, R.string.pulse_hint, 13, MUTED);
         pulse.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        button(R.string.read_pulse, false, this::requestPulse);
+        Button measure = button(pulseSection, getText(R.string.read_pulse), false);
+        measure.setOnClickListener(v -> {
+            // An action captured before hiding the section cannot start a measurement.
+            if (pulseSection.getVisibility() == View.VISIBLE) requestPulse();
+        });
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
+        plannerHelp = button(R.string.planner_help_title, false, this::openPlannerHelp);
+        plannerHelp.setSoundEffectsEnabled(false);
+        plannerHelp.setHapticFeedbackEnabled(false);
+        tileSetupHelp = button(R.string.tile_setup_help, false, this::openTileSetupHelp);
+        tileSetupHelp.setSoundEffectsEnabled(false);
+        tileSetupHelp.setHapticFeedbackEnabled(false);
         refresh();
         if (saved == null) revealIntervalsIfRequested(getIntent());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(PENDING_REMINDER_PERMISSION, pendingReminderPermission);
+        outState.putBoolean(PULSE_PERMISSION_PENDING, pulsePermissionPending);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    private void openPlannerHelp() {
+        if (!foreground || state.getLong(PauseReminder.END, 0) != 0) return;
+        startActivity(new Intent(this, TileSetupHelpActivity.class)
+            .putExtra(TileSetupHelpActivity.EXTRA_PLANNER_HELP, true));
+    }
+
+    private void openTileSetupHelp() {
+        // Recheck at tap time: a previously visible control must not open over a running timer.
+        if (!foreground || state.getLong(PauseReminder.END, 0) != 0) return;
+        startActivity(new Intent(this, TileSetupHelpActivity.class));
     }
 
     private boolean openCockpitIfRequested(Intent intent) {
@@ -256,11 +310,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
         if (plannerScroll == null) return;
         foreground = true;
         reminderAvailability = PauseReminder.availability(this);
-        boolean returned = returningFromAppNotificationSettings;
-        returningFromAppNotificationSettings = false;
-        long end = state.getLong(PauseReminder.END, 0);
+        ReminderSettingsTarget requested = returningFromReminderSettings;
+        returningFromReminderSettings = null;
+        ReminderSettingsTarget current = reminderSettingsTarget();
+        boolean returned = requested != null && requested.equals(current);
+        long end = current.end();
         if (ReminderAvailability.shouldRearmAfterAppSettings(returned,
-                state.getBoolean(PauseReminder.ALERTS, false), reminderAvailability, end, System.currentTimeMillis())) {
+                PauseReminder.enabled(state.getAll(), current.isBreak()), reminderAvailability, end, System.currentTimeMillis())) {
             PauseReminder.armFuture(this);
         }
         refresh();
@@ -320,7 +376,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private TextView section(int resource) {
-        TextView view = label(stack, resource, 15, TEAL);
+        return section(stack, resource);
+    }
+
+    private TextView section(LinearLayout parent, int resource) {
+        TextView view = label(parent, resource, 15, TEAL);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setAccessibilityHeading(true);
         view.setLayoutParams(row(16));
@@ -328,12 +388,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private Button button(int resource, boolean primary, Runnable action) {
-        Button view = button(stack, getText(resource), primary);
+        return button(resource, primary, action, OUTLINE);
+    }
+
+    private Button button(int resource, boolean primary, Runnable action, int outline) {
+        Button view = button(stack, getText(resource), primary, outline);
         view.setOnClickListener(v -> action.run());
         return view;
     }
 
     private Button button(LinearLayout parent, CharSequence label, boolean primary) {
+        return button(parent, label, primary, OUTLINE);
+    }
+
+    private Button button(LinearLayout parent, CharSequence label, boolean primary, int outline) {
         Button view = new Button(this);
         view.setAllCaps(false);
         view.setText(label);
@@ -345,7 +413,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         view.setStateListAnimator(null);
         view.setBackground(new RippleDrawable(
             ColorStateList.valueOf(primary ? 0x440c151c : 0x4076ead3),
-            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : OUTLINE, 25), null));
+            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : outline, 25), null));
         parent.addView(view, row(5));
         return view;
     }
@@ -482,6 +550,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         state.edit().putBoolean(PauseReminder.BREAK, isBreak)
             .putLong(STARTED_AT, now)
             .putLong(PauseReminder.END, deadline)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner())
             .apply();
         PauseReminder.schedule(this);
         refresh();
@@ -497,12 +566,24 @@ public final class WearActivity extends Activity implements SensorEventListener 
         long end = state.getLong(PauseReminder.END, 0);
         long startedAt = state.getLong(STARTED_AT, 0);
         if (!canExtend(end, startedAt, now, state.getBoolean(PauseReminder.BREAK, false))) return;
-        state.edit().putLong(PauseReminder.END, end + EXTEND_MS).apply();
+        state.edit().putLong(PauseReminder.END, end + EXTEND_MS)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner()).apply();
         PauseReminder.schedule(this);
         refresh();
     }
 
+    private void toggleNormalDisplayTimeout() {
+        if (!foreground) return;
+        boolean normal = !state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false);
+        state.edit().putBoolean(NORMAL_DISPLAY_TIMEOUT, normal).apply();
+        // Re-enabling the option never restores a previous keep-awake request.
+        pauseDisplayUntilElapsed = 0;
+        applyPauseDisplayFlag(false);
+        refresh();
+    }
+
     private void togglePauseDisplay() {
+        if (state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false)) return;
         long end = state.getLong(PauseReminder.END, 0);
         boolean isBreak = state.getBoolean(PauseReminder.BREAK, false);
         long now = System.currentTimeMillis();
@@ -523,12 +604,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void refreshPauseDisplay(boolean isBreak, long end, long now) {
-        boolean enabled = PausePlan.keepPauseDisplayOn(
+        boolean normal = state.getBoolean(NORMAL_DISPLAY_TIMEOUT, false);
+        boolean enabled = !normal && PausePlan.keepPauseDisplayOn(
             foreground, isBreak, end, now, pauseDisplayUntilElapsed, SystemClock.elapsedRealtime());
         if (!enabled) pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(enabled);
-        pauseDisplay.setVisibility(PausePlan.canOfferPauseDisplay(foreground, isBreak, end, now)
+        pauseDisplay.setVisibility(!normal && PausePlan.canOfferPauseDisplay(foreground, isBreak, end, now)
             ? View.VISIBLE : View.GONE);
+        int action = normal ? R.string.pause_display_allow_brief : R.string.pause_display_normal;
+        if (!getText(action).equals(normalDisplayTimeout.getText())) normalDisplayTimeout.setText(action);
+        normalDisplayTimeout.setVisibility(foreground ? View.VISIBLE : View.GONE);
     }
 
     private void refresh() {
@@ -564,6 +649,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
             double elapsed = (double) (now - startedAt) / (end - startedAt);
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
+        tileSetupHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
+        plannerHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
@@ -576,15 +663,15 @@ public final class WearActivity extends Activity implements SensorEventListener 
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         refreshReminders(end, isBreak);
+        refreshPulseSection(end);
     }
 
     private void refreshReminders(long end, boolean isBreak) {
-        boolean enabled = state.getBoolean(PauseReminder.ALERTS, false);
-        int buttonText = enabled ? R.string.reminders_on : R.string.reminders_off;
-        if (buttonText != reminderButtonLabel) {
-            reminders.setText(buttonText);
-            reminderButtonLabel = buttonText;
-        }
+        var snapshot = state.getAll();
+        boolean travelEnabled = PauseReminder.enabled(snapshot, false);
+        boolean breakEnabled = PauseReminder.enabled(snapshot, true);
+        renderReminderOption(travelReminders, R.string.reminder_option_travel, travelEnabled);
+        renderReminderOption(breakReminders, R.string.reminder_option_break, breakEnabled);
         boolean canOpen = foreground && ReminderAvailability.canOpenSettings(end, isBreak);
         final int statusText;
         if (reminderAvailability == ReminderAvailability.APP_BLOCKED) {
@@ -592,7 +679,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         } else if (reminderAvailability == ReminderAvailability.CHANNEL_BLOCKED) {
             statusText = R.string.reminder_channel_blocked;
         } else {
-            statusText = enabled ? R.string.reminder_note : 0;
+            statusText = travelEnabled || breakEnabled ? R.string.reminder_note : 0;
         }
         status.setVisibility(canOpen && statusText != 0 ? View.VISIBLE : View.GONE);
         if (statusText != 0 && statusText != reminderStatusLabel) {
@@ -601,6 +688,15 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         reminderSettings.setVisibility(canOpen && reminderAvailability != ReminderAvailability.AVAILABLE
             ? View.VISIBLE : View.GONE);
+    }
+
+    private void renderReminderOption(Button control, int label, boolean enabled) {
+        int stateText = !enabled ? R.string.reminder_option_off
+            : reminderAvailability == ReminderAvailability.AVAILABLE ? R.string.reminder_option_on
+            : R.string.reminder_option_blocked;
+        String text = getString(stateText, getText(label));
+        if (!text.contentEquals(control.getText())) control.setText(text);
+        control.setEnabled(pendingReminderPermission == 0);
     }
 
     private void refreshEndTime(long deadline, boolean running) {
@@ -649,18 +745,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setVisibility(View.VISIBLE);
     }
 
-    private void toggleReminders() {
-        boolean enabled = state.getBoolean(PauseReminder.ALERTS, false);
+    private void toggleReminders(boolean isBreak) {
+        if (!foreground || pendingReminderPermission != 0) return;
+        boolean enabled = PauseReminder.enabled(state.getAll(), isBreak);
         reminderAvailability = PauseReminder.availability(this);
         if (enabled) {
-            setReminders(false);
+            setReminders(isBreak, false);
         } else if (!PauseReminder.hasRuntimePermission(this)) {
             if (canOpenReminderSettings()) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+                pendingReminderPermission = isBreak ? REQUEST_BREAK_NOTIFICATIONS : REQUEST_TRAVEL_NOTIFICATIONS;
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, pendingReminderPermission);
             }
         } else if (reminderAvailability == ReminderAvailability.AVAILABLE || canOpenReminderSettings()) {
             // Keep the user's local choice separate from Android's notification controls.
-            setReminders(true);
+            setReminders(isBreak, true);
         }
         refresh();
     }
@@ -684,27 +782,59 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         Intent appSettings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-        if (launchReminderSettings(appSettings)) {
-            returningFromAppNotificationSettings = !channel;
-        } else {
+        if (!launchReminderSettings(appSettings)) {
             Toast.makeText(this, R.string.reminder_settings_unavailable, Toast.LENGTH_SHORT).show();
         }
     }
 
+    private ReminderSettingsTarget reminderSettingsTarget() {
+        var snapshot = state.getAll();
+        return new ReminderSettingsTarget(snapshot.get(STARTED_AT) instanceof Long start ? start : 0L,
+            snapshot.get(PauseReminder.END) instanceof Long end ? end : 0L,
+            Boolean.TRUE.equals(snapshot.get(PauseReminder.BREAK)),
+            snapshot.get(PauseReminder.OWNER) instanceof String owner ? owner : null);
+    }
+
     private boolean launchReminderSettings(Intent intent) {
+        ReminderSettingsTarget target = reminderSettingsTarget();
         try {
             startActivity(intent);
+            returningFromReminderSettings = target;
             return true;
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             return false;
         }
     }
 
-    private void setReminders(boolean enabled) {
-        state.edit().putBoolean(PauseReminder.ALERTS, enabled).apply();
+    private void setReminders(boolean isBreak, boolean enabled) {
+        state.edit().putBoolean(PauseReminder.preferenceKey(isBreak), enabled).apply();
         reminderAvailability = PauseReminder.availability(this);
-        PauseReminder.schedule(this);
+        // The other choice must not replace an already-scheduled alarm or dismiss its notification.
+        ReminderSettingsTarget current = reminderSettingsTarget();
+        if (current.end() != 0 && current.isBreak() == isBreak) PauseReminder.schedule(this);
         refresh();
+    }
+
+    private boolean canTogglePulseSection(long end) {
+        return foreground && end == 0 && !reading && !pulsePermissionPending;
+    }
+
+    private void togglePulseSection() {
+        long end = state.getLong(PauseReminder.END, 0);
+        if (!canTogglePulseSection(end)) return;
+        state.edit().putBoolean(TIMER_ONLY, !state.getBoolean(TIMER_ONLY, false)).apply();
+        refreshPulseSection(end);
+    }
+
+    private void refreshPulseSection(long end) {
+        boolean hidden = state.getBoolean(TIMER_ONLY, false) && !reading && !pulsePermissionPending;
+        pulseSection.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        pulseSection.setImportantForAccessibility(hidden
+            ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        int action = hidden ? R.string.pulse_show_section : R.string.pulse_hide_section;
+        if (!getText(action).equals(pulseSectionToggle.getText())) pulseSectionToggle.setText(action);
+        pulseSectionToggle.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
+        pulseSectionToggle.setEnabled(canTogglePulseSection(end));
     }
 
     private String pulsePermission() {
@@ -713,6 +843,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     private void requestPulse() {
         if (checkSelfPermission(pulsePermission()) != PackageManager.PERMISSION_GRANTED) {
+            pulsePermissionPending = true;
+            refreshPulseSection(state.getLong(PauseReminder.END, 0));
             requestPermissions(new String[]{pulsePermission()}, REQUEST_PULSE);
         } else beginPulse();
     }
@@ -753,10 +885,21 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] result) {
         super.onRequestPermissionsResult(code, permissions, result);
         boolean granted = result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED;
-        if (code == REQUEST_NOTIFICATIONS) setReminders(granted && PauseReminder.hasRuntimePermission(this));
+        if ((code == REQUEST_TRAVEL_NOTIFICATIONS || code == REQUEST_BREAK_NOTIFICATIONS)
+                && code == pendingReminderPermission) {
+            pendingReminderPermission = 0;
+            if (granted && PauseReminder.hasRuntimePermission(this)) {
+                setReminders(code == REQUEST_BREAK_NOTIFICATIONS, true);
+            } else {
+                reminderAvailability = PauseReminder.availability(this);
+                refresh();
+            }
+        }
         if (code == REQUEST_PULSE) {
+            pulsePermissionPending = false;
             if (granted) beginPulse();
             else pulse.setText(R.string.pulse_unavailable);
+            refreshPulseSection(state.getLong(PauseReminder.END, 0));
         }
     }
 }

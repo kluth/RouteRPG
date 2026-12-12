@@ -16,11 +16,11 @@
     <string name="break_length">Break: %1$d min</string>
     <string name="break_ended">Planned break ended</string>
     <string name="break_due">Time for a break</string>
+    <string name="reminder_break_ended">Kilo: Planned break ended</string>
+    <string name="reminder_break_due">Kilo: Time for a break</string>
     <string name="break_countdown">Break time remaining: %1$s</string>
     <string name="travel_countdown">Time until break: %1$s</string>
     <string name="reminders">Break reminders</string>
-    <string name="reminders_on">Reminders: on</string>
-    <string name="reminders_off">Reminders: off</string>
     <string name="reminder_note">The system may delay notifications.</string>
     <string name="reminder_app_blocked">App notifications are blocked by the watch.</string>
     <string name="reminder_channel_blocked">Pause reminders are blocked in the watch settings.</string>
@@ -38,11 +38,15 @@
     <string name="extend_break">Extend break by 5 min</string>
     <string name="pause_display_keep">Keep screen on for up to 5 min</string>
     <string name="pause_display_release">Allow screen timeout</string>
+    <string name="pause_display_normal">Use normal screen timeout</string>
+    <string name="pause_display_allow_brief">Allow brief keep-awake again</string>
     <string name="interval_ends_at">Ends at %1$s</string>
     <string name="reset_intervals">Restore default intervals</string>
     <string name="intervals_reset">Defaults restored: %1$d min travel, %2$d min break.</string>
     <string name="plan_heading">Adjust intervals</string>
     <string name="pulse_heading">Optional pulse reading</string>
+    <string name="pulse_hide_section">Show timer only</string>
+    <string name="pulse_show_section">Show pulse section</string>
     <string name="timer_dash" translatable="false">–:–</string>
     <string name="clock_value" translatable="false">%1$d:%2$02d</string>
     <string name="duration_collapsed">Choices hidden</string>
@@ -67,4 +71,20 @@
     <string name="cockpit_active">Break in progress</string>
     <string name="cockpit_idle">No active break</string>
     <string name="cockpit_planner">Open break planner</string>
+    <string name="tile_setup_help">Add tile</string>
+    <string name="tile_setup_step_swipe">1. From your watch face, swipe left to your tiles.</string>
+    <string name="tile_setup_step_picker">2. Touch and hold a tile, then go to the end and tap Add tile (+).</string>
+    <string name="tile_setup_step_select">3. Select %1$s.</string>
+    <string name="tile_setup_back">Back to break planner</string>
+    <item type="id" name="tile_setup_scroll" />
+    <string name="planner_help_title">Pause planner help</string>
+    <string name="planner_help_swipe">Swipe up or down in the pause planner to see more settings.</string>
+    <string name="planner_help_rotary">If your watch supports rotary scrolling, you can also turn its scroll control in the pause planner.</string>
+    <string name="planner_help_back">Back closes the screen. A running timer stays active.</string>
+    <string name="planner_help_stop">To end a running timer, choose “%1$s” in the pause planner.</string>
+    <string name="reminder_option_travel">Travel interval ended</string>
+    <string name="reminder_option_break">Break ended</string>
+    <string name="reminder_option_on">%1$s: on</string>
+    <string name="reminder_option_off">%1$s: off</string>
+    <string name="reminder_option_blocked">%1$s: selected, blocked</string>
 </resources>
