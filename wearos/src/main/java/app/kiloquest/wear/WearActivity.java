@@ -51,6 +51,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int WINDOW_BACKGROUND = 0xff000000;
     private static final int SURFACE = 0xff192a36;
     private static final int OUTLINE = 0xff344a5d;
+    private static final int PAUSE_ACTION_OUTLINE = 0xff718b9c;
     private static final int TEXT = 0xffeff8ff;
     private static final int MUTED = 0xffbecfdb;
     private static final int TEAL = 0xff76ead3;
@@ -160,8 +161,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setVisibility(View.GONE);
 
         startTravel = button(R.string.start_travel, true, () -> start(false));
-        startBreak = button(R.string.start_break, false, () -> start(true));
-        shortBreak = button(R.string.start_short_break, false, this::startShortBreak);
+        startBreak = button(R.string.start_break, false, () -> start(true), PAUSE_ACTION_OUTLINE);
+        shortBreak = button(R.string.start_short_break, false, this::startShortBreak, PAUSE_ACTION_OUTLINE);
         oneOffBreakControl = button(R.string.one_off_break, false, this::toggleOneOffBreakChoices);
         oneOffBreakControl.setStateDescription(getText(R.string.duration_collapsed));
         oneOffBreakOptions = new LinearLayout(this);
@@ -341,12 +342,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private Button button(int resource, boolean primary, Runnable action) {
-        Button view = button(stack, getText(resource), primary);
+        return button(resource, primary, action, OUTLINE);
+    }
+
+    private Button button(int resource, boolean primary, Runnable action, int outline) {
+        Button view = button(stack, getText(resource), primary, outline);
         view.setOnClickListener(v -> action.run());
         return view;
     }
 
     private Button button(LinearLayout parent, CharSequence label, boolean primary) {
+        return button(parent, label, primary, OUTLINE);
+    }
+
+    private Button button(LinearLayout parent, CharSequence label, boolean primary, int outline) {
         Button view = new Button(this);
         view.setAllCaps(false);
         view.setText(label);
@@ -358,7 +367,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         view.setStateListAnimator(null);
         view.setBackground(new RippleDrawable(
             ColorStateList.valueOf(primary ? 0x440c151c : 0x4076ead3),
-            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : OUTLINE, 25), null));
+            shape(primary ? TEAL : SURFACE, primary ? Color.TRANSPARENT : outline, 25), null));
         parent.addView(view, row(5));
         return view;
     }

@@ -13,8 +13,18 @@ import androidx.wear.watchface.complications.datasource.ComplicationDataSourceSe
 import androidx.wear.watchface.complications.datasource.ComplicationRequest;
 
 /** Optional watch-face shortcut. The watch face receives no timer data. */
-public final class PausePlannerComplicationService extends ComplicationDataSourceService {
-    private static final int OPEN_PLANNER_REQUEST = 6029;
+public class PausePlannerComplicationService extends ComplicationDataSourceService {
+    private final int shortText, description, openRequest;
+
+    public PausePlannerComplicationService() {
+        this(R.string.pause_complication_short, R.string.pause_complication_description, 6029);
+    }
+
+    PausePlannerComplicationService(int shortText, int description, int openRequest) {
+        this.shortText = shortText;
+        this.description = description;
+        this.openRequest = openRequest;
+    }
 
     @Override public void onComplicationRequest(@NonNull ComplicationRequest request,
             @NonNull ComplicationRequestListener listener) {
@@ -32,13 +42,13 @@ public final class PausePlannerComplicationService extends ComplicationDataSourc
     @Nullable private ShortTextComplicationData shortcut(ComplicationType type, boolean tappable) {
         if (type != ComplicationType.SHORT_TEXT) return null;
         var data = new ShortTextComplicationData.Builder(
-            new PlainComplicationText.Builder(getString(R.string.pause_complication_short)).build(),
-            new PlainComplicationText.Builder(getString(R.string.pause_complication_description)).build());
+            new PlainComplicationText.Builder(getString(shortText)).build(),
+            new PlainComplicationText.Builder(getString(description)).build());
         if (tappable) {
             var open = new Intent(this, WearActivity.class)
                 .putExtra(PausePlannerTile.EXTRA_SHOW_COCKPIT, true)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            data.setTapAction(PendingIntent.getActivity(this, OPEN_PLANNER_REQUEST, open,
+            data.setTapAction(PendingIntent.getActivity(this, openRequest, open,
                 PendingIntent.FLAG_IMMUTABLE));
         }
         return data.build();

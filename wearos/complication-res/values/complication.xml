@@ -3,4 +3,7 @@
     <string name="pause_complication_provider">Kilo Quest: Break planner</string>
     <string name="pause_complication_short">Break</string>
     <string name="pause_complication_description">Open the Kilo Quest break planner</string>
+    <string name="neutral_complication_provider">Kilo Quest: Shortcut</string>
+    <string name="neutral_complication_short">Kilo</string>
+    <string name="neutral_complication_description">Open Kilo Quest</string>
 </resources>
