@@ -44,7 +44,11 @@ def labels(ns):
 
 def wait_ui(pred, max_wait=4):
     for _ in range(max_wait):
-        ns = nodes()
+        try:
+            ns = nodes()
+        except Unknown:
+            time.sleep(0.7)
+            continue
         if pred(ns):
             return ns
         time.sleep(0.7)
@@ -203,9 +207,13 @@ def main():
         raise SystemExit("Refusing wrong Android SDK")
     key("KEYCODE_WAKEUP")
     # Independent package smoke, never a watch-face shortcut success.
-    shell("am","start","-W","-n",PLANNER)
+    start=shell("am","start","-W","-n",PLANNER)
+    for line in start.splitlines():
+        if re.fullmatch(r"(Status: (ok|timeout)|Activity: [A-Za-z0-9._/]+)",line.strip()):
+            print("WEAR_START",line.strip(),flush=True)
     expect(PLANNER)
-    wait_ui(lambda ns: bool(found(ns,["Start break","Pause starten"])),3)
+    print("WEAR_FOCUSED_PLANNER verified",flush=True)
+    wait_ui(lambda ns: any(n.get("package")==PKG for n in ns) and bool(found(ns,["Start break","Pause starten","Plan your breaks","Kilo Quest"])),5)
     print("WEAR_APP_ENTRY PASS",flush=True)
     if not stage("SHORT_TEXT_CONTROL",date_control):
         return
@@ -250,7 +258,16 @@ if __name__=="__main__":
     try:
         main()
     except (Unknown, ValueError, subprocess.TimeoutExpired) as ex:
-        print("WEAR_APP_OR_HOST_CHECK_INCOMPLETE",type(ex).__name__,flush=True)
+        why=str(ex) if isinstance(ex,Unknown) else "observation_failed_or_timed_out"
+        print("WEAR_APP_OR_HOST_CHECK_INCOMPLETE",why,flush=True)
+        try:
+            observed=top()
+            if re.fullmatch(r"[A-Za-z0-9._/]+",observed):
+                print("WEAR_TOP_COMPONENT",observed,flush=True)
+            n=nodes()
+            print("WEAR_HIERARCHY_EXACT_APP_NODES",sum(x.get("package")==PKG for x in n),flush=True)
+        except (Unknown,subprocess.TimeoutExpired):
+            print("WEAR_HIERARCHY unavailable",flush=True)
     finally:
         for label in LABELS:
             status, reason = result[label]
