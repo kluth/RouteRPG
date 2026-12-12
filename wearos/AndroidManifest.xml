@@ -16,6 +16,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".PauseCockpitActivity" android:exported="false" />
+        <activity android:name=".TileSetupHelpActivity" android:exported="false"
+            android:label="@string/tile_setup_help" />
         <service android:name=".PausePlannerTileService" android:label="@string/pause_tile_provider"
             android:exported="true" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
             <intent-filter>

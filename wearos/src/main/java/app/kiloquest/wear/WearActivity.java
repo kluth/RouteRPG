@@ -63,7 +63,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
-    private Button oneOffBreakControl;
+    private Button oneOffBreakControl, tileSetupHelp;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
     private long displayedEndTime;
@@ -75,7 +75,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private boolean spokenIsBreak;
     private Button startTravel, startBreak, shortBreak, extendBreak, stop, reminders, reminderSettings, pauseDisplay;
     private ReminderAvailability reminderAvailability = ReminderAvailability.AVAILABLE;
-    private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak) {}
+    private record ReminderSettingsTarget(long startedAt, long end, boolean isBreak, String owner) {}
     private ReminderSettingsTarget returningFromReminderSettings;
     private int reminderButtonLabel, reminderStatusLabel;
     private long pauseDisplayUntilElapsed;
@@ -170,7 +170,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stack.addView(oneOffBreakOptions, row(0));
         extendBreak = button(R.string.extend_break, true, this::extend);
         stop = button(R.string.stop_timer, false, () -> {
-            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
+            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT)
+                .remove(PauseReminder.OWNER).apply();
             PauseReminder.schedule(this);
             refresh();
         });
@@ -191,6 +192,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         button(R.string.read_pulse, false, this::requestPulse);
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
+        tileSetupHelp = button(R.string.tile_setup_help, false, this::openTileSetupHelp);
+        tileSetupHelp.setSoundEffectsEnabled(false);
+        tileSetupHelp.setHapticFeedbackEnabled(false);
         refresh();
         if (saved == null) revealIntervalsIfRequested(getIntent());
     }
@@ -198,6 +202,12 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    private void openTileSetupHelp() {
+        // Recheck at tap time: a previously visible control must not open over a running timer.
+        if (!foreground || state.getLong(PauseReminder.END, 0) != 0) return;
+        startActivity(new Intent(this, TileSetupHelpActivity.class));
     }
 
     private boolean openCockpitIfRequested(Intent intent) {
@@ -485,6 +495,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         state.edit().putBoolean(PauseReminder.BREAK, isBreak)
             .putLong(STARTED_AT, now)
             .putLong(PauseReminder.END, deadline)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner())
             .apply();
         PauseReminder.schedule(this);
         refresh();
@@ -500,7 +511,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         long end = state.getLong(PauseReminder.END, 0);
         long startedAt = state.getLong(STARTED_AT, 0);
         if (!canExtend(end, startedAt, now, state.getBoolean(PauseReminder.BREAK, false))) return;
-        state.edit().putLong(PauseReminder.END, end + EXTEND_MS).apply();
+        state.edit().putLong(PauseReminder.END, end + EXTEND_MS)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner()).apply();
         PauseReminder.schedule(this);
         refresh();
     }
@@ -567,6 +579,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             double elapsed = (double) (now - startedAt) / (end - startedAt);
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
+        tileSetupHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
@@ -693,8 +706,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private ReminderSettingsTarget reminderSettingsTarget() {
-        return new ReminderSettingsTarget(state.getLong(STARTED_AT, 0), state.getLong(PauseReminder.END, 0),
-            state.getBoolean(PauseReminder.BREAK, false));
+        var snapshot = state.getAll();
+        return new ReminderSettingsTarget(snapshot.get(STARTED_AT) instanceof Long start ? start : 0L,
+            snapshot.get(PauseReminder.END) instanceof Long end ? end : 0L,
+            Boolean.TRUE.equals(snapshot.get(PauseReminder.BREAK)),
+            snapshot.get(PauseReminder.OWNER) instanceof String owner ? owner : null);
     }
 
     private boolean launchReminderSettings(Intent intent) {

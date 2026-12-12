@@ -65,4 +65,9 @@
     <string name="cockpit_active">Pause läuft</string>
     <string name="cockpit_idle">Keine aktive Pause</string>
     <string name="cockpit_planner">Zum Pausenplaner</string>
+    <string name="tile_setup_help">Kachel hinzufügen</string>
+    <string name="tile_setup_step_swipe">1. Wische vom Zifferblatt nach links zu den Kacheln.</string>
+    <string name="tile_setup_step_picker">2. Halte eine Kachel gedrückt. Wische bis zum Ende und tippe auf Kachel hinzufügen (+).</string>
+    <string name="tile_setup_step_select">3. Wähle %1$s.</string>
+    <string name="tile_setup_back">Zurück zum Pausenplaner</string>
 </resources>

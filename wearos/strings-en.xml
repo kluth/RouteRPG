@@ -67,4 +67,10 @@
     <string name="cockpit_active">Break in progress</string>
     <string name="cockpit_idle">No active break</string>
     <string name="cockpit_planner">Open break planner</string>
+    <string name="tile_setup_help">Add tile</string>
+    <string name="tile_setup_step_swipe">1. From your watch face, swipe left to your tiles.</string>
+    <string name="tile_setup_step_picker">2. Touch and hold a tile, then go to the end and tap Add tile (+).</string>
+    <string name="tile_setup_step_select">3. Select %1$s.</string>
+    <string name="tile_setup_back">Back to break planner</string>
+    <item type="id" name="tile_setup_scroll" />
 </resources>
