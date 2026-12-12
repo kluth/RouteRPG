@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,20 +33,60 @@ import app.kiloquest.game.LookoutScene
 
 /** A local, unscored activity. Nothing here enters the route or paired-device quest pipeline. */
 @Composable
-internal fun KidsLookout(style: KidsStyle, calm: Boolean, lookOut: String) {
+internal fun KidsLookout(
+    style: KidsStyle, calm: Boolean, lookOut: String, modifier: Modifier, header: @Composable () -> Unit,
+) {
     var sceneName by rememberSaveable { mutableStateOf(LookoutScene.UNKNOWN.name) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var screenPaused by rememberSaveable { mutableStateOf(false) }
     var choosingScene by rememberSaveable { mutableStateOf(false) }
-    // Keep saved state above both hiding conditions; disposing the speaker stops active local speech.
-    if (calm) {
-        CalmCard(style, lookOut)
-        return
+    val taskScroll = rememberScrollState()
+    val calmScroll = rememberScrollState()
+    val pausedScroll = rememberScrollState()
+    // Put the header in the scrollable region as well, so large text or a short viewport
+    // can't squeeze out the task body. Only the screen pause stays outside that region.
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(
+                when {
+                    calm -> calmScroll
+                    screenPaused -> pausedScroll
+                    else -> taskScroll
+                },
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            header()
+            // Hiding the task disposes the speaker and stops active local speech.
+            when {
+                calm -> CalmCard(style, lookOut)
+                !screenPaused -> LookoutTask(
+                    style, sceneName, selectedKey, choosingScene,
+                    onScene = { scene ->
+                        if (sceneName != scene.name) selectedKey = null
+                        sceneName = scene.name
+                        choosingScene = false
+                    },
+                    onPrompt = { selectedKey = it },
+                    onChooseScene = { choosingScene = true },
+                )
+            }
+        }
+        if (!calm) {
+            if (screenPaused) {
+                LookoutButton(stringResource(R.string.lookout_resume), style, primary = true) { screenPaused = false }
+            } else {
+                LookoutButton(stringResource(R.string.lookout_pause), style) { screenPaused = true }
+            }
+        }
     }
-    if (screenPaused) {
-        LookoutButton(stringResource(R.string.lookout_resume), style, primary = true) { screenPaused = false }
-        return
-    }
+}
+
+@Composable
+private fun LookoutTask(
+    style: KidsStyle, sceneName: String, selectedKey: String?, choosingScene: Boolean,
+    onScene: (LookoutScene) -> Unit, onPrompt: (String?) -> Unit, onChooseScene: () -> Unit,
+) {
     val options = LookoutCatalog.options(style.band, LookoutScene.valueOf(sceneName))
     val selected = options.firstOrNull { it.textKey == selectedKey }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -59,26 +101,23 @@ internal fun KidsLookout(style: KidsStyle, calm: Boolean, lookOut: String) {
                     LookoutScene.MOUNTAINS -> R.string.lookout_mountains
                 }
                 LookoutButton(stringResource(label), style, primary = scene.name == sceneName, selection = scene.name == sceneName) {
-                    if (sceneName != scene.name) selectedKey = null
-                    sceneName = scene.name
-                    choosingScene = false
+                    onScene(scene)
                 }
             }
         } else if (selected == null) {
             options.forEach { prompt ->
-                LookoutButton(stringResource(prompt.androidTextId()), style) { selectedKey = prompt.textKey }
+                LookoutButton(stringResource(prompt.androidTextId()), style) { onPrompt(prompt.textKey) }
             }
-            LookoutButton(stringResource(R.string.lookout_choose_scene), style) { choosingScene = true }
+            LookoutButton(stringResource(R.string.lookout_choose_scene), style, onClick = onChooseScene)
         } else {
             key(selected) {
                 val question = stringResource(selected.androidTextId())
                 val speak = rememberSpeaker()
                 Text(question, Modifier.asHeading(), style = kidsText(style.questSp), color = style.text)
                 LookoutButton(stringResource(R.string.lookout_read), style, primary = true) { speak(question) }
-                LookoutButton(stringResource(R.string.lookout_skip), style) { selectedKey = null }
+                LookoutButton(stringResource(R.string.lookout_skip), style) { onPrompt(null) }
             }
         }
-        LookoutButton(stringResource(R.string.lookout_pause), style) { screenPaused = true }
     }
 }
 

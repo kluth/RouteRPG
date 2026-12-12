@@ -350,6 +350,8 @@ data class UiState(
     /** Hoerserie: naechste freigeschaltete Folge (null = heute nichts Neues) und Zahl gehoerter Folgen. */
     val seriesNext: Int? = null,
     val seriesHeard: Int = 0,
+    val seriesPlaybackUi: SeriesPlaybackUi? = null,
+    val seriesCanResume: Boolean = false,
     /** Hoergeschichte auf Wunsch (Wikipedia, wird vorgelesen). */
     val storyCard: StoryCard? = null,
     /** Gespeicherte Offline-Pakete (Routen, die ohne Netz navigierbar sind). */
@@ -494,6 +496,7 @@ class NavController internal constructor(
             teamGoal = TeamGoals.decode(prefs.getString("team_goal", null)),
             seriesNext = seriesNextNow(),
             seriesHeard = KiloSeries.decode(prefs.getString("series_heard", null)).size,
+            seriesPlaybackUi = initialSeriesUi(),
             riddles = loadRiddles(),
             voiceMode = prefs.getBoolean("voice_mode", false),
             voiceAvailable = VoiceAnswers.isAvailable(app),
@@ -521,8 +524,16 @@ class NavController internal constructor(
         if (status == TextToSpeech.SUCCESS) {
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { mainHandler.post { onSpeechDone(utteranceId) } }
-                override fun onDone(utteranceId: String?) { mainHandler.post { onSpeechDone(utteranceId) } }
+                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) {
+                    mainHandler.post { onEngineSpeech(utteranceId, done = false, failed = true) }
+                }
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post { onEngineSpeech(utteranceId, done = true) }
+                }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    if (utteranceId?.startsWith("kq-bundled-series-") == true)
+                        mainHandler.post { onEngineSpeech(utteranceId, done = false) }
+                }
             })
         }
     }
@@ -779,10 +790,14 @@ class NavController internal constructor(
     }
 
     /** Figur fuer die eigene Position waehlen (aus dem Katalog oder ein eigenes Emoji); ungueltige Eingaben werden ignoriert. */
-    fun showSettings(show: Boolean) = _state.update { it.copy(settingsScreen = show) }
+    fun showSettings(show: Boolean) {
+        if (show) pauseSeries()
+        _state.update { it.copy(settingsScreen = show) }
+    }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value.settings)
+        if (next.calmView && !_state.value.settings.calmView) pauseSeries()
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
         val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
@@ -841,21 +856,29 @@ class NavController internal constructor(
         _state.update { it.copy(carSimpleMap = on) }
     }
 
-    fun showParent(show: Boolean) = _state.update { it.copy(parentScreen = show) }
+    fun showParent(show: Boolean) {
+        if (show) pauseSeries()
+        _state.update { it.copy(parentScreen = show) }
+    }
     override fun requestToilet() = toiletRequested(null)
 
     override fun startGame(type: AudioGameType) = startAudioGame(type)
     override fun stopGame() = stopAudioGame()
 
-    override fun showKids(show: Boolean) = _state.update { it.copy(kidsScreen = show) }
+    override fun showKids(show: Boolean) {
+        if (!show) pauseSeries()
+        _state.update { it.copy(kidsScreen = show) }
+    }
 
     override fun speakAloud(text: String): Boolean {
+        pauseSeries()
         if (!_state.value.settings.kiloVoice) return false
         kiloClips.stop()
         return kiloClips.play(text)
     }
 
     override fun speakAloudExplicitly(text: String): Boolean {
+        pauseSeries()
         if (!_state.value.settings.kiloVoice) return false
         return kiloClips.restartForExplicitReadAloud(text)
     }
@@ -1035,7 +1058,10 @@ class NavController internal constructor(
         maybePromptPhoto(g)
         val now0 = System.currentTimeMillis()
         val curvy = _state.value.sicknessMode && curveProfile?.isCurvy(g.alongMeters) == true
-        if (curvy != _state.value.curvy) _state.update { it.copy(curvy = curvy) }
+        if (curvy != _state.value.curvy) {
+            if (curvy) pauseSeries()
+            _state.update { it.copy(curvy = curvy) }
+        }
         if (sicknessCoach.onTick(curvy, now0)) {
             val res = when (sicknessPromptIndex++ % 3) {
                 0 -> R.string.sickness_prompt_1
@@ -1248,6 +1274,12 @@ class NavController internal constructor(
         _state.update { it.copy(quest = q, feedback = null, newSticker = null) }
     }
 
+    private fun onEngineSpeech(id: String?, done: Boolean, failed: Boolean = false) {
+        if (id?.startsWith("kq-bundled-series-") == true) {
+            seriesPlayback.callback(id, done, failed)
+        } else onSpeechDone(id)
+    }
+
     private fun onSpeechDone(id: String?) {
         if (id == null || !id.startsWith("kq-lang")) return
         val next = foreignQueue.removeFirstOrNull()
@@ -1450,6 +1482,7 @@ class NavController internal constructor(
     /** Fuehrt [play] aus, wenn Sprachansagen an sind; Ergebnis null = keine Aufnahme (Aufrufer nutzt die Sprachausgabe). */
     private fun sayKilo(play: (KiloVoicePlayer) -> Boolean): Unit? {
         if (!_state.value.settings.naviVoice) return Unit
+        pauseSeries()
         kiloClips.stop()
         if (!play(kiloClips)) return null
         tts?.stop()
@@ -1690,6 +1723,7 @@ class NavController internal constructor(
     }
 
     private fun beginGame(body: suspend () -> AudioGameType?) {
+        pauseSeries()
         stopAudioGame()
         stopCommandListening(); voiceJob?.cancel(); voice.stop()
         arbiter.cancelQuest()
@@ -1796,8 +1830,64 @@ class NavController internal constructor(
         return KiloSeries.next(heard, KiloSeries.available(first, today))
     }
 
+    private fun bundledStory(ep: Int): BundledStory = BundledStory(
+        ep, if (app.resources.configuration.locales[0].language == "de") Locale.GERMAN else Locale.ENGLISH,
+        app.stringByKey(KiloSeries.key(ep), listOf(app.getString(R.string.series_default_place))),
+    )
+
+    private fun readSeriesCursor() = BundledStoryCursor.decode(prefs.getString("series_cursor_v1", null))
+
+    /** Standalone progression lives entirely on this device and is not included in the paired ExtraDto. */
+    private fun localSeriesNextNow(): Int? {
+        val next = prefs.getInt("series_local_next_v1", 1)
+        val first = prefs.getInt("series_local_first_day_v1", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
+        val today = java.time.LocalDate.now().toEpochDay().toInt()
+        return next.takeIf { it in 1..KiloSeries.available(first, today) }
+    }
+
+    private fun initialSeriesUi(): SeriesPlaybackUi? {
+        val ep = localSeriesNextNow() ?: return null
+        val cursor = readSeriesCursor()?.takeIf { it.episode == ep } ?: return SeriesPlaybackUi.READY
+        val story = bundledStory(ep)
+        return when {
+            cursor.key != story.key -> SeriesPlaybackUi.EDITED
+            cursor.next in 1 until story.sections.size -> SeriesPlaybackUi.RESUME
+            else -> SeriesPlaybackUi.READY
+        }
+    }
+
+    private val seriesPlayback = BundledStoryPlayback(
+        read = ::readSeriesCursor,
+        save = { checkpoint ->
+            prefs.edit().apply {
+                if (checkpoint == null) remove("series_cursor_v1") else {
+                    putString("series_cursor_v1", checkpoint.encode())
+                    if (!prefs.contains("series_local_first_day_v1"))
+                        putInt("series_local_first_day_v1", java.time.LocalDate.now().toEpochDay().toInt())
+                }
+            }.apply()
+        },
+        play = { text, locale, utteranceId ->
+            tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, utteranceId, locale) == TextToSpeech.SUCCESS
+        },
+        stopVoice = { tts?.stop() },
+        onState = { playback ->
+            val canResume = initialSeriesUi() == SeriesPlaybackUi.RESUME
+            _state.update { it.copy(seriesPlaybackUi = playback, seriesCanResume = canResume) }
+        },
+        onEpisodeDone = { episode ->
+            prefs.edit().apply {
+                putInt("series_local_next_v1", episode + 1)
+                if (!prefs.contains("series_local_first_day_v1"))
+                    putInt("series_local_first_day_v1", java.time.LocalDate.now().toEpochDay().toInt())
+            }.apply()
+            _state.update { it.copy(seriesPlaybackUi = initialSeriesUi(), seriesCanResume = false) }
+        },
+    )
+
     /** Spielt die naechste freigeschaltete Folge der Kilo-Hoerserie (eine neue Folge pro Tag). */
     override fun tellSeries() {
+        pauseSeries()
         val heard = KiloSeries.decode(prefs.getString("series_heard", null))
         val ep = seriesNextNow()
         if (ep == null) {
@@ -1819,6 +1909,30 @@ class NavController internal constructor(
         kiloClips.stop()
         if (!kiloClips.play(text)) tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, "kq-series-${System.nanoTime()}")
     }
+
+
+    override fun continueSeries(fromBeginning: Boolean) {
+        val st = _state.value
+        if (st.navigating && st.curvy || st.seriesPlaybackUi == SeriesPlaybackUi.PLAYING) return
+        val ep = localSeriesNextNow()
+        if (ep == null) {
+            val complete = prefs.getInt("series_local_next_v1", 1) > KiloSeries.EPISODES
+            val msg = app.getString(if (complete) R.string.series_done else R.string.series_wait)
+            tts?.speakLocal(msg, TextToSpeech.QUEUE_FLUSH, "kq-series-info-${System.nanoTime()}")
+            return
+        }
+        val valid = initialSeriesUi()
+        if (valid == SeriesPlaybackUi.EDITED && !fromBeginning) {
+            _state.update { it.copy(seriesPlaybackUi = SeriesPlaybackUi.EDITED, seriesCanResume = false) }
+            return
+        }
+        stopAudioGame()
+        kiloClips.stop()
+        endForeign()
+        seriesPlayback.start(bundledStory(ep), fromBeginning)
+    }
+
+    override fun pauseSeries() = seriesPlayback.pause()
 
 
     // ---------------------------------------------------------------- Reise-Hinweise: Maut/Vignette, Funkloch, Notfall
@@ -3002,6 +3116,7 @@ class NavController internal constructor(
     private fun speak(text: String) {
         if (!_state.value.settings.naviVoice) return
         diagnostic(DiagnosticEvent.NAV_VOICE_REQUESTED)
+        pauseSeries()
         kiloClips.stop() // Navigationsansagen haben Vorrang vor Kilos Aufnahmen
         if (foreignActive) endForeign()
         arbiter.navSpoken(System.currentTimeMillis())
@@ -3012,6 +3127,7 @@ class NavController internal constructor(
     /** Navigationsansage aus Bausteinen: mit aufgenommenen Clips, wenn ALLE Teile vorhanden sind, sonst als Text per Sprachausgabe. */
     private fun speakSpoken(s: Spoken) {
         if (!_state.value.settings.naviVoice) return
+        pauseSeries()
         if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots, VoiceCloudConfig.current.takeIf { FamilyVoicePolicy.allowCloud && _state.value.settings.cloudVoice && it.configured })) { speak(s.text); return }
         if (foreignActive) endForeign()
         tts?.stop()
@@ -3021,6 +3137,7 @@ class NavController internal constructor(
 
     private fun speakQuest(text: String, utteranceId: String = "kq-quest-${System.nanoTime()}") {
         if (!_state.value.settings.kiloVoice || gameActive) return
+        pauseSeries()
         // Passt der Text zu einer Aufnahme, spricht Kilo mit der aufgenommenen Stimme, sonst die Sprachausgabe
         if (kiloClips.play(text)) return
         tts?.speakLocal(text, TextToSpeech.QUEUE_ADD, utteranceId)

@@ -103,7 +103,7 @@ class KidsLookoutFlowTest {
         text(R.string.lookout_read).performClick()
         rule.runOnIdle { assertEquals(listOf(question), first.spokenTextList) }
 
-        text(R.string.lookout_pause).performScrollTo().performClick()
+        text(R.string.lookout_pause).assertIsDisplayed().performClick()
         rule.runOnIdle { assertTrue(first.isStopped && first.isShutdown) }
         text(R.string.lookout_red_things).assertDoesNotExist()
         text(R.string.lookout_read).assertDoesNotExist()

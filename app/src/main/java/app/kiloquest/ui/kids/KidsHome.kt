@@ -303,7 +303,7 @@ private fun IdleCard(state: UiState, style: KidsStyle, nav: KidsActions, onGames
         MissionHeading(R.string.kids_home_mission_waiting, style)
         KiloBubble(text, style, mood = KiloMood.THINKING, size = if (style.band == AgeBand.MINI) 140.dp else 100.dp)
         // Wenn gerade nichts zu tun ist: Angebote statt leerer Bildschirm
-        BigActionButton(stringResource(R.string.kids_tile_series), nav::tellSeries, style, modifier = Modifier.fillMaxWidth(), leading = { Text("🎧", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.PRIMARY, labelSp = 24)
+        KidsSeriesControls(state, nav, style)
         BigActionButton(stringResource(R.string.kids_tile_games), onGames, style, modifier = Modifier.fillMaxWidth(), leading = { Text("🎲", style = TextStyle(fontSize = 34.sp)) }, kind = ButtonKind.SECONDARY, labelSp = 24)
     }
 }
@@ -363,10 +363,10 @@ internal fun KidsMore(
     }
     BackHandler(section.isNotEmpty()) { goBack() }
     val mini = style.band == AgeBand.MINI
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(when (section) { "lookout" -> R.string.lookout_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
+                stringResource(when (section) { "series" -> R.string.kids_tile_series; "lookout" -> R.string.lookout_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
                 Modifier.weight(1f).asHeading(), style = kidsText(30), color = style.text,
             )
             Surface(
@@ -376,8 +376,22 @@ internal fun KidsMore(
                 Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.kids_tile_back), modifier = Modifier.size(32.dp)) }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (section == "lookout") {
+            KidsLookout(
+                style, state.navigating && state.curvy, stringResource(R.string.sickness_look_out),
+                modifier = Modifier.weight(1f), header = header,
+            )
+            return@Column
+        }
+        header()
+        val menuScroll = rememberScrollState()
+        val storyScroll = rememberScrollState()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(if (section == "series") storyScroll else menuScroll),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (section) {
+                "series" -> KidsSeriesControls(state, nav, style)
                 "album" -> {
                     Text(stringResource(R.string.kids_album, state.album.size, StickerBook.ALL.size), style = kidsText(20, androidx.compose.ui.text.font.FontWeight.Bold))
                     StickerGrid(StickerBook.ALL, state.album, size = 64.dp)
@@ -386,7 +400,6 @@ internal fun KidsMore(
                 "wildlife" -> WildlifeSection(style)
                 "sky" -> SkySection(state, style)
                 "animal_memory" -> AnimalMemorySection(style)
-                "lookout" -> KidsLookout(style, state.navigating && state.curvy, stringResource(R.string.sickness_look_out))
                 "games" -> {
                     if (state.audioGame != null) {
                         Text(stringResource(R.string.game_running), style = kidsText(22), color = style.text)
@@ -428,7 +441,9 @@ internal fun KidsMore(
                 else -> {
                     val tiles = buildList {
                         add(Triple("🏆", R.string.kids_tile_album) { section = "album" })
-                        add(Triple("🎧", R.string.kids_tile_series) { nav.tellSeries(); onClose() })
+                        add(Triple("🎧", R.string.kids_tile_series) {
+                            if (state.remote) { nav.tellSeries(); onClose() } else section = "series"
+                        })
                         add(Triple("🎲", R.string.kids_tile_games) { section = "games" })
                         add(Triple("🚗", R.string.kids_tile_plates) { section = "plates" })
                         add(Triple("🦌", R.string.kids_tile_wildlife) { section = "wildlife" })
@@ -450,7 +465,7 @@ internal fun KidsMore(
                 }
             }
         }
-        if (section != "lookout" && (!state.localDevice || state.canLeaveLocalKids)) HoldToLeave(stringResource(R.string.kids_hold_to_leave), stringResource(R.string.kids_hold_hint), style, onDone = { nav.showKids(false) })
+        if (!state.localDevice || state.canLeaveLocalKids) HoldToLeave(stringResource(R.string.kids_hold_to_leave), stringResource(R.string.kids_hold_hint), style, onDone = { nav.showKids(false) })
     }
 }
 
