@@ -455,6 +455,10 @@ class NavController internal constructor(
     private var breakPlanning = false
     private var weatherJob: Job? = null
     private var routeRequestGeneration = 0L
+    // Main thread only: searching and ordinary routing share UiState.busy.
+    private var ordinaryRouteLoading = false
+    private var pendingSearches = 0
+    private fun routeOrSearchLoading() = ordinaryRouteLoading || pendingSearches > 0
     private val usedRiddles = HashSet<String>()
     private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
@@ -562,14 +566,17 @@ class NavController internal constructor(
     fun search(query: String) {
         if (query.isBlank()) return
         scope.launch {
+            pendingSearches++
             _state.update { it.copy(busy = true, error = null) }
-            runCatching { searchPlaces(query, Locale.getDefault().language) }
+            val result = runCatching { searchPlaces(query, Locale.getDefault().language) }
+            pendingSearches--
+            result
                 .onSuccess { r ->
                     _state.update {
-                        it.copy(results = r, busy = false, error = if (r.isEmpty()) R.string.error_no_results else null)
+                        it.copy(results = r, busy = routeOrSearchLoading(), error = if (r.isEmpty()) R.string.error_no_results else null)
                     }
                 }
-                .onFailure { _state.update { it.copy(busy = false, error = R.string.error_search) } }
+                .onFailure { _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_search) } }
         }
     }
 
@@ -608,16 +615,19 @@ class NavController internal constructor(
         val generation = ++routeRequestGeneration
         val from = _state.value.position
         if (from == null) {
-            _state.update { it.copy(busy = false, error = R.string.error_no_position) }
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_position) }
             return
         }
         if (!ordinaryRouting.configured()) {
-            _state.update { it.copy(busy = false, error = R.string.error_no_server) }
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_server) }
             return
         }
         diagnostic(DiagnosticEvent.ROUTE_REQUEST)
         scope.launch {
             if (generation != routeRequestGeneration) return@launch
+            ordinaryRouteLoading = true
             _state.update { it.copy(busy = true, error = null) }
             runCatching { loadRoute(from, dest.position, emptyList(), post = ordinaryRouting.post) }.onSuccess { loaded ->
                 if (generation != routeRequestGeneration) return@launch
@@ -629,14 +639,16 @@ class NavController internal constructor(
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
                 if (adventure == null || !_state.value.navigating) newAdventure(route)
                 else questOffset += _state.value.guidance?.alongMeters ?: 0.0
-                _state.update { it.copy(route = route, busy = false, guidance = null, incidents = emptyList()) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(route = route, busy = routeOrSearchLoading(), guidance = null, incidents = emptyList()) }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
                 scope.launch { refreshWeather(announce = false) }
                 if (autoStart) startNavigation()
             }.onFailure {
                 if (generation != routeRequestGeneration) return@launch
                 diagnostic(DiagnosticEvent.ROUTE_FAILED)
-                _state.update { it.copy(busy = false, error = R.string.error_route) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_route) }
             }
         }
     }
@@ -938,11 +950,20 @@ class NavController internal constructor(
         }
     }
 
-    fun stopNavigation() {
+    fun stopNavigation() = stopNavigation(revokeOrdinaryRoute = true)
+
+    private fun stopNavigation(revokeOrdinaryRoute: Boolean) {
+        // An explicit Stop supersedes in-flight ordinary calculations even without a replacement.
+        val hadOrdinaryLoading = revokeOrdinaryRoute && ordinaryRouteLoading
+        if (revokeOrdinaryRoute) {
+            ++routeRequestGeneration
+            ordinaryRouteLoading = false
+        }
         if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
                 navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null,
+                busy = if (hadOrdinaryLoading) routeOrSearchLoading() else it.busy,
                 kidsScreen = false, incidents = emptyList(), proposal = null,
                 speedKmh = null, speedLimit = null, overspeed = false, lanes = null,
                 curvy = false, breakProposal = null, breakTarget = null, weather = null, country = null,
@@ -1002,7 +1023,8 @@ class NavController internal constructor(
             val stageMessage = onStageArrived()
             logDiary(DiaryKind.ARRIVAL, _state.value.destination?.name.orEmpty(), meters = _state.value.route?.lengthMeters ?: 0.0)
             speak(stageMessage ?: app.getString(R.string.arrived))
-            stopNavigation()
+            // A natural arrival ends this route, not a replacement the user already requested.
+            stopNavigation(revokeOrdinaryRoute = false)
             return
         }
         // Zusammengesetzte Ansage (Bausteine, ggf. aufgenommen) nur, wenn eingeschaltet; sonst der Text von Valhalla

@@ -1,6 +1,9 @@
 package app.kiloquest
 
 import android.app.Application
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.kiloquest.nav.LatLon
@@ -213,6 +216,151 @@ class OrdinaryRouteLatestRequestTest {
         awaitState { sent.size==2 && nav.state.value.navigating }
         assertEquals(intentDest,nav.state.value.route?.line?.points?.last())
         assertNull(nav.state.value.error)
+    }
+
+    @Test fun stopDiscardsLateOrdinaryAutostartSuccessWithoutReplacement() {
+        val pending = startAndHoldCoordinateIntent()
+        nav.stopNavigation()
+        assertNull(nav.state.value.route)
+        assertNull(nav.state.value.destination)
+        assertFalse(nav.state.value.navigating)
+        gate.complete(Unit)
+        awaitState { pending.isCompleted }
+        val resurrected = nav.state.value
+        val details = "navigating=${resurrected.navigating}, destination=${resurrected.destination}, " +
+            "enginePresent=${field("engine").get(nav) != null}"
+        assertNull("Stopped route must not be installed again ($details)", resurrected.route)
+        assertNull(nav.state.value.destination)
+        assertFalse(nav.state.value.navigating)
+        assertNull(field("engine").get(nav))
+        assertNull(nav.state.value.error)
+    }
+
+    @Test fun stopDiscardsLateOrdinaryAutostartErrorWithoutReplacement() {
+        failA = true
+        val pending = startAndHoldCoordinateIntent()
+        nav.stopNavigation()
+        gate.complete(Unit)
+        awaitState { pending.isCompleted }
+        assertNull(nav.state.value.route)
+        assertNull(nav.state.value.destination)
+        assertFalse(nav.state.value.navigating)
+        assertNull("A revoked calculation must not report a route error; " +
+            "isRouteCalculationError=${nav.state.value.error == R.string.error_route}", nav.state.value.error)
+        assertFalse(nav.state.value.busy)
+    }
+
+    @Test fun stopClearsPendingOrdinaryLoadingBeforeTransportReturns() {
+        val pending = startAndHoldCoordinateIntent()
+        nav.stopNavigation()
+        assertFalse(pending.isCompleted)
+        assertFalse("Stop owns transient route loading immediately", nav.state.value.busy)
+    }
+
+    @Test fun stopThenFreshExplicitManualRequestCanStillPreview() {
+        val pending = startAndHoldCoordinateIntent()
+        nav.stopNavigation()
+        val manual = select("B", manualDest)
+        awaitState { manual.isCompleted }
+        val fresh = requireNotNull(nav.state.value.route)
+        gate.complete(Unit)
+        awaitState { pending.isCompleted }
+        assertSame(fresh, nav.state.value.route)
+        assertEquals(manualDest, nav.state.value.route?.line?.points?.last())
+        assertFalse(nav.state.value.navigating)
+        assertFalse(nav.state.value.busy)
+        assertNull(nav.state.value.error)
+    }
+
+    @Test fun stopPreservesActualSearchLoadingWhileRevokingTheOrdinaryRoute() {
+        val pending = startAndHoldCoordinateIntent()
+        val owner = Thread.currentThread()
+        val mayReject = java.util.concurrent.CountDownLatch(1)
+        val enteredDeniedIo = java.util.concurrent.CountDownLatch(1)
+        // Keep the actual search suspended at the normal IO permission boundary.
+        // The predicate never authorizes traffic, and is restored even on assertion failure.
+        AppNetwork.configure {
+            if (Thread.currentThread() !== owner) {
+                enteredDeniedIo.countDown()
+                check(mayReject.await(20, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            false
+        }
+        try {
+            val search = requestJob { nav.search("synthetic local search") }
+            awaitState { enteredDeniedIo.count == 0L }
+            assertFalse(search.isCompleted)
+            nav.stopNavigation()
+            assertTrue("Unrelated destination search owns loading", nav.state.value.busy)
+            assertFalse(nav.state.value.navigating)
+            assertFalse(pending.isCompleted)
+            mayReject.countDown()
+            awaitState { search.isCompleted && !nav.state.value.busy && nav.state.value.error == R.string.error_search }
+            gate.complete(Unit)
+            awaitState { pending.isCompleted }
+            assertNull(nav.state.value.route)
+            assertFalse(nav.state.value.navigating)
+            assertEquals("Late ordinary response cannot replace the search result state",
+                R.string.error_search, nav.state.value.error)
+        } finally {
+            mayReject.countDown()
+            AppNetwork.configure { false }
+        }
+    }
+
+    @Test fun naturalArrivalPreservesDeliberateManualReplacementAlreadyInFlight() {
+        val first = select("A", manualDest)
+        awaitState { first.isCompleted }
+        val installedA = requireNotNull(nav.state.value.route)
+        assertEquals(manualDest, installedA.line.points.last())
+        nav.startNavigation()
+        assertTrue(nav.state.value.navigating)
+        sent.clear()
+        holdA = true
+        val pendingB = select("B", intentDest)
+        awaitState { sent.size == 1 && nav.state.value.busy }
+        assertSame(installedA, nav.state.value.route)
+        val owner = Thread.currentThread()
+        AppNetwork.configure { Thread.currentThread() === owner }
+        try {
+            val listener = field("listener").get(nav) as LocationListener
+            for (point in listOf(from, manualDest)) {
+                listener.onLocationChanged(Location(LocationManager.GPS_PROVIDER).apply {
+                    latitude = point.lat
+                    longitude = point.lon
+                    accuracy = 8f
+                    speed = 3f
+                    elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+                })
+            }
+            assertFalse("Original guidance ends on genuine arrival", nav.state.value.navigating)
+            assertNull(nav.state.value.route)
+            assertTrue("Deliberate replacement is still loading", nav.state.value.busy)
+        } finally {
+            AppNetwork.configure { false }
+        }
+        gate.complete(Unit)
+        awaitState { pendingB.isCompleted }
+        val previewB = requireNotNull(nav.state.value.route)
+        assertEquals(intentDest, previewB.line.points.last())
+        assertFalse(nav.state.value.navigating)
+        assertFalse(nav.state.value.busy)
+        assertNull(nav.state.value.error)
+    }
+
+    private fun startAndHoldCoordinateIntent(): Job {
+        val initial = select("already navigating", manualDest)
+        awaitState { initial.isCompleted }
+        nav.startNavigation()
+        assertTrue(nav.state.value.navigating)
+        sent.clear()
+        holdA = true
+        val pending = requestJob {
+            nav.handleIntent(NavIntents.ACTION_NAVIGATE_AUTO,
+                "geo:${intentDest.lat},${intentDest.lon}?intent=navigation")
+        }
+        awaitState { sent.size == 1 && nav.state.value.busy }
+        return pending
     }
 
     private fun select(name:String, point:LatLon) = requestJob { nav.selectPlace(Place(name,point)) }
