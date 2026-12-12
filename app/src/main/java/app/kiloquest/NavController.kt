@@ -55,6 +55,7 @@ import app.kiloquest.game.StickerBook
 import app.kiloquest.nav.SpeechArbiter
 import kotlin.random.Random
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import app.kiloquest.nav.AnnouncementPlanner
 import app.kiloquest.nav.VoicePack
 import app.kiloquest.nav.Spoken
@@ -358,6 +359,7 @@ data class UiState(
     val storyCard: StoryCard? = null,
     /** Gespeicherte Offline-Pakete (Routen, die ohne Netz navigierbar sind). */
     val packs: List<OfflinePackMeta> = emptyList(),
+    val packAliases: Map<String, String> = emptyMap(),
     val offlineMapRevision: Long = 0,
     val planOpenId: String? = null,
     val planResult: PlanResult? = null,
@@ -504,7 +506,7 @@ class NavController internal constructor(
             voiceMode = prefs.getBoolean("voice_mode", false),
             voiceAvailable = VoiceAnswers.isAvailable(app),
             carSimpleMap = prefs.getBoolean("car_simple_map", false),
-        ),
+        ).let { it.copy(packAliases = packStore.names(it.packs)) },
     )
     val state: StateFlow<UiState> = _state
 
@@ -2796,7 +2798,27 @@ class NavController internal constructor(
     private var offlineToilets: List<ToiletStop> = emptyList()
     private var currentLanes: List<LaneGuidance> = emptyList()
 
-    fun refreshPacks() = _state.update { it.copy(packs = packStore.list()) }
+    fun refreshPacks() {
+        val packs = packStore.list()
+        val aliases = packStore.names(packs)
+        _state.update { it.copy(packs = packs, packAliases = aliases) }
+    }
+
+    internal suspend fun renameOfflinePack(id: String, raw: String): Boolean {
+        if (_state.value.navigating) return false
+        val name = normalizedPackName(raw) ?: return false
+        // Keep disk and the in-memory title in sync if the editor leaves composition during Save.
+        return withContext(NonCancellable) {
+            val saved = withContext(Dispatchers.IO) { packStore.rename(id, name) }
+            if (saved) {
+                _state.update { current ->
+                    if (current.packs.none { it.id == id }) current
+                    else current.copy(packAliases = current.packAliases + (id to name))
+                }
+            }
+            saved
+        }
+    }
 
     /** Speichert die aktuelle Route als Offline-Paket: Karte, Route, Tempolimits, Laender, Halte am Weg, Spuren und Aufgaben. */
     fun downloadPackage() {

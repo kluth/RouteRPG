@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_alias_original">Ziel: %1$s · Gespeichert am %2$s</string>
+    <string name="pack_alias_duplicate">Ziel: %1$s · Gespeichert am %2$s · ID %3$s</string>
+    <string name="pack_alias_change">Paket umbenennen</string>
+    <string name="pack_alias_name">Paketname (bis zu 80 Zeichen)</string>
+    <string name="pack_alias_save">Namen speichern</string>
+    <string name="pack_alias_cancel">Abbrechen</string>
+    <string name="pack_alias_save_failed">Name konnte nicht gespeichert werden. Der bisherige Name bleibt erhalten.</string>
+</resources>

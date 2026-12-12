@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.res.pluralStringResource
@@ -241,13 +245,29 @@ fun TripScreen(state: UiState, nav: NavController) {
             state.packs.forEach { p ->
                 Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(p.name, style = MaterialTheme.typography.titleSmall)
+                        val displayName = state.packAliases[p.id] ?: p.name
+                        val duplicate = state.packs.any {
+                            it.id != p.id && (state.packAliases[it.id] ?: it.name) == displayName &&
+                                it.destinationName == p.destinationName && it.createdDay == p.createdDay
+                        }
+                        val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+                        val savedDay = java.time.LocalDate.ofEpochDay(p.createdDay.toLong()).format(
+                            java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT)
+                                .withLocale(locale),
+                        )
+                        Text(displayName, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (duplicate) stringResource(R.string.pack_alias_duplicate, p.destinationName, savedDay, p.id)
+                            else stringResource(R.string.pack_alias_original, p.destinationName, savedDay),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         Text(
                             stringResource(R.string.packs_info, stringResource(R.string.unit_km, p.lengthMeters / 1000.0), p.mapMb, p.quests, p.toilets),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         if (!state.navigating) {
                             SavedPackReadiness(p, state.offlineMapRevision) { nav.checkSavedPack(it) }
+                            SavedPackRename(p.id, displayName, nav::renameOfflinePack)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Button(onClick = { nav.loadPack(p.id) }) { Text(stringResource(R.string.packs_navigate)) }
@@ -528,4 +548,54 @@ private fun TripOverviewCard(state: UiState, nav: NavController) {
             }
         }
     }
+}
+
+@Composable
+private fun SavedPackRename(id: String, currentName: String, rename: suspend (String, String) -> Boolean) {
+    var editing by remember(id) { mutableStateOf(false) }
+    var writing by remember(id) { mutableStateOf(false) }
+    var failed by remember(id) { mutableStateOf(false) }
+    var draft by remember(id) { mutableStateOf("") }
+    val screen = rememberCoroutineScope()
+    if (!editing) {
+        TextButton(
+            onClick = { draft = currentName; failed = false; editing = true },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text(stringResource(R.string.pack_alias_change)) }
+        return
+    }
+
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it; failed = false },
+        enabled = !writing,
+        label = { Text(stringResource(R.string.pack_alias_name)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (failed) Text(
+        stringResource(R.string.pack_alias_save_failed),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
+    OutlinedButton(
+        onClick = {
+            writing = true
+            screen.launch {
+                try {
+                    failed = !rename(id, draft)
+                    if (!failed) editing = false
+                } finally {
+                    writing = false
+                }
+            }
+        },
+        enabled = !writing && normalizedPackName(draft) != null,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.pack_alias_save)) }
+    TextButton(
+        onClick = { editing = false },
+        enabled = !writing,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.pack_alias_cancel)) }
 }
