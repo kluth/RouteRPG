@@ -87,6 +87,7 @@ import app.kiloquest.nav.PackItem
 import app.kiloquest.nav.PlanPlace
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
+import app.kiloquest.nav.OfflinePack
 import app.kiloquest.nav.OfflinePackMeta
 import app.kiloquest.nav.OfflinePackCodec
 import app.kiloquest.nav.VoiceCommands
@@ -390,7 +391,22 @@ private const val SPEED_WINDOW_METERS = 25_000.0
 private const val SPEED_PREFETCH_METERS = 5_000.0
 
 /** Gemeinsamer Navigationszustand fuer Handy-UI und Android-Auto (lebt im Application-Prozess). */
-class NavController(private val app: Application) : KidsActions {
+/** Dependencies of initial route loading and online intent admission. */
+internal class OrdinaryRoutingAccess(
+    val configured: () -> Boolean,
+    val onlineAllowed: () -> Boolean,
+    val post: suspend (String) -> String,
+)
+
+class NavController internal constructor(
+    private val app: Application,
+    private val ordinaryRouting: OrdinaryRoutingAccess,
+) : KidsActions {
+    constructor(app: Application) : this(
+        app,
+        OrdinaryRoutingAccess({ ServerConfig.configured }, { AppNetwork.allowed }, ::fetchRoute),
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("kq", Context.MODE_PRIVATE)
     private val generator = QuestGenerator(QuestCatalog.default)
@@ -439,7 +455,11 @@ class NavController(private val app: Application) : KidsActions {
     private var breakPlanner = BreakPlanner(intervalMs = 75 * 60_000L)
     private var breakPlanning = false
     private var weatherJob: Job? = null
-    private var autoStartAfterRoute = false
+    private var routeRequestGeneration = 0L
+    // Main thread only: searching and ordinary routing share UiState.busy.
+    private var ordinaryRouteLoading = false
+    private var pendingSearches = 0
+    private fun routeOrSearchLoading() = ordinaryRouteLoading || pendingSearches > 0
     private val usedRiddles = HashSet<String>()
     private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
@@ -547,14 +567,17 @@ class NavController(private val app: Application) : KidsActions {
     fun search(query: String) {
         if (query.isBlank()) return
         scope.launch {
+            pendingSearches++
             _state.update { it.copy(busy = true, error = null) }
-            runCatching { searchPlaces(query, Locale.getDefault().language) }
+            val result = runCatching { searchPlaces(query, Locale.getDefault().language) }
+            pendingSearches--
+            result
                 .onSuccess { r ->
                     _state.update {
-                        it.copy(results = r, busy = false, error = if (r.isEmpty()) R.string.error_no_results else null)
+                        it.copy(results = r, busy = routeOrSearchLoading(), error = if (r.isEmpty()) R.string.error_no_results else null)
                     }
                 }
-                .onFailure { _state.update { it.copy(busy = false, error = R.string.error_search) } }
+                .onFailure { _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_search) } }
         }
     }
 
@@ -587,21 +610,28 @@ class NavController(private val app: Application) : KidsActions {
 
     fun clearResults() = _state.update { it.copy(results = emptyList(), error = null) }
 
-    private fun calculateRoute() {
+    private fun calculateRoute(autoStart: Boolean = false) {
         val dest = _state.value.destination ?: return
+        // Destination equality is not enough: A -> B -> A still has three different requests.
+        val generation = ++routeRequestGeneration
         val from = _state.value.position
         if (from == null) {
-            _state.update { it.copy(error = R.string.error_no_position) }
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_position) }
             return
         }
-        if (!ServerConfig.configured) {
-            _state.update { it.copy(error = R.string.error_no_server) }
+        if (!ordinaryRouting.configured()) {
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_server) }
             return
         }
         diagnostic(DiagnosticEvent.ROUTE_REQUEST)
         scope.launch {
+            if (generation != routeRequestGeneration) return@launch
+            ordinaryRouteLoading = true
             _state.update { it.copy(busy = true, error = null) }
-            runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
+            runCatching { loadRoute(from, dest.position, emptyList(), post = ordinaryRouting.post) }.onSuccess { loaded ->
+                if (generation != routeRequestGeneration) return@launch
                 val route = loaded.route
                 diagnostic(DiagnosticEvent.ROUTE_READY)
                 if (BuildConfig.PRIVATE_DIAGNOSTICS)
@@ -610,32 +640,36 @@ class NavController(private val app: Application) : KidsActions {
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
                 if (adventure == null || !_state.value.navigating) newAdventure(route)
                 else questOffset += _state.value.guidance?.alongMeters ?: 0.0
-                _state.update { it.copy(route = route, busy = false, guidance = null, incidents = emptyList()) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(route = route, busy = routeOrSearchLoading(), guidance = null, incidents = emptyList()) }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
                 scope.launch { refreshWeather(announce = false) }
-                if (autoStartAfterRoute) { autoStartAfterRoute = false; startNavigation() }
+                if (autoStart) startNavigation()
             }.onFailure {
+                if (generation != routeRequestGeneration) return@launch
                 diagnostic(DiagnosticEvent.ROUTE_FAILED)
-                autoStartAfterRoute = false
-                _state.update { it.copy(busy = false, error = R.string.error_route) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_route) }
             }
         }
     }
 
     /** Route plus Spurinformation (zweite Anfrage im OSRM-Format; Spuren sind optional). */
-    private suspend fun loadRoute(from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null): LoadedRoute {
+    private suspend fun loadRoute(from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null,
+        post: suspend (String) -> String = ::fetchRoute,
+    ): LoadedRoute {
         val lang = Locale.getDefault().toLanguageTag()
         val avoid = routeAvoid()
         if (via != null) {
             // Mehrpunkt-Route mit Zwischenstopp: Etappen zu einer Route zusammensetzen (Ziel bleibt das urspruengliche)
             val locs = listOf(from, via, to)
-            val merged = RouteMerge.merge(ValhallaApi.parseLegRoutes(fetchRoute(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, avoid = avoid))), app.getString(R.string.stopover_waypoint))
-            val lanes = runCatching { LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), merged.route) }.getOrDefault(emptyList())
+            val merged = RouteMerge.merge(ValhallaApi.parseLegRoutes(post(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, avoid = avoid))), app.getString(R.string.stopover_waypoint))
+            val lanes = runCatching { LaneParser.parseOsrm(post(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), merged.route) }.getOrDefault(emptyList())
             return LoadedRoute(merged.route, lanes, merged.waypointsAlong)
         }
-        val route = ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
+        val route = ValhallaApi.parseRoute(post(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
         val lanes = runCatching {
-            LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
+            LaneParser.parseOsrm(post(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
         }.getOrDefault(emptyList())
         return LoadedRoute(route, lanes)
     }
@@ -917,11 +951,20 @@ class NavController(private val app: Application) : KidsActions {
         }
     }
 
-    fun stopNavigation() {
+    fun stopNavigation() = stopNavigation(revokeOrdinaryRoute = true)
+
+    private fun stopNavigation(revokeOrdinaryRoute: Boolean) {
+        // An explicit Stop supersedes in-flight ordinary calculations even without a replacement.
+        val hadOrdinaryLoading = revokeOrdinaryRoute && ordinaryRouteLoading
+        if (revokeOrdinaryRoute) {
+            ++routeRequestGeneration
+            ordinaryRouteLoading = false
+        }
         if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
                 navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null,
+                busy = if (hadOrdinaryLoading) routeOrSearchLoading() else it.busy,
                 kidsScreen = false, incidents = emptyList(), proposal = null,
                 speedKmh = null, speedLimit = null, overspeed = false, lanes = null,
                 curvy = false, breakProposal = null, breakTarget = null, weather = null, country = null,
@@ -981,7 +1024,8 @@ class NavController(private val app: Application) : KidsActions {
             val stageMessage = onStageArrived()
             logDiary(DiaryKind.ARRIVAL, _state.value.destination?.name.orEmpty(), meters = _state.value.route?.lengthMeters ?: 0.0)
             speak(stageMessage ?: app.getString(R.string.arrived))
-            stopNavigation()
+            // A natural arrival ends this route, not a replacement the user already requested.
+            stopNavigation(revokeOrdinaryRoute = false)
             return
         }
         // Zusammengesetzte Ansage (Bausteine, ggf. aufgenommen) nur, wenn eingeschaltet; sonst der Text von Valhalla
@@ -1416,7 +1460,7 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Einstiegspunkt fuer Intents von Gemini/Assistant (`geo:`, `geo.action:`, `google.navigation:`) und `kiloquest://cmd/...`. */
     fun handleIntent(action: String?, uri: String?) {
-        if (!AppNetwork.allowed) return
+        if (!ordinaryRouting.onlineAllowed()) return
         val intent = NavIntents.parse(action, uri) ?: return
         when (intent) {
             is NavIntent.Navigate -> navigateByIntent(intent)
@@ -1438,8 +1482,7 @@ class NavController(private val app: Application) : KidsActions {
                 ?: i.query?.let { q -> runCatching { searchPlaces(q, Locale.getDefault().language).firstOrNull() }.getOrNull() }
             if (place == null) { say(app.getString(R.string.intent_not_found)); return@launch }
             _state.update { it.copy(destination = place, results = emptyList(), error = null) }
-            if (i.kind == "navigation") autoStartAfterRoute = true
-            calculateRoute()
+            calculateRoute(autoStart = i.kind == "navigation")
             say(app.getString(if (i.kind == "navigation") R.string.intent_navigating_to else R.string.intent_route_to, place.name))
         }
     }
@@ -2346,9 +2389,8 @@ class NavController(private val app: Application) : KidsActions {
     fun startStage(stage: Int) {
         val t = _state.value.trip ?: return
         val stop = t.stops.getOrNull(stage) ?: return
-        autoStartAfterRoute = true
         _state.update { it.copy(destination = stop, results = emptyList(), tripScreen = false, plansScreen = false, kidsScreen = false) }
-        calculateRoute()
+        calculateRoute(autoStart = true)
     }
 
     /** Beim Ankommen am Etappenziel: Punkte der Etappe merken, naechste Etappe freigeben. Gibt den Ansagetext zurueck. */
@@ -2683,22 +2725,53 @@ class NavController(private val app: Application) : KidsActions {
         return out
     }
 
+    private data class OpenedPack(
+        val pack: OfflinePack,
+        val loaded: LoadedRoute,
+        val speed: SpeedProfile,
+        val countries: CountryTimeline?,
+        val toilets: List<ToiletStop>,
+        val quests: List<Quest>,
+    )
+
+    private var packLoadGeneration = 0L
+
     /** Laedt ein gespeichertes Paket ohne Netz: Route, Tempolimits, Laender, Halte, Spuren und Aufgaben. */
     fun loadPack(id: String) {
+        val generation = ++packLoadGeneration
+        val before = _state.value
+        fun isCurrent(): Boolean {
+            val current = _state.value
+            return generation == packLoadGeneration && current.route === before.route &&
+                current.destination == before.destination && current.navigating == before.navigating
+        }
         scope.launch {
-            val p = withContext(Dispatchers.IO) { packStore.load(id) }
-            if (p == null) {
+            if (!isCurrent()) return@launch
+            val opened = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pack = packStore.load(id) ?: return@withContext null
+                    OpenedPack(
+                        pack,
+                        LoadedRoute(OfflinePackCodec.route(pack), OfflinePackCodec.lanes(pack)),
+                        OfflinePackCodec.speedProfile(pack), OfflinePackCodec.countryTimeline(pack),
+                        OfflinePackCodec.toilets(pack), pack.quests.mapNotNull(PackQuests::fromPack),
+                    )
+                }.getOrNull()
+            }
+            if (!isCurrent()) return@launch
+            if (opened == null) {
                 diagnostic(DiagnosticEvent.PACK_MISSING)
                 _state.update { it.copy(error = R.string.pack_load_failed) }
                 return@launch
             }
-            val route = OfflinePackCodec.route(p)
+            val p = opened.pack
+            val route = opened.loaded.route
             diagnostic(DiagnosticEvent.PACK_OPENED)
-            installRoute(LoadedRoute(route, OfflinePackCodec.lanes(p)))
-            speedProfile = OfflinePackCodec.speedProfile(p)
-            countryTimeline = OfflinePackCodec.countryTimeline(p)
-            offlineToilets = OfflinePackCodec.toilets(p)
-            adoptQuests(p.quests.mapNotNull(PackQuests::fromPack))
+            installRoute(opened.loaded)
+            speedProfile = opened.speed
+            countryTimeline = opened.countries
+            offlineToilets = opened.toilets
+            adoptQuests(opened.quests)
             _state.update {
                 it.copy(
                     destination = Place(p.destinationName, route.line.points.last()), route = route, guidance = null, incidents = emptyList(),
