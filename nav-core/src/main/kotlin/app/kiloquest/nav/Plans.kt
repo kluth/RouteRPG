@@ -33,6 +33,8 @@ import kotlinx.serialization.json.Json
     /** Manually arranged built-in checklist IDs; filtered/seasonal rows keep their saved positions. */
     val packingOrder: List<String> = emptyList(),
     val packingBags: List<PackingBag> = emptyList(),
+    /** Local next action for a packing item, independent of bag assignment and templates. */
+    val packingToBuy: List<String> = emptyList(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */
@@ -40,5 +42,12 @@ object PlanStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     fun encode(trips: List<PlannedTrip>): String = json.encodeToString(trips)
     fun decode(text: String?): List<PlannedTrip> =
-        if (text.isNullOrBlank()) emptyList() else runCatching { json.decodeFromString<List<PlannedTrip>>(text) }.getOrDefault(emptyList())
+        if (text.isNullOrBlank()) emptyList() else runCatching {
+            json.decodeFromString<List<PlannedTrip>>(text).map { trip ->
+                val valid = PackItem.entries.map { it.name }.toSet()
+                val toBuy = trip.packingToBuy.filter { it in valid }.distinct()
+                if (toBuy.isEmpty() && trip.packingToBuy.isEmpty()) trip
+                else trip.copy(packingToBuy = toBuy, packed = trip.packed.filterNot { it in toBuy })
+            }
+        }.getOrDefault(emptyList())
 }

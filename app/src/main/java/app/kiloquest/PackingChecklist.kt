@@ -5,7 +5,7 @@ import app.kiloquest.nav.PackItem
 
 internal const val MAX_PACKING_PINS = 4
 
-internal enum class PackingFilter { ALL, OPEN, PACKED }
+internal enum class PackingFilter { ALL, OPEN, PACKED, TO_BUY }
 
 internal data class PackingSections(val pinned: List<PackItem>, val grouped: Map<PackCategory, List<PackItem>>)
 
@@ -51,11 +51,16 @@ internal fun movePackingOrder(
 }
 
 /** UI projection of the current trip's suggested items; saved packing data stays unchanged. */
-internal class PackingChecklist(available: List<PackItem>, packedNames: List<String>, savedOrder: List<String> = emptyList()) {
+internal class PackingChecklist(
+    available: List<PackItem>, packedNames: List<String>, savedOrder: List<String> = emptyList(),
+    toBuyNames: List<String> = emptyList(),
+) {
     private val byName = available.associateBy { it.name }
     private val items = packingOrderIds(available, savedOrder).mapNotNull(byName::get)
-    private val packed = packedNames.toSet()
+    private val toBuy = toBuyNames.toSet()
+    private val packed = packedNames.toSet() - toBuy
     private val unpacked = items.filterNot(::isPacked)
+    private val open = unpacked.filterNot(::needsPurchase)
     private val itemsByCategory = items.groupBy { it.category }
 
     val totalCount: Int get() = items.size
@@ -64,11 +69,13 @@ internal class PackingChecklist(available: List<PackItem>, packedNames: List<Str
     val progress: Float get() = if (totalCount == 0) 0f else packedCount.toFloat() / totalCount
 
     fun isPacked(item: PackItem): Boolean = item.name in packed
+    fun needsPurchase(item: PackItem): Boolean = item.name in toBuy
 
     fun visibleItems(filter: PackingFilter): List<PackItem> = when (filter) {
         PackingFilter.ALL -> items
-        PackingFilter.OPEN -> unpacked
+        PackingFilter.OPEN -> open
         PackingFilter.PACKED -> items.filter(::isPacked)
+        PackingFilter.TO_BUY -> items.filter(::needsPurchase)
     }
 
     fun sections(filter: PackingFilter, pinNames: List<String>, scope: Set<String>? = null): PackingSections {
@@ -86,8 +93,8 @@ internal class PackingChecklist(available: List<PackItem>, packedNames: List<Str
 
     /** Unchecked labels in the same category order as the visible checklist. */
     fun openItemsText(labelFor: (PackItem) -> String): String? {
-        if (unpacked.isEmpty()) return null
-        val byCategory = unpacked.groupBy { it.category }
+        if (open.isEmpty()) return null
+        val byCategory = open.groupBy { it.category }
         return PackCategory.entries
             .flatMap { byCategory[it].orEmpty() }
             .joinToString(separator = "\n", transform = labelFor)

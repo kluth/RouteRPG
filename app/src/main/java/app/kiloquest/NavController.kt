@@ -2314,22 +2314,41 @@ class NavController internal constructor(
         savePlans(_state.value.plans.map { if (it.id == id) transform(it) else it })
     }
 
+    private var packingUndoOwner: PackingUndo? = null
+
     internal fun togglePacked(planId: String, item: PackItem, wasPacked: Boolean): PackingUndo? {
         val state = _state.value
         if (state.planOpenId != planId) return null
         val plan = state.plans.firstOrNull { it.id == planId } ?: return null
-        if ((item.name in plan.packed) != wasPacked) return null
+        if (item.name in plan.packingToBuy || (item.name in plan.packed) != wasPacked) return null
         val undo = PackingUndo.capture(planId, item, plan.packed)
+        packingUndoOwner = undo
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = undo.after) else it })
         return undo
     }
 
     internal fun undoPacked(planId: String, undo: PackingUndo) {
         val state = _state.value
-        if (state.planOpenId != planId) return
+        if (state.planOpenId != planId || packingUndoOwner !== undo) return
         val plan = state.plans.firstOrNull { it.id == planId } ?: return
         val restored = undo.restoreIfCurrent(planId, plan.packed) ?: return
+        if (restored.any { it in plan.packingToBuy }) return
+        packingUndoOwner = null
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
+    }
+
+    /** Only an explicit edit of an existing open item in the currently selected trip. */
+    internal fun setPackingPurchase(planId: String, item: PackItem, needsPurchase: Boolean): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        if (item !in planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL) ||
+            item.name in plan.packed || (item.name in plan.packingToBuy) == needsPurchase
+        ) return false
+        val next = if (needsPurchase) plan.packingToBuy + item.name else plan.packingToBuy - item.name
+        packingUndoOwner = null
+        savePlans(state.plans.map { if (it.id == planId) it.copy(packingToBuy = next) else it })
+        return true
     }
 
     /** Commit only a current, explicit edit; never change packed bits or another plan. */
