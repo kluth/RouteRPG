@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +83,14 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
     // Einstellung "Ruhige Ansicht" dieses Geraets (in Tests ohne App-Klasse: aus)
     val own = (ctx.applicationContext as? KiloQuestApp)?.nav?.state?.collectAsState()?.value
     val style = rememberKidsStyle(state.ageBand)
-    val reduced = rememberReducedMotion(own?.settings?.calmView == true, state.navigating && state.curvy)
+    val calm = state.navigating && state.curvy
+    val reduced = rememberReducedMotion(own?.settings?.calmView == true, calm)
+    // Keep the current quest's mute decision while More/Games replaces KidsMain.
+    // Changing only calm or reopening the card must not turn it into a new announcement.
+    var quietQuest by remember(state.quest) { mutableStateOf(false) }
+    if (calm && state.remote && state.ageBand == AgeBand.MINI && state.quest != null) {
+        SideEffect { quietQuest = true }
+    }
     var menuEntry by rememberSaveable { mutableStateOf("") }
     BackHandler(menuEntry.isNotEmpty()) { menuEntry = "" }
     CompositionLocalProvider(LocalReducedMotion provides reduced) {
@@ -97,6 +105,7 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
                 KidsMain(
                     state, nav, style, onOpenMap, onPickAvatar,
                     onMore = { menuEntry = "more" }, onGames = { menuEntry = "games" },
+                    allowQuestAutoRead = !calm && !quietQuest,
                 )
             }
         }
@@ -107,6 +116,7 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
 private fun KidsMain(
     state: UiState, nav: KidsActions, style: KidsStyle, onOpenMap: () -> Unit,
     onPickAvatar: () -> Unit, onMore: () -> Unit, onGames: () -> Unit,
+    allowQuestAutoRead: Boolean,
 ) {
     val ctx = LocalContext.current
     val win = rememberWindowInfo()
@@ -118,7 +128,10 @@ private fun KidsMain(
 
     // Die Kleinsten auf ihrem eigenen Geraet: Kilo liest jede neue Aufgabe von allein vor (auf dem Hauptgeraet spricht die Navigation selbst)
     LaunchedEffect(q) {
-        if (q != null && state.remote && mini) { val t = ctx.questSpeech(q, withOptions = true); if (!nav.speakAloud(t)) speak(t) }
+        if (q != null && state.remote && mini && allowQuestAutoRead) {
+            val t = ctx.questSpeech(q, withOptions = true)
+            if (!nav.speakAloud(t)) speak(t)
+        }
     }
     val lookOut = stringResource(R.string.sickness_look_out)
     LaunchedEffect(calm) { if (calm && state.remote) { delay(600); if (!nav.speakAloud(lookOut)) speak(lookOut) } }
