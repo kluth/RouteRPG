@@ -205,6 +205,14 @@ def main():
         raise SystemExit("Refusing non-designated emulator")
     if shell("getprop","ro.build.version.sdk").strip() != "36":
         raise SystemExit("Refusing wrong Android SDK")
+    # Simulate physical unplugging only on the already-verified disposable AVD.
+    # Do not dismiss a lock, change onboarding, or sign into anything.
+    call("emu","power","ac","off")
+    call("emu","power","status","discharging")
+    battery=shell("dumpsys","battery")
+    if not re.search(r"^\s*AC powered: false\s*$",battery,re.M):
+        raise Unknown("virtual_ac_disconnect_not_verified")
+    print("WEAR_VIRTUAL_AC_DISCONNECTED verified",flush=True)
     key("KEYCODE_WAKEUP")
     # Independent package smoke, never a watch-face shortcut success.
     start=shell("am","start","-W","-n",PLANNER)
@@ -220,7 +228,16 @@ def main():
     if not stage("NEUTRAL_COLD",lambda: (assign("Kilo Quest: Shortcut","Date"),
                                          activate("Kilo",PLANNER,cold=True))):
         return
-    tap(nodes(),["Start break","Pause starten"])
+    control=["Start break","Pause starten"]
+    for _ in range(3):
+        observed=nodes()
+        if found(observed,control):
+            tap(observed,control)
+            break
+        expect(PLANNER)
+        scroll()
+    else:
+        raise Unknown("start_break_control_not_visible")
     before=prefs()
     if before.get("break") != "true" or int(before.get("end") or 0) <= 0 or not before.get("reminder_owner"):
         result["TIMER_UNCHANGED"]=("NOT_RUN","active_timer_not_verified")
