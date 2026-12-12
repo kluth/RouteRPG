@@ -169,7 +169,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stack.addView(oneOffBreakOptions, row(0));
         extendBreak = button(R.string.extend_break, true, this::extend);
         stop = button(R.string.stop_timer, false, () -> {
-            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
+            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT)
+                .remove(PauseReminder.OWNER).apply();
             PauseReminder.schedule(this);
             refresh();
         });
@@ -482,6 +483,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         state.edit().putBoolean(PauseReminder.BREAK, isBreak)
             .putLong(STARTED_AT, now)
             .putLong(PauseReminder.END, deadline)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner())
             .apply();
         PauseReminder.schedule(this);
         refresh();
@@ -497,7 +499,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         long end = state.getLong(PauseReminder.END, 0);
         long startedAt = state.getLong(STARTED_AT, 0);
         if (!canExtend(end, startedAt, now, state.getBoolean(PauseReminder.BREAK, false))) return;
-        state.edit().putLong(PauseReminder.END, end + EXTEND_MS).apply();
+        state.edit().putLong(PauseReminder.END, end + EXTEND_MS)
+            .putString(PauseReminder.OWNER, PauseReminder.newOwner()).apply();
         PauseReminder.schedule(this);
         refresh();
     }
