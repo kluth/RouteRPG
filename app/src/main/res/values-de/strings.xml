@@ -610,6 +610,16 @@
     <string name="kids_countdown_today">Heute fahren wir nach %1$s!</string>
     <plurals name="kids_countdown"><item quantity="one">Nur noch %1$d Mal schlafen bis %2$s!</item><item quantity="other">Noch %1$d Tage bis %2$s!</item></plurals>
     <string name="plan_note">Notiz (Buchungsnummer, Adresse, Telefon)</string>
+    <string name="pack_order_action">Packliste sortieren</string>
+    <string name="pack_order_title">Reihenfolge der Packliste</string>
+    <string name="pack_order_hint">Verschiebe Dinge innerhalb ihrer Kategorie. Hier siehst du auch eingepackte Dinge. Angeheftetes bleibt außerhalb dieses Fensters oben.</string>
+    <string name="pack_order_up_arrow">↑</string>
+    <string name="pack_order_down_arrow">↓</string>
+    <string name="pack_order_up">%1$s nach oben verschieben</string>
+    <string name="pack_order_down">%1$s nach unten verschieben</string>
+    <string name="pack_order_save">Reihenfolge speichern</string>
+    <string name="pack_order_cancel">Abbrechen</string>
+    <string name="pack_order_stale">Die Packliste hat sich geändert. Schließe das Fenster und versuche es erneut.</string>
     <string name="pack_pins_action">Wichtiges anheften</string>
     <string name="pack_pins_title">Angeheftet</string>
     <string name="pack_pins_hint">Wähle bis zu %1$d Dinge für den Anfang der Liste. Anheften hakt nichts ab.</string>

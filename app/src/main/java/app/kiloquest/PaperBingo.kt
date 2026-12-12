@@ -30,7 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -195,28 +200,38 @@ internal fun PaperBingoEntry(
         val sheet = remember(snapshot, context, locale) { paperBingoSheet(context, locale, snapshot) }
         AlertDialog(
             onDismissRequest = { card = null },
-            title = { Text(sheet.title) },
+            title = { Text(sheet.title, modifier = Modifier.semantics { heading() }) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(sheet.instructions)
                     Surface(color = androidx.compose.ui.graphics.Color.White, contentColor = androidx.compose.ui.graphics.Color.Black) {
-                        Column {
-                            for (row in sheet.cells.chunked(3)) Row(Modifier.fillMaxWidth()) {
-                                row.forEach { cell ->
-                                    Column(
-                                        Modifier.weight(1f).border(1.dp, androidx.compose.ui.graphics.Color.Black).padding(4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(cell.code, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                                        Text(cell.country, textAlign = TextAlign.Center)
-                                        Spacer(Modifier.padding(top = 6.dp).size(18.dp)
-                                            .border(1.dp, androidx.compose.ui.graphics.Color.Black))
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            // This is a readable screen preview, not the fixed 3×3 page sent to print.
+                            val columns = if (maxWidth / LocalDensity.current.fontScale < 225.dp) 1 else 3
+                            Column {
+                                for (row in sheet.cells.chunked(columns)) Row(Modifier.fillMaxWidth()) {
+                                    row.forEach { cell ->
+                                        Column(
+                                            Modifier.weight(1f)
+                                                .border(1.dp, androidx.compose.ui.graphics.Color.Black)
+                                                .padding(4.dp)
+                                                .semantics(mergeDescendants = true) {},
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(cell.code, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                            Text(cell.country, textAlign = TextAlign.Center)
+                                            Spacer(Modifier.padding(top = 6.dp).size(18.dp)
+                                                .border(1.dp, androidx.compose.ui.graphics.Color.Black))
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if (failed) Text(stringResource(R.string.paper_bingo_unavailable))
+                    if (failed) Text(
+                        stringResource(R.string.paper_bingo_unavailable),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = {

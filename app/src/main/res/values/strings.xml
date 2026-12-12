@@ -610,6 +610,16 @@
     <string name="kids_countdown_today">Today we drive to %1$s!</string>
     <plurals name="kids_countdown"><item quantity="one">Only %1$d more sleep until %2$s!</item><item quantity="other">%1$d more days until %2$s!</item></plurals>
     <string name="plan_note">Note (booking number, address, phone)</string>
+    <string name="pack_order_action">Reorder checklist</string>
+    <string name="pack_order_title">Checklist order</string>
+    <string name="pack_order_hint">Move things within each category. Packed items are shown here too; pinned items stay at the top outside this editor.</string>
+    <string name="pack_order_up_arrow">↑</string>
+    <string name="pack_order_down_arrow">↓</string>
+    <string name="pack_order_up">Move %1$s up</string>
+    <string name="pack_order_down">Move %1$s down</string>
+    <string name="pack_order_save">Save order</string>
+    <string name="pack_order_cancel">Cancel</string>
+    <string name="pack_order_stale">The checklist changed. Close this dialog and try again.</string>
     <string name="pack_pins_action">Pin essentials</string>
     <string name="pack_pins_title">Pinned items</string>
     <string name="pack_pins_hint">Choose up to %1$d items to show at the top. Pinning does not mark them as packed.</string>

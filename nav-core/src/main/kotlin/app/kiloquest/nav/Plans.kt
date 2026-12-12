@@ -27,6 +27,8 @@ import kotlinx.serialization.json.Json
     val camping: Boolean = false,
     /** Deliberately pinned checklist items, independent of checked state. */
     val pinnedPacking: List<String> = emptyList(),
+    /** Manually arranged built-in checklist IDs; filtered/seasonal rows keep their saved positions. */
+    val packingOrder: List<String> = emptyList(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */

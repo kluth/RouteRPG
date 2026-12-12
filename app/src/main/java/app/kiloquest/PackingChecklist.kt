@@ -30,8 +30,30 @@ internal class PackingUndo private constructor(
     }
 }
 
+/** Preserve every known saved identity; new suggestions append to their own category. */
+internal fun packingOrderIds(available: List<PackItem>, saved: List<String>): List<String> {
+    val byId = PackItem.entries.associateBy { it.name }
+    val ordered = (saved.mapNotNull(byId::get) + available).distinct()
+    return PackCategory.entries.flatMap { category -> ordered.filter { it.category == category } }.map { it.name }
+}
+
+/** Move only among existing rows in the selected category; absent rows retain their slots. */
+internal fun movePackingOrder(
+    order: List<String>, available: List<PackItem>, item: PackItem, step: Int,
+): List<String>? {
+    if (item !in available || step !in listOf(-1, 1)) return null
+    val inGroup = order.filter { key -> available.any { it.name == key && it.category == item.category } }
+    val other = inGroup.getOrNull(inGroup.indexOf(item.name) + step) ?: return null
+    val left = order.indexOf(item.name)
+    val right = order.indexOf(other)
+    if (left < 0 || right < 0) return null
+    return order.toMutableList().apply { this[left] = other; this[right] = item.name }
+}
+
 /** UI projection of the current trip's suggested items; saved packing data stays unchanged. */
-internal class PackingChecklist(private val items: List<PackItem>, packedNames: List<String>) {
+internal class PackingChecklist(available: List<PackItem>, packedNames: List<String>, savedOrder: List<String> = emptyList()) {
+    private val byName = available.associateBy { it.name }
+    private val items = packingOrderIds(available, savedOrder).mapNotNull(byName::get)
     private val packed = packedNames.toSet()
     private val unpacked = items.filterNot(::isPacked)
     private val itemsByCategory = items.groupBy { it.category }

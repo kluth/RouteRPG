@@ -2345,6 +2345,23 @@ class NavController internal constructor(
         return true
     }
 
+    /** Local reorder applies only to the same current plan and category membership used in the editor. */
+    internal fun savePackingOrder(planId: String, expected: List<String>, expectedItems: Set<String>, proposed: List<String>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val available = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL)
+        if (plan.packingOrder != expected || available.map { it.name }.toSet() != expectedItems) return false
+        val baseline = packingOrderIds(available, expected)
+        if (proposed.size != baseline.size || proposed.toSet() != baseline.toSet() ||
+            proposed != packingOrderIds(available, proposed)
+        ) return false
+        if (proposed != baseline) {
+            savePlans(state.plans.map { if (it.id == planId) it.copy(packingOrder = proposed.toList()) else it })
+        }
+        return true
+    }
+
     fun setPlanCamping(on: Boolean) = updatePlanKeepingResult { it.copy(camping = on) }
 
     /** Rueckreise anlegen und oeffnen: Start/Ziel getauscht, Abreise eine Woche nach der berechneten Ankunft. */

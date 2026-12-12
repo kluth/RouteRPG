@@ -448,7 +448,7 @@ internal fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChe
         smallKids = state.ageBand == AgeBand.MINI,
         camping = plan.camping,
     )
-    return PackingChecklist(PackingList.build(context), plan.packed)
+    return PackingChecklist(PackingList.build(context), plan.packed, plan.packingOrder)
 }
 
 @Composable
@@ -500,8 +500,12 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
     )
     CampingOptionRow(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
     if (allowPinEdit) key(plan.id) {
-        ManagePackingPins(checklist.visibleItems(PackingFilter.ALL), plan.pinnedPacking, ::packLabel) { before, after ->
+        val all = checklist.visibleItems(PackingFilter.ALL)
+        ManagePackingPins(all, plan.pinnedPacking, ::packLabel) { before, after ->
             nav.savePackingPins(plan.id, before, after)
+        }
+        ManagePackingOrder(all, plan.packingOrder, ::packLabel, ::packCategoryLabel) { before, keys, after ->
+            nav.savePackingOrder(plan.id, before, keys, after)
         }
     }
     packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
