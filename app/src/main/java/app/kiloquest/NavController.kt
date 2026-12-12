@@ -2308,6 +2308,22 @@ class NavController internal constructor(
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
 
+    /** Commit only a current, explicit edit; never change packed bits or another plan. */
+    internal fun savePackingPins(planId: String, expected: List<String>, proposed: List<String>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        if (plan.pinnedPacking != expected || proposed.size > MAX_PACKING_PINS || proposed.distinct() != proposed) return false
+        val eligible = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL).map { it.name }.toSet()
+        if (proposed.any { name -> PackItem.entries.none { it.name == name } ||
+                (name !in eligible && name !in plan.pinnedPacking)
+            }) return false
+        if (proposed != expected) {
+            savePlans(state.plans.map { if (it.id == planId) it.copy(pinnedPacking = proposed.toList()) else it })
+        }
+        return true
+    }
+
     fun setPlanCamping(on: Boolean) = updatePlanKeepingResult { it.copy(camping = on) }
 
     /** Rueckreise anlegen und oeffnen: Start/Ziel getauscht, Abreise eine Woche nach der berechneten Ankunft. */

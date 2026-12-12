@@ -610,6 +610,13 @@
     <string name="kids_countdown_today">Heute fahren wir nach %1$s!</string>
     <plurals name="kids_countdown"><item quantity="one">Nur noch %1$d Mal schlafen bis %2$s!</item><item quantity="other">Noch %1$d Tage bis %2$s!</item></plurals>
     <string name="plan_note">Notiz (Buchungsnummer, Adresse, Telefon)</string>
+    <string name="pack_pins_action">Wichtiges anheften</string>
+    <string name="pack_pins_title">Angeheftet</string>
+    <string name="pack_pins_hint">Wähle bis zu %1$d Dinge für den Anfang der Liste. Anheften hakt nichts ab.</string>
+    <string name="pack_pins_unavailable">%1$s (derzeit nicht auf dieser Liste)</string>
+    <string name="pack_pins_save">Anheftungen speichern</string>
+    <string name="pack_pins_stale">Die Packliste hat sich geändert. Schließe das Fenster und versuche es erneut.</string>
+    <string name="pack_pins_cancel">Abbrechen</string>
     <string name="plan_pack_title">Packliste</string>
     <string name="plan_pack_progress">%1$d von %2$d gepackt</string>
     <string name="plan_camping">Campingreise (Zelt, Schlafsäcke)</string>

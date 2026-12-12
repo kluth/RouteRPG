@@ -333,7 +333,7 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
     Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = state.planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
     state.planResult?.let { PlanResultView(it, state.pkg, nav) }
 
-    PackingSection(nav, plan, checklist)
+    PackingSection(nav, plan, checklist, allowPinEdit = !state.navigating)
     val ctx = LocalContext.current
     OutlinedButton(onClick = { shareCalendar(ctx, plan, state.planResult?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title)) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.plan_export))
@@ -438,7 +438,7 @@ private fun packCategoryLabel(c: PackCategory): Int = when (c) {
     PackCategory.CAMPING -> R.string.packcat_camping
 }
 
-private fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChecklist {
+internal fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChecklist {
     val result = state.planResult
     val context = PackContext(
         destinationLat = plan.destination?.lat,
@@ -486,19 +486,24 @@ private fun PackingOverview(checklist: PackingChecklist) {
 
 /** Packliste passend zur Reise mit denselben Items wie in der Statuskarte. */
 @Composable
-private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist) {
+internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist, allowPinEdit: Boolean = true) {
     // The old slot stored a Boolean. Keep an older saved state out of the enum slot.
     var filter by key("packing-filter-v2", plan.id) {
         rememberSaveable { mutableStateOf(PackingFilter.ALL) }
     }
     var packingUndo by remember(plan.id) { mutableStateOf<PackingUndo?>(null) }
-    val visibleItems = checklist.visibleItems(filter).groupBy { it.category }
+    val sections = checklist.sections(filter, plan.pinnedPacking)
     Text(
         stringResource(R.string.plan_pack_title),
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
     )
     CampingOptionRow(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
+    if (allowPinEdit) key(plan.id) {
+        ManagePackingPins(checklist.visibleItems(PackingFilter.ALL), plan.pinnedPacking, ::packLabel) { before, after ->
+            nav.savePackingPins(plan.id, before, after)
+        }
+    }
     packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
         PackingUndoButton(stringResource(packLabel(undo.item))) {
             if (packingUndo === undo) {
@@ -522,7 +527,7 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
     }
     PackingFilterChips(selected = filter, onSelect = { filter = it })
 
-    if (visibleItems.isEmpty()) {
+    if (sections.pinned.isEmpty() && sections.grouped.isEmpty()) {
         val complete = filter == PackingFilter.OPEN
         PackingListNotice(
             text = stringResource(if (complete) R.string.pack_checklist_complete else R.string.pack_checklist_no_packed),
@@ -532,23 +537,28 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
         return
     }
 
+    val toggle: (PackItem) -> Unit = { item ->
+        nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let { packingUndo = it }
+    }
+    if (sections.pinned.isNotEmpty()) {
+        Text(
+            stringResource(R.string.pack_pins_title),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        sections.pinned.forEach { item ->
+            key(item) { PackingItemRow(stringResource(packLabel(item)), checklist.isPacked(item)) { toggle(item) } }
+        }
+    }
     PackCategory.entries.forEach { cat ->
-        val inCat = visibleItems[cat].orEmpty()
+        val inCat = sections.grouped[cat].orEmpty()
         if (inCat.isNotEmpty()) {
             key(cat) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     PackingCategoryHeader(cat, checklist.categoryProgress(cat))
                     inCat.forEach { item ->
                         key(item) {
-                            PackingItemRow(
-                                label = stringResource(packLabel(item)),
-                                packed = checklist.isPacked(item),
-                                onToggle = {
-                                    nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let {
-                                        packingUndo = it
-                                    }
-                                },
-                            )
+                            PackingItemRow(stringResource(packLabel(item)), checklist.isPacked(item)) { toggle(item) }
                         }
                     }
                 }

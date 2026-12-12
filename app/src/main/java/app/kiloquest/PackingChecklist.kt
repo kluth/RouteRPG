@@ -3,7 +3,11 @@ package app.kiloquest
 import app.kiloquest.nav.PackCategory
 import app.kiloquest.nav.PackItem
 
+internal const val MAX_PACKING_PINS = 4
+
 internal enum class PackingFilter { ALL, OPEN, PACKED }
+
+internal data class PackingSections(val pinned: List<PackItem>, val grouped: Map<PackCategory, List<PackItem>>)
 
 internal data class PackingCategoryProgress(val packedCount: Int, val totalCount: Int)
 
@@ -43,6 +47,13 @@ internal class PackingChecklist(private val items: List<PackItem>, packedNames: 
         PackingFilter.ALL -> items
         PackingFilter.OPEN -> unpacked
         PackingFilter.PACKED -> items.filter(::isPacked)
+    }
+
+    fun sections(filter: PackingFilter, pinNames: List<String>): PackingSections {
+        val visible = visibleItems(filter)
+        val byName = visible.associateBy { it.name }
+        val pinned = pinNames.distinct().take(MAX_PACKING_PINS).mapNotNull(byName::get)
+        return PackingSections(pinned, visible.filterNot { it in pinned }.groupBy { it.category })
     }
 
     /** Count all suggested entries in the category, independently of the visible-items filter. */

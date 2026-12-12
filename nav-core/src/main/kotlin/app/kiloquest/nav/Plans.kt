@@ -25,6 +25,8 @@ import kotlinx.serialization.json.Json
     val packed: List<String> = emptyList(),
     /** Reise mit Zelt/Wohnmobil: die Packliste enthaelt dann Campingausruestung. */
     val camping: Boolean = false,
+    /** Deliberately pinned checklist items, independent of checked state. */
+    val pinnedPacking: List<String> = emptyList(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */

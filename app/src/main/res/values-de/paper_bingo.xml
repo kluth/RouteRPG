@@ -1,0 +1,8 @@
+<resources>
+    <string name="paper_bingo_title">Kennzeichen-Bingo für Papier</string>
+    <string name="paper_bingo_instructions">Kreuze ein Land an, sobald du sein Länderkennzeichen siehst. Drei in einer Reihe sind Bingo.</string>
+    <string name="paper_bingo_open">Bingo-Blatt vorbereiten</string>
+    <string name="paper_bingo_print">Drucken oder als PDF speichern</string>
+    <string name="paper_bingo_close">Schließen</string>
+    <string name="paper_bingo_unavailable">Das Android-Druckmenü ist auf diesem Gerät nicht verfügbar.</string>
+</resources>

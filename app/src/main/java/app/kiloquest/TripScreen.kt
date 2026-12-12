@@ -30,6 +30,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +79,9 @@ private fun durationText(seconds: Double): String {
     return if (minutes >= 60) stringResource(R.string.unit_h_min, minutes / 60, minutes % 60) else stringResource(R.string.unit_min, minutes)
 }
 
+/** Event-time audience check for print handoff; UI observes the same flow independently. */
+private fun currentPaperBingoAudience(app: KiloQuestApp): DeviceAudience? = app.audience.state.value.audience
+
 /**
  * Mehrtagesreise: Etappenziele setzen, Laenge/Dauer je Etappe sehen, Etappe starten.
  * Jede Etappe ist eine eigene Route mit eigenem Abenteuer (Punkte pro Tag).
@@ -116,6 +121,13 @@ fun TripScreen(state: UiState, nav: NavController) {
             )
 
             TripOverviewCard(state, nav)
+            (LocalContext.current.applicationContext as? KiloQuestApp)?.let { app ->
+                val access by app.audience.state.collectAsState()
+                PhonePaperBingoEntry(
+                    audience = access.audience, state = state,
+                    currentAudience = { currentPaperBingoAudience(app) }, currentState = { nav.state.value },
+                )
+            }
 
             if (stageCount == 0) {
                 val colors = MaterialTheme.colorScheme

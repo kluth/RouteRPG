@@ -610,6 +610,13 @@
     <string name="kids_countdown_today">Today we drive to %1$s!</string>
     <plurals name="kids_countdown"><item quantity="one">Only %1$d more sleep until %2$s!</item><item quantity="other">%1$d more days until %2$s!</item></plurals>
     <string name="plan_note">Note (booking number, address, phone)</string>
+    <string name="pack_pins_action">Pin essentials</string>
+    <string name="pack_pins_title">Pinned items</string>
+    <string name="pack_pins_hint">Choose up to %1$d items to show at the top. Pinning does not mark them as packed.</string>
+    <string name="pack_pins_unavailable">%1$s (not currently on this checklist)</string>
+    <string name="pack_pins_save">Save pins</string>
+    <string name="pack_pins_stale">The checklist changed. Close this dialog and try again.</string>
+    <string name="pack_pins_cancel">Cancel</string>
     <string name="plan_pack_title">Packing list</string>
     <string name="plan_pack_progress">%1$d of %2$d packed</string>
     <string name="plan_camping">Camping trip (tent, sleeping bags)</string>
