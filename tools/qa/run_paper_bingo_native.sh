@@ -132,9 +132,9 @@ assert_isolation
 [[ -z $(device reverse --list) ]] || die 'unexpected reverse mapping'
 device install "$work/app.apk"
 device install "$work/test.apk"
-inside timeout 45s "$adb" -s "$serial" shell am instrument -w \
+inside timeout 45s "$adb" -s "$serial" shell am instrument -w -r \
   app.kiloquest.test/app.kiloquest.PaperBingoNativeInstrumentation | tee "$work/instrument.log"
-grep -Eq '^INSTRUMENTATION_CODE: -1\r?$' "$work/instrument.log"
+tr -d '\r' < "$work/instrument.log" | grep -Fx 'INSTRUMENTATION_CODE: -1'
 [[ $(grep -c 'KQ_PAPER_BINGO_NATIVE_PDF_PASS' "$work/instrument.log") == 1 ]]
 assert_isolation
 printf 'KQ_PAPER_BINGO_CI_PASS app=%s test=%s sdk=35 offline=1\n' "$2" "$4"
