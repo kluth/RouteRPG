@@ -67,7 +67,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
-    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle;
+    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp;
     private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
@@ -212,6 +212,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         });
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
+        plannerHelp = button(R.string.planner_help_title, false, this::openPlannerHelp);
+        plannerHelp.setSoundEffectsEnabled(false);
+        plannerHelp.setHapticFeedbackEnabled(false);
         tileSetupHelp = button(R.string.tile_setup_help, false, this::openTileSetupHelp);
         tileSetupHelp.setSoundEffectsEnabled(false);
         tileSetupHelp.setHapticFeedbackEnabled(false);
@@ -227,6 +230,12 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    private void openPlannerHelp() {
+        if (!foreground || state.getLong(PauseReminder.END, 0) != 0) return;
+        startActivity(new Intent(this, TileSetupHelpActivity.class)
+            .putExtra(TileSetupHelpActivity.EXTRA_PLANNER_HELP, true));
     }
 
     private void openTileSetupHelp() {
@@ -632,6 +641,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
         tileSetupHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
+        plannerHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);

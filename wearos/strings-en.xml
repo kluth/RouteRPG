@@ -79,4 +79,9 @@
     <string name="tile_setup_step_select">3. Select %1$s.</string>
     <string name="tile_setup_back">Back to break planner</string>
     <item type="id" name="tile_setup_scroll" />
+    <string name="planner_help_title">Pause planner help</string>
+    <string name="planner_help_swipe">Swipe up or down in the pause planner to see more settings.</string>
+    <string name="planner_help_rotary">If your watch supports rotary scrolling, you can also turn its scroll control in the pause planner.</string>
+    <string name="planner_help_back">Back closes the screen. A running timer stays active.</string>
+    <string name="planner_help_stop">To end a running timer, choose “%1$s” in the pause planner.</string>
 </resources>

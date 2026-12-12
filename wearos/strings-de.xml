@@ -76,4 +76,9 @@
     <string name="tile_setup_step_picker">2. Halte eine Kachel gedrückt. Wische bis zum Ende und tippe auf Kachel hinzufügen (+).</string>
     <string name="tile_setup_step_select">3. Wähle %1$s.</string>
     <string name="tile_setup_back">Zurück zum Pausenplaner</string>
+    <string name="planner_help_title">Pausenplaner: Hilfe</string>
+    <string name="planner_help_swipe">Wische im Pausenplaner nach oben oder unten, um weitere Einstellungen zu sehen.</string>
+    <string name="planner_help_rotary">Wenn deine Uhr Drehscrollen unterstützt, kannst du im Pausenplaner auch am Drehregler drehen.</string>
+    <string name="planner_help_back">Zurück verlässt die Ansicht. Ein laufender Timer bleibt dabei aktiv.</string>
+    <string name="planner_help_stop">Den laufenden Timer beendest du im Pausenplaner mit „%1$s“.</string>
 </resources>

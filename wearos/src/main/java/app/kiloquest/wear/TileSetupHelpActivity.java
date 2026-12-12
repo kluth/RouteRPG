@@ -8,18 +8,22 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** On-device instructions only; the user adds the tile from the watch face. */
+/** Offline instructions. This Activity never performs planner or watch-face actions. */
 public final class TileSetupHelpActivity extends Activity {
+    static final String EXTRA_PLANNER_HELP = "planner_help";
     private static final int TEXT = 0xffeff8ff;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        boolean plannerHelp = getIntent().getBooleanExtra(EXTRA_PLANNER_HELP, false);
+        if (plannerHelp) setTitle(R.string.planner_help_title);
         boolean round = getResources().getConfiguration().isScreenRound();
         int horizontal = dp(round ? 26 : 16);
         ScrollView scroll = new ScrollView(this);
@@ -35,14 +39,22 @@ public final class TileSetupHelpActivity extends Activity {
         scroll.addView(content);
         setContentView(scroll);
 
-        TextView heading = text(content, getText(R.string.tile_setup_help), 18, 0);
+        TextView heading = text(content,
+            getText(plannerHelp ? R.string.planner_help_title : R.string.tile_setup_help), 18, 0);
         heading.setGravity(Gravity.CENTER);
         heading.setTextColor(0xff76ead3);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setAccessibilityHeading(true);
-        text(content, getText(R.string.tile_setup_step_swipe), 16, 10);
-        text(content, getText(R.string.tile_setup_step_picker), 16, 8);
-        text(content, getString(R.string.tile_setup_step_select, getText(R.string.pause_tile_provider)), 16, 8);
+        if (plannerHelp) {
+            text(content, getText(R.string.planner_help_swipe), 16, 10);
+            if (hasRotaryScrollInput()) text(content, getText(R.string.planner_help_rotary), 16, 8);
+            text(content, getText(R.string.planner_help_back), 16, 8);
+            text(content, getString(R.string.planner_help_stop, getText(R.string.stop_timer)), 16, 8);
+        } else {
+            text(content, getText(R.string.tile_setup_step_swipe), 16, 10);
+            text(content, getText(R.string.tile_setup_step_picker), 16, 8);
+            text(content, getString(R.string.tile_setup_step_select, getText(R.string.pause_tile_provider)), 16, 8);
+        }
 
         Button back = new Button(this);
         back.setAllCaps(false);
@@ -62,6 +74,14 @@ public final class TileSetupHelpActivity extends Activity {
         back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x4076ead3), surface, null));
         back.setOnClickListener(v -> finish());
         content.addView(back, row(12));
+    }
+
+    private static boolean hasRotaryScrollInput() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && device.supportsSource(InputDevice.SOURCE_ROTARY_ENCODER)) return true;
+        }
+        return false;
     }
 
     private TextView text(LinearLayout parent, CharSequence label, int sizeSp, int margin) {
