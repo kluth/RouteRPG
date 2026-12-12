@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="passenger_stop_title">Rest stops ahead</string>
+    <string name="passenger_stop_loading">Looking for rest stops…</string>
+    <string name="passenger_stop_search">Look for a rest stop</string>
+    <string name="passenger_stop_ahead">%1$s ahead · %2$s</string>
+    <string name="passenger_stop_source">Source: OpenStreetMap · map data as of %1$s · not live</string>
+    <string name="passenger_stop_source_unknown">Source: OpenStreetMap · age unknown · not live</string>
+    <string name="passenger_stop_detour">Estimated extra distance of the local approach: %1$s</string>
+    <string name="passenger_stop_detour_unknown">Extra driving distance unknown</string>
+    <string name="passenger_stop_access_unknown">Access and opening hours not verified.</string>
+    <string name="passenger_stop_none">No mapped rest stop found ahead in the area checked.</string>
+    <string name="passenger_stop_unavailable">No result available for the current route.</string>
+    <string name="passenger_stop_fetched">Looked up at %1$s</string>
+    <string name="passenger_stop_wc_nearby">A toilet is mapped nearby; access unknown.</string>
+    <string name="passenger_stop_wc_unknown">Toilet availability unknown.</string>
+    <string name="passenger_stop_network_note">The search checks OpenStreetMap along the route ahead. Your configured routing server can estimate the detour.</string>
+</resources>

@@ -84,9 +84,11 @@ import app.kiloquest.nav.LodgingOption
 import app.kiloquest.nav.Itinerary
 import app.kiloquest.nav.ItineraryPlanner
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingBag
 import app.kiloquest.nav.PlanPlace
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
+import app.kiloquest.nav.OfflinePack
 import app.kiloquest.nav.OfflinePackMeta
 import app.kiloquest.nav.OfflinePackCodec
 import app.kiloquest.nav.VoiceCommands
@@ -349,10 +351,14 @@ data class UiState(
     /** Hoerserie: naechste freigeschaltete Folge (null = heute nichts Neues) und Zahl gehoerter Folgen. */
     val seriesNext: Int? = null,
     val seriesHeard: Int = 0,
+    val seriesPlaybackUi: SeriesPlaybackUi? = null,
+    val seriesCanResume: Boolean = false,
+    val seriesReplayCount: Int = 0,
     /** Hoergeschichte auf Wunsch (Wikipedia, wird vorgelesen). */
     val storyCard: StoryCard? = null,
     /** Gespeicherte Offline-Pakete (Routen, die ohne Netz navigierbar sind). */
     val packs: List<OfflinePackMeta> = emptyList(),
+    val offlineMapRevision: Long = 0,
     val planOpenId: String? = null,
     val planResult: PlanResult? = null,
     /** Hinweise zur letzten Aufteilung (z. B. Umweg, lange Etappe). */
@@ -390,7 +396,22 @@ private const val SPEED_WINDOW_METERS = 25_000.0
 private const val SPEED_PREFETCH_METERS = 5_000.0
 
 /** Gemeinsamer Navigationszustand fuer Handy-UI und Android-Auto (lebt im Application-Prozess). */
-class NavController(private val app: Application) : KidsActions {
+/** Dependencies of initial route loading and online intent admission. */
+internal class OrdinaryRoutingAccess(
+    val configured: () -> Boolean,
+    val onlineAllowed: () -> Boolean,
+    val post: suspend (String) -> String,
+)
+
+class NavController internal constructor(
+    private val app: Application,
+    private val ordinaryRouting: OrdinaryRoutingAccess,
+) : KidsActions {
+    constructor(app: Application) : this(
+        app,
+        OrdinaryRoutingAccess({ ServerConfig.configured }, { AppNetwork.allowed }, ::fetchRoute),
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("kq", Context.MODE_PRIVATE)
     private val generator = QuestGenerator(QuestCatalog.default)
@@ -439,7 +460,11 @@ class NavController(private val app: Application) : KidsActions {
     private var breakPlanner = BreakPlanner(intervalMs = 75 * 60_000L)
     private var breakPlanning = false
     private var weatherJob: Job? = null
-    private var autoStartAfterRoute = false
+    private var routeRequestGeneration = 0L
+    // Main thread only: searching and ordinary routing share UiState.busy.
+    private var ordinaryRouteLoading = false
+    private var pendingSearches = 0
+    private fun routeOrSearchLoading() = ordinaryRouteLoading || pendingSearches > 0
     private val usedRiddles = HashSet<String>()
     private val voice = VoiceAnswers(app)
     private val offline by lazy { OfflinePackage(app) }
@@ -473,6 +498,8 @@ class NavController(private val app: Application) : KidsActions {
             teamGoal = TeamGoals.decode(prefs.getString("team_goal", null)),
             seriesNext = seriesNextNow(),
             seriesHeard = KiloSeries.decode(prefs.getString("series_heard", null)).size,
+            seriesPlaybackUi = initialSeriesUi(),
+            seriesReplayCount = localSeriesCompletedCount(),
             riddles = loadRiddles(),
             voiceMode = prefs.getBoolean("voice_mode", false),
             voiceAvailable = VoiceAnswers.isAvailable(app),
@@ -500,8 +527,16 @@ class NavController(private val app: Application) : KidsActions {
         if (status == TextToSpeech.SUCCESS) {
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { mainHandler.post { onSpeechDone(utteranceId) } }
-                override fun onDone(utteranceId: String?) { mainHandler.post { onSpeechDone(utteranceId) } }
+                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) {
+                    mainHandler.post { onEngineSpeech(utteranceId, done = false, failed = true) }
+                }
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post { onEngineSpeech(utteranceId, done = true) }
+                }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    if (utteranceId?.startsWith("kq-bundled-series-") == true)
+                        mainHandler.post { onEngineSpeech(utteranceId, done = false) }
+                }
             })
         }
     }
@@ -547,14 +582,17 @@ class NavController(private val app: Application) : KidsActions {
     fun search(query: String) {
         if (query.isBlank()) return
         scope.launch {
+            pendingSearches++
             _state.update { it.copy(busy = true, error = null) }
-            runCatching { searchPlaces(query, Locale.getDefault().language) }
+            val result = runCatching { searchPlaces(query, Locale.getDefault().language) }
+            pendingSearches--
+            result
                 .onSuccess { r ->
                     _state.update {
-                        it.copy(results = r, busy = false, error = if (r.isEmpty()) R.string.error_no_results else null)
+                        it.copy(results = r, busy = routeOrSearchLoading(), error = if (r.isEmpty()) R.string.error_no_results else null)
                     }
                 }
-                .onFailure { _state.update { it.copy(busy = false, error = R.string.error_search) } }
+                .onFailure { _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_search) } }
         }
     }
 
@@ -587,21 +625,28 @@ class NavController(private val app: Application) : KidsActions {
 
     fun clearResults() = _state.update { it.copy(results = emptyList(), error = null) }
 
-    private fun calculateRoute() {
+    private fun calculateRoute(autoStart: Boolean = false) {
         val dest = _state.value.destination ?: return
+        // Destination equality is not enough: A -> B -> A still has three different requests.
+        val generation = ++routeRequestGeneration
         val from = _state.value.position
         if (from == null) {
-            _state.update { it.copy(error = R.string.error_no_position) }
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_position) }
             return
         }
-        if (!ServerConfig.configured) {
-            _state.update { it.copy(error = R.string.error_no_server) }
+        if (!ordinaryRouting.configured()) {
+            ordinaryRouteLoading = false
+            _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_no_server) }
             return
         }
         diagnostic(DiagnosticEvent.ROUTE_REQUEST)
         scope.launch {
+            if (generation != routeRequestGeneration) return@launch
+            ordinaryRouteLoading = true
             _state.update { it.copy(busy = true, error = null) }
-            runCatching { loadRoute(from, dest.position, emptyList()) }.onSuccess { loaded ->
+            runCatching { loadRoute(from, dest.position, emptyList(), post = ordinaryRouting.post) }.onSuccess { loaded ->
+                if (generation != routeRequestGeneration) return@launch
                 val route = loaded.route
                 diagnostic(DiagnosticEvent.ROUTE_READY)
                 if (BuildConfig.PRIVATE_DIAGNOSTICS)
@@ -610,32 +655,36 @@ class NavController(private val app: Application) : KidsActions {
                 // Abenteuer nur beim ersten Berechnen anlegen, nicht bei Neuberechnung unterwegs
                 if (adventure == null || !_state.value.navigating) newAdventure(route)
                 else questOffset += _state.value.guidance?.alongMeters ?: 0.0
-                _state.update { it.copy(route = route, busy = false, guidance = null, incidents = emptyList()) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(route = route, busy = routeOrSearchLoading(), guidance = null, incidents = emptyList()) }
                 if (_state.value.navigating) scope.launch { refreshTraffic() }
                 scope.launch { refreshWeather(announce = false) }
-                if (autoStartAfterRoute) { autoStartAfterRoute = false; startNavigation() }
+                if (autoStart) startNavigation()
             }.onFailure {
+                if (generation != routeRequestGeneration) return@launch
                 diagnostic(DiagnosticEvent.ROUTE_FAILED)
-                autoStartAfterRoute = false
-                _state.update { it.copy(busy = false, error = R.string.error_route) }
+                ordinaryRouteLoading = false
+                _state.update { it.copy(busy = routeOrSearchLoading(), error = R.string.error_route) }
             }
         }
     }
 
     /** Route plus Spurinformation (zweite Anfrage im OSRM-Format; Spuren sind optional). */
-    private suspend fun loadRoute(from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null): LoadedRoute {
+    private suspend fun loadRoute(from: LatLon, to: LatLon, excludes: List<List<LatLon>>, via: LatLon? = null,
+        post: suspend (String) -> String = ::fetchRoute,
+    ): LoadedRoute {
         val lang = Locale.getDefault().toLanguageTag()
         val avoid = routeAvoid()
         if (via != null) {
             // Mehrpunkt-Route mit Zwischenstopp: Etappen zu einer Route zusammensetzen (Ziel bleibt das urspruengliche)
             val locs = listOf(from, via, to)
-            val merged = RouteMerge.merge(ValhallaApi.parseLegRoutes(fetchRoute(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, avoid = avoid))), app.getString(R.string.stopover_waypoint))
-            val lanes = runCatching { LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), merged.route) }.getOrDefault(emptyList())
+            val merged = RouteMerge.merge(ValhallaApi.parseLegRoutes(post(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, avoid = avoid))), app.getString(R.string.stopover_waypoint))
+            val lanes = runCatching { LaneParser.parseOsrm(post(ValhallaApi.buildRequest(locs, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), merged.route) }.getOrDefault(emptyList())
             return LoadedRoute(merged.route, lanes, merged.waypointsAlong)
         }
-        val route = ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
+        val route = ValhallaApi.parseRoute(post(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, avoid = avoid)))
         val lanes = runCatching {
-            LaneParser.parseOsrm(fetchRoute(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
+            LaneParser.parseOsrm(post(ValhallaApi.buildRouteRequest(from, to, lang, excludePolygons = excludes, osrm = true, avoid = avoid)), route)
         }.getOrDefault(emptyList())
         return LoadedRoute(route, lanes)
     }
@@ -744,10 +793,14 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     /** Figur fuer die eigene Position waehlen (aus dem Katalog oder ein eigenes Emoji); ungueltige Eingaben werden ignoriert. */
-    fun showSettings(show: Boolean) = _state.update { it.copy(settingsScreen = show) }
+    fun showSettings(show: Boolean) {
+        if (show) pauseSeries()
+        _state.update { it.copy(settingsScreen = show) }
+    }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value.settings)
+        if (next.calmView && !_state.value.settings.calmView) pauseSeries()
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
         val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
@@ -806,21 +859,29 @@ class NavController(private val app: Application) : KidsActions {
         _state.update { it.copy(carSimpleMap = on) }
     }
 
-    fun showParent(show: Boolean) = _state.update { it.copy(parentScreen = show) }
+    fun showParent(show: Boolean) {
+        if (show) pauseSeries()
+        _state.update { it.copy(parentScreen = show) }
+    }
     override fun requestToilet() = toiletRequested(null)
 
     override fun startGame(type: AudioGameType) = startAudioGame(type)
     override fun stopGame() = stopAudioGame()
 
-    override fun showKids(show: Boolean) = _state.update { it.copy(kidsScreen = show) }
+    override fun showKids(show: Boolean) {
+        if (!show) pauseSeries()
+        _state.update { it.copy(kidsScreen = show) }
+    }
 
     override fun speakAloud(text: String): Boolean {
+        pauseSeries()
         if (!_state.value.settings.kiloVoice) return false
         kiloClips.stop()
         return kiloClips.play(text)
     }
 
     override fun speakAloudExplicitly(text: String): Boolean {
+        pauseSeries()
         if (!_state.value.settings.kiloVoice) return false
         return kiloClips.restartForExplicitReadAloud(text)
     }
@@ -917,11 +978,20 @@ class NavController(private val app: Application) : KidsActions {
         }
     }
 
-    fun stopNavigation() {
+    fun stopNavigation() = stopNavigation(revokeOrdinaryRoute = true)
+
+    private fun stopNavigation(revokeOrdinaryRoute: Boolean) {
+        // An explicit Stop supersedes in-flight ordinary calculations even without a replacement.
+        val hadOrdinaryLoading = revokeOrdinaryRoute && ordinaryRouteLoading
+        if (revokeOrdinaryRoute) {
+            ++routeRequestGeneration
+            ordinaryRouteLoading = false
+        }
         if (_state.value.navigating) diagnostic(DiagnosticEvent.NAV_STOP)
         _state.update {
             it.copy(
                 navigating = false, route = null, destination = null, guidance = null, quest = null, feedback = null,
+                busy = if (hadOrdinaryLoading) routeOrSearchLoading() else it.busy,
                 kidsScreen = false, incidents = emptyList(), proposal = null,
                 speedKmh = null, speedLimit = null, overspeed = false, lanes = null,
                 curvy = false, breakProposal = null, breakTarget = null, weather = null, country = null,
@@ -981,7 +1051,8 @@ class NavController(private val app: Application) : KidsActions {
             val stageMessage = onStageArrived()
             logDiary(DiaryKind.ARRIVAL, _state.value.destination?.name.orEmpty(), meters = _state.value.route?.lengthMeters ?: 0.0)
             speak(stageMessage ?: app.getString(R.string.arrived))
-            stopNavigation()
+            // A natural arrival ends this route, not a replacement the user already requested.
+            stopNavigation(revokeOrdinaryRoute = false)
             return
         }
         // Zusammengesetzte Ansage (Bausteine, ggf. aufgenommen) nur, wenn eingeschaltet; sonst der Text von Valhalla
@@ -990,7 +1061,10 @@ class NavController(private val app: Application) : KidsActions {
         maybePromptPhoto(g)
         val now0 = System.currentTimeMillis()
         val curvy = _state.value.sicknessMode && curveProfile?.isCurvy(g.alongMeters) == true
-        if (curvy != _state.value.curvy) _state.update { it.copy(curvy = curvy) }
+        if (curvy != _state.value.curvy) {
+            if (curvy) pauseSeries()
+            _state.update { it.copy(curvy = curvy) }
+        }
         if (sicknessCoach.onTick(curvy, now0)) {
             val res = when (sicknessPromptIndex++ % 3) {
                 0 -> R.string.sickness_prompt_1
@@ -1203,6 +1277,12 @@ class NavController(private val app: Application) : KidsActions {
         _state.update { it.copy(quest = q, feedback = null, newSticker = null) }
     }
 
+    private fun onEngineSpeech(id: String?, done: Boolean, failed: Boolean = false) {
+        if (id?.startsWith("kq-bundled-series-") == true) {
+            seriesPlayback.callback(id, done, failed)
+        } else onSpeechDone(id)
+    }
+
     private fun onSpeechDone(id: String?) {
         if (id == null || !id.startsWith("kq-lang")) return
         val next = foreignQueue.removeFirstOrNull()
@@ -1405,6 +1485,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Fuehrt [play] aus, wenn Sprachansagen an sind; Ergebnis null = keine Aufnahme (Aufrufer nutzt die Sprachausgabe). */
     private fun sayKilo(play: (KiloVoicePlayer) -> Boolean): Unit? {
         if (!_state.value.settings.naviVoice) return Unit
+        pauseSeries()
         kiloClips.stop()
         if (!play(kiloClips)) return null
         tts?.stop()
@@ -1416,7 +1497,7 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Einstiegspunkt fuer Intents von Gemini/Assistant (`geo:`, `geo.action:`, `google.navigation:`) und `kiloquest://cmd/...`. */
     fun handleIntent(action: String?, uri: String?) {
-        if (!AppNetwork.allowed) return
+        if (!ordinaryRouting.onlineAllowed()) return
         val intent = NavIntents.parse(action, uri) ?: return
         when (intent) {
             is NavIntent.Navigate -> navigateByIntent(intent)
@@ -1438,8 +1519,7 @@ class NavController(private val app: Application) : KidsActions {
                 ?: i.query?.let { q -> runCatching { searchPlaces(q, Locale.getDefault().language).firstOrNull() }.getOrNull() }
             if (place == null) { say(app.getString(R.string.intent_not_found)); return@launch }
             _state.update { it.copy(destination = place, results = emptyList(), error = null) }
-            if (i.kind == "navigation") autoStartAfterRoute = true
-            calculateRoute()
+            calculateRoute(autoStart = i.kind == "navigation")
             say(app.getString(if (i.kind == "navigation") R.string.intent_navigating_to else R.string.intent_route_to, place.name))
         }
     }
@@ -1646,6 +1726,7 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     private fun beginGame(body: suspend () -> AudioGameType?) {
+        pauseSeries()
         stopAudioGame()
         stopCommandListening(); voiceJob?.cancel(); voice.stop()
         arbiter.cancelQuest()
@@ -1752,8 +1833,73 @@ class NavController(private val app: Application) : KidsActions {
         return KiloSeries.next(heard, KiloSeries.available(first, today))
     }
 
+    private fun bundledStory(ep: Int): BundledStory = BundledStory(
+        ep, if (app.resources.configuration.locales[0].language == "de") Locale.GERMAN else Locale.ENGLISH,
+        app.stringByKey(KiloSeries.key(ep), listOf(app.getString(R.string.series_default_place))),
+    )
+
+    private fun readSeriesCursor() = BundledStoryCursor.decode(prefs.getString("series_cursor_v1", null))
+
+    /** Count only episodes completed in the standalone player. No legacy finished-early history. */
+    private fun localSeriesCompletedCount(): Int =
+        prefs.getInt("series_local_next_v1", 1).coerceIn(1, KiloSeries.EPISODES + 1) - 1
+
+    /** Standalone progression lives entirely on this device and is not included in the paired ExtraDto. */
+    private fun localSeriesNextNow(): Int? {
+        val next = prefs.getInt("series_local_next_v1", 1)
+        val first = prefs.getInt("series_local_first_day_v1", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
+        val today = java.time.LocalDate.now().toEpochDay().toInt()
+        return next.takeIf { it in 1..KiloSeries.available(first, today) }
+    }
+
+    private fun initialSeriesUi(): SeriesPlaybackUi? {
+        val ep = localSeriesNextNow() ?: return null
+        val cursor = readSeriesCursor()?.takeIf { it.episode == ep } ?: return SeriesPlaybackUi.READY
+        val story = bundledStory(ep)
+        return when {
+            cursor.key != story.key -> SeriesPlaybackUi.EDITED
+            cursor.next in 1 until story.sections.size -> SeriesPlaybackUi.RESUME
+            else -> SeriesPlaybackUi.READY
+        }
+    }
+
+    private val seriesPlayback = BundledStoryPlayback(
+        read = ::readSeriesCursor,
+        save = { checkpoint ->
+            prefs.edit().apply {
+                if (checkpoint == null) remove("series_cursor_v1") else {
+                    putString("series_cursor_v1", checkpoint.encode())
+                    if (!prefs.contains("series_local_first_day_v1"))
+                        putInt("series_local_first_day_v1", java.time.LocalDate.now().toEpochDay().toInt())
+                }
+            }.apply()
+        },
+        play = { text, locale, utteranceId ->
+            tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, utteranceId, locale) == TextToSpeech.SUCCESS
+        },
+        stopVoice = { tts?.stop() },
+        onState = { playback ->
+            val canResume = initialSeriesUi() == SeriesPlaybackUi.RESUME
+            _state.update { it.copy(seriesPlaybackUi = playback, seriesCanResume = canResume) }
+        },
+        onEpisodeDone = { episode ->
+            prefs.edit().apply {
+                putInt("series_local_next_v1", episode + 1)
+                if (!prefs.contains("series_local_first_day_v1"))
+                    putInt("series_local_first_day_v1", java.time.LocalDate.now().toEpochDay().toInt())
+            }.apply()
+            _state.update { it.copy(seriesPlaybackUi = initialSeriesUi(), seriesCanResume = false,
+                seriesReplayCount = localSeriesCompletedCount()) }
+        },
+        onReplayFinished = {
+            val playback = initialSeriesUi()
+            _state.update { it.copy(seriesPlaybackUi = playback, seriesCanResume = playback == SeriesPlaybackUi.RESUME) }
+        },
+    )
+
     /** Spielt die naechste freigeschaltete Folge der Kilo-Hoerserie (eine neue Folge pro Tag). */
     override fun tellSeries() {
+        pauseSeries()
         val heard = KiloSeries.decode(prefs.getString("series_heard", null))
         val ep = seriesNextNow()
         if (ep == null) {
@@ -1775,6 +1921,40 @@ class NavController(private val app: Application) : KidsActions {
         kiloClips.stop()
         if (!kiloClips.play(text)) tts?.speakLocal(text, TextToSpeech.QUEUE_FLUSH, "kq-series-${System.nanoTime()}")
     }
+
+
+    override fun continueSeries(fromBeginning: Boolean) {
+        val st = _state.value
+        if (st.navigating && st.curvy || st.seriesPlaybackUi == SeriesPlaybackUi.PLAYING) return
+        val ep = localSeriesNextNow()
+        if (ep == null) {
+            val complete = prefs.getInt("series_local_next_v1", 1) > KiloSeries.EPISODES
+            val msg = app.getString(if (complete) R.string.series_done else R.string.series_wait)
+            tts?.speakLocal(msg, TextToSpeech.QUEUE_FLUSH, "kq-series-info-${System.nanoTime()}")
+            return
+        }
+        val valid = initialSeriesUi()
+        if (valid == SeriesPlaybackUi.EDITED && !fromBeginning) {
+            _state.update { it.copy(seriesPlaybackUi = SeriesPlaybackUi.EDITED, seriesCanResume = false) }
+            return
+        }
+        stopAudioGame()
+        kiloClips.stop()
+        endForeign()
+        seriesPlayback.start(bundledStory(ep), fromBeginning)
+    }
+
+    override fun replaySeries(episode: Int) {
+        val st = _state.value
+        val completed = localSeriesCompletedCount()
+        if (episode !in 1..completed || st.navigating && st.curvy || st.seriesPlaybackUi == SeriesPlaybackUi.PLAYING) return
+        stopAudioGame()
+        kiloClips.stop()
+        endForeign()
+        seriesPlayback.replay(bundledStory(episode), completed)
+    }
+
+    override fun pauseSeries() = seriesPlayback.pause()
 
 
     // ---------------------------------------------------------------- Reise-Hinweise: Maut/Vignette, Funkloch, Notfall
@@ -2150,6 +2330,53 @@ class NavController(private val app: Application) : KidsActions {
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
 
+    /** Commit only a current, explicit edit; never change packed bits or another plan. */
+    internal fun savePackingPins(planId: String, expected: List<String>, proposed: List<String>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        if (plan.pinnedPacking != expected || proposed.size > MAX_PACKING_PINS || proposed.distinct() != proposed) return false
+        val eligible = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL).map { it.name }.toSet()
+        if (proposed.any { name -> PackItem.entries.none { it.name == name } ||
+                (name !in eligible && name !in plan.pinnedPacking)
+            }) return false
+        if (proposed != expected) {
+            savePlans(state.plans.map { if (it.id == planId) it.copy(pinnedPacking = proposed.toList()) else it })
+        }
+        return true
+    }
+
+    /** Local reorder applies only to the same current plan and category membership used in the editor. */
+    internal fun savePackingOrder(planId: String, expected: List<String>, expectedItems: Set<String>, proposed: List<String>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val available = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL)
+        if (plan.packingOrder != expected || available.map { it.name }.toSet() != expectedItems) return false
+        val baseline = packingOrderIds(available, expected)
+        if (proposed.size != baseline.size || proposed.toSet() != baseline.toSet() ||
+            proposed != packingOrderIds(available, proposed)
+        ) return false
+        if (proposed != baseline) {
+            savePlans(state.plans.map { if (it.id == planId) it.copy(packingOrder = proposed.toList()) else it })
+        }
+        return true
+    }
+
+    /** Bag edits are per trip, use existing IDs only, and cannot alter packing completion. */
+    internal fun savePackingBags(planId: String, expected: List<PackingBag>, proposed: List<PackingBag>): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val available = planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL)
+        if (plan.packingBags != expected || !validPackingBags(expected, proposed, available)) return false
+        if (proposed != expected) {
+            val snapshot = proposed.map { it.copy(items = it.items.toList()) }
+            savePlans(state.plans.map { if (it.id == planId) it.copy(packingBags = snapshot) else it })
+        }
+        return true
+    }
+
     fun setPlanCamping(on: Boolean) = updatePlanKeepingResult { it.copy(camping = on) }
 
     /** Rueckreise anlegen und oeffnen: Start/Ziel getauscht, Abreise eine Woche nach der berechneten Ankunft. */
@@ -2346,9 +2573,8 @@ class NavController(private val app: Application) : KidsActions {
     fun startStage(stage: Int) {
         val t = _state.value.trip ?: return
         val stop = t.stops.getOrNull(stage) ?: return
-        autoStartAfterRoute = true
         _state.update { it.copy(destination = stop, results = emptyList(), tripScreen = false, plansScreen = false, kidsScreen = false) }
-        calculateRoute()
+        calculateRoute(autoStart = true)
     }
 
     /** Beim Ankommen am Etappenziel: Punkte der Etappe merken, naechste Etappe freigeben. Gibt den Ansagetext zurueck. */
@@ -2457,6 +2683,44 @@ class NavController(private val app: Application) : KidsActions {
         val along = s.guidance?.alongMeters ?: return
         if (!s.navigating || breakPlanning || s.breakTarget != null || s.breakProposal != null) return
         planBreak(route, along)
+    }
+
+    private class PassengerRouteIdentity(val route: Route) {
+        override fun equals(other: Any?): Boolean = other is PassengerRouteIdentity && route === other.route
+        override fun hashCode(): Int = System.identityHashCode(route)
+    }
+
+    private data class PassengerStopAuthority(
+        val routeIdentity: PassengerRouteIdentity,
+        val guidanceEngine: GuidanceEngine?,
+        val requestGeneration: Long,
+        val server: RoutingServerSnapshot,
+        val preferences: Set<RouteAvoid>,
+    )
+
+    private fun passengerStopAuthority(route: Route) =
+        PassengerStopAuthority(PassengerRouteIdentity(route), engine, routeRequestGeneration, ServerConfig.snapshot(), routeAvoid())
+
+    internal fun passengerStopViewKey(route: Route): Any = passengerStopAuthority(route)
+
+    /** Read-only trip planning in Mitfahren; never publishes a driver break proposal. */
+    internal suspend fun inspectPassengerRestStop(
+        route: Route, overpass: suspend (String) -> String = ::fetchOverpass,
+        routePost: suspend (String) -> String = ::fetchRoute,
+    ): PassengerStopResult {
+        val authority = passengerStopAuthority(route)
+        fun eligible(): Boolean {
+            val current = _state.value
+            return AppNetwork.allowed && current.parentScreen && current.navigating && current.route === route &&
+                current.guidance?.let { !it.isOffRoute && !it.arrived } == true && authority == passengerStopAuthority(route)
+        }
+        val along = _state.value.guidance?.alongMeters ?: return PassengerStopResult.Unavailable
+        val result = findPassengerStop(route, along, Locale.getDefault().toLanguageTag(), authority.preferences, ::eligible, overpass,
+            if (authority.server.endpoint == null) null else routePost)
+        return if (result is PassengerStopResult.Found &&
+            (result.stop.alongMeters <= (_state.value.guidance?.alongMeters ?: Double.POSITIVE_INFINITY) || !eligible())) {
+            PassengerStopResult.Unavailable
+        } else result
     }
 
     private fun planBreak(route: Route, along: Double) {
@@ -2683,22 +2947,64 @@ class NavController(private val app: Application) : KidsActions {
         return out
     }
 
+    private data class OpenedPack(
+        val pack: OfflinePack,
+        val loaded: LoadedRoute,
+        val speed: SpeedProfile,
+        val countries: CountryTimeline?,
+        val toilets: List<ToiletStop>,
+        val quests: List<Quest>,
+    )
+
+    private var packLoadGeneration = 0L
+
+    /** Checks one saved package without installing a route, starting navigation, or downloading data. */
+    internal suspend fun checkSavedPack(
+        id: String,
+        readMap: suspend (Route) -> OfflineEvidence = { route ->
+            offline.inspectStoredRegions(Corridor.boxes(route), PACKAGE_MIN_ZOOM, PACKAGE_MAX_ZOOM)
+        },
+    ): OfflineReadiness {
+        val pack = withContext(Dispatchers.IO) { packStore.load(id) }
+        return inspectOfflinePack(app, id, pack, readMap)
+    }
+
     /** Laedt ein gespeichertes Paket ohne Netz: Route, Tempolimits, Laender, Halte, Spuren und Aufgaben. */
     fun loadPack(id: String) {
+        val generation = ++packLoadGeneration
+        val before = _state.value
+        fun isCurrent(): Boolean {
+            val current = _state.value
+            return generation == packLoadGeneration && current.route === before.route &&
+                current.destination == before.destination && current.navigating == before.navigating
+        }
         scope.launch {
-            val p = withContext(Dispatchers.IO) { packStore.load(id) }
-            if (p == null) {
+            if (!isCurrent()) return@launch
+            val opened = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pack = packStore.load(id) ?: return@withContext null
+                    OpenedPack(
+                        pack,
+                        LoadedRoute(OfflinePackCodec.route(pack), OfflinePackCodec.lanes(pack)),
+                        OfflinePackCodec.speedProfile(pack), OfflinePackCodec.countryTimeline(pack),
+                        OfflinePackCodec.toilets(pack), pack.quests.mapNotNull(PackQuests::fromPack),
+                    )
+                }.getOrNull()
+            }
+            if (!isCurrent()) return@launch
+            if (opened == null) {
                 diagnostic(DiagnosticEvent.PACK_MISSING)
                 _state.update { it.copy(error = R.string.pack_load_failed) }
                 return@launch
             }
-            val route = OfflinePackCodec.route(p)
+            val p = opened.pack
+            val route = opened.loaded.route
             diagnostic(DiagnosticEvent.PACK_OPENED)
-            installRoute(LoadedRoute(route, OfflinePackCodec.lanes(p)))
-            speedProfile = OfflinePackCodec.speedProfile(p)
-            countryTimeline = OfflinePackCodec.countryTimeline(p)
-            offlineToilets = OfflinePackCodec.toilets(p)
-            adoptQuests(p.quests.mapNotNull(PackQuests::fromPack))
+            installRoute(opened.loaded)
+            speedProfile = opened.speed
+            countryTimeline = opened.countries
+            offlineToilets = opened.toilets
+            adoptQuests(opened.quests)
             _state.update {
                 it.copy(
                     destination = Place(p.destinationName, route.line.points.last()), route = route, guidance = null, incidents = emptyList(),
@@ -2716,7 +3022,10 @@ class NavController(private val app: Application) : KidsActions {
     }
 
     fun clearOfflineMaps() {
-        offline.clear { _state.update { it.copy(pkg = PackageState(estimatedMb = it.pkg.estimatedMb)) } }
+        _state.update { it.copy(offlineMapRevision = it.offlineMapRevision + 1) }
+        offline.clear {
+            _state.update { it.copy(pkg = PackageState(estimatedMb = it.pkg.estimatedMb), offlineMapRevision = it.offlineMapRevision + 1) }
+        }
     }
 
     /** Ein Tempolimit-Fenster laden und in den Cache eintragen (wirft bei Fehler). */
@@ -2876,6 +3185,7 @@ class NavController(private val app: Application) : KidsActions {
     private fun speak(text: String) {
         if (!_state.value.settings.naviVoice) return
         diagnostic(DiagnosticEvent.NAV_VOICE_REQUESTED)
+        pauseSeries()
         kiloClips.stop() // Navigationsansagen haben Vorrang vor Kilos Aufnahmen
         if (foreignActive) endForeign()
         arbiter.navSpoken(System.currentTimeMillis())
@@ -2886,6 +3196,7 @@ class NavController(private val app: Application) : KidsActions {
     /** Navigationsansage aus Bausteinen: mit aufgenommenen Clips, wenn ALLE Teile vorhanden sind, sonst als Text per Sprachausgabe. */
     private fun speakSpoken(s: Spoken) {
         if (!_state.value.settings.naviVoice) return
+        pauseSeries()
         if (s.slots.isEmpty() || !kiloClips.playSlots(s.slots, VoiceCloudConfig.current.takeIf { FamilyVoicePolicy.allowCloud && _state.value.settings.cloudVoice && it.configured })) { speak(s.text); return }
         if (foreignActive) endForeign()
         tts?.stop()
@@ -2895,6 +3206,7 @@ class NavController(private val app: Application) : KidsActions {
 
     private fun speakQuest(text: String, utteranceId: String = "kq-quest-${System.nanoTime()}") {
         if (!_state.value.settings.kiloVoice || gameActive) return
+        pauseSeries()
         // Passt der Text zu einer Aufnahme, spricht Kilo mit der aufgenommenen Stimme, sonst die Sprachausgabe
         if (kiloClips.play(text)) return
         tts?.speakLocal(text, TextToSpeech.QUEUE_ADD, utteranceId)

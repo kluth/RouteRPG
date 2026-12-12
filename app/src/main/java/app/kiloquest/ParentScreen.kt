@@ -2,6 +2,11 @@ package app.kiloquest
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import app.kiloquest.link.toDriveDto
 import app.kiloquest.link.toExtrasDto
@@ -29,6 +34,10 @@ import androidx.compose.ui.Modifier
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -66,6 +75,8 @@ fun ParentScreen(state: UiState, nav: NavController) {
             } else {
                 app.kiloquest.ui.ToiletStatusCard(state.toilet, nav::resumeAfterToilet)
             }
+
+            PassengerStopsCard(state, nav)
 
             if (state.navigating && state.breakProposal == null && state.toilet == null) {
                 OutlinedButton(onClick = nav::suggestBreakNow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
@@ -134,6 +145,84 @@ fun ParentScreen(state: UiState, nav: NavController) {
             Text(stringResource(R.string.parent_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { nav.showParent(false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.kids_back))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PassengerStopsCard(
+    state: UiState,
+    nav: NavController,
+    lookup: suspend (app.kiloquest.nav.Route) -> PassengerStopResult = { nav.inspectPassengerRestStop(it) },
+) {
+    val route = state.route ?: return
+    val along = state.guidance?.alongMeters ?: return
+    if (!state.parentScreen || !state.navigating || state.guidance.isOffRoute || state.guidance.arrived || !AppNetwork.allowed) return
+    key(nav.passengerStopViewKey(route)) {
+        var pending by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<PassengerStopResult?>(null) }
+        val screen = rememberCoroutineScope()
+        Card(MaterialTheme.colorScheme.surfaceVariant) {
+            Text(
+                stringResource(R.string.passenger_stop_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(stringResource(R.string.passenger_stop_network_note), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    pending = true
+                    result = null
+                    screen.launch {
+                        try {
+                            result = lookup(route)
+                        } finally {
+                            pending = false
+                        }
+                    }
+                },
+                enabled = !pending,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) { Text(stringResource(R.string.passenger_stop_search)) }
+            val item = result
+            val stopAhead = (item as? PassengerStopResult.Found)?.takeIf { it.stop.alongMeters > along }
+            val status = when {
+                pending -> stringResource(R.string.passenger_stop_loading)
+                stopAhead != null -> stringResource(
+                    R.string.passenger_stop_ahead,
+                    formatKm(stopAhead.stop.alongMeters - along),
+                    nav.stopText(stopAhead.stop),
+                )
+                item is PassengerStopResult.None -> stringResource(R.string.passenger_stop_none)
+                item != null -> stringResource(R.string.passenger_stop_unavailable)
+                else -> null
+            }
+            if (status != null) {
+                Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (stopAhead != null) {
+                Text(stopAhead.extraMeters?.let { stringResource(R.string.passenger_stop_detour, formatKm(it)) }
+                    ?: stringResource(R.string.passenger_stop_detour_unknown))
+                Text(stringResource(if (stopAhead.stop.toiletsNearby) R.string.passenger_stop_wc_nearby else R.string.passenger_stop_wc_unknown))
+                Text(stringResource(R.string.passenger_stop_access_unknown), style = MaterialTheme.typography.bodySmall)
+
+                val locale = androidx.core.os.ConfigurationCompat.getLocales(
+                    androidx.compose.ui.platform.LocalConfiguration.current
+                )[0] ?: java.util.Locale.getDefault()
+                val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale)
+                val stamp = stopAhead.osmBase?.let { dates.format(java.util.Date(it.toEpochMilli())) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (stamp == null) stringResource(R.string.passenger_stop_source_unknown)
+                        else stringResource(R.string.passenger_stop_source, stamp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.passenger_stop_fetched, dates.format(java.util.Date(stopAhead.fetchedAt.toEpochMilli()))),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }

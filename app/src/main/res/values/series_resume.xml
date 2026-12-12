@@ -1,0 +1,7 @@
+<resources>
+    <string name="series_resume">Continue</string>
+    <string name="series_restart">From the beginning</string>
+    <string name="series_pause">Pause story</string>
+    <string name="series_changed">The story has changed. You can listen from the beginning.</string>
+    <string name="series_local_voice_missing">The story could not play offline right now.</string>
+</resources>

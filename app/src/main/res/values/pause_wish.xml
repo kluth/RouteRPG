@@ -1,0 +1,9 @@
+<resources>
+    <string name="pause_wish">Request a break</string>
+    <string name="pause_wish_waiting">Waiting for delivery confirmation…</string>
+    <string name="pause_wish_received">Delivered. A stop has not been confirmed.</string>
+    <string name="pause_wish_unconfirmed">Delivery not confirmed.</string>
+    <string name="pause_wish_unavailable">A request is not possible right now.</string>
+    <string name="pause_wish_update">Update the app on the main device to request a break.</string>
+    <string name="pause_wish_inbox">Passengers requested a break.</string>
+</resources>

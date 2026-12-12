@@ -44,6 +44,8 @@ internal fun LocalDeviceScreen(app: KiloQuestApp, ui: UiState, access: DeviceAcc
                     LinkClientCard(ui.ageBand)
                 } else if (access.audience == DeviceAudience.ADULT) {
                     ChoiceHeading(R.string.device_online_title, R.string.device_online_body)
+                    PhonePaperBingoEntry(access.audience, ui,
+                        { app.audience.state.value.audience }, { nav.state.value })
                     AudienceButton(R.string.device_online_enable) { app.audience.enableOnline() }
                     AudienceButton(R.string.device_audience_later) { later = true }
                 } else {

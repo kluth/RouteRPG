@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_bags_title">Packing bags</string>
+    <string name="packing_bags_filter">Bag filter</string>
+    <string name="packing_bags_all">All bags</string>
+    <string name="packing_bags_unassigned">Unassigned</string>
+    <string name="packing_bags_filter_empty">No items in this view.</string>
+    <string name="packing_bags_name">Bag name</string>
+    <string name="packing_bags_add">Add bag</string>
+    <string name="packing_bags_hint">Choose or add a bag. Assigning an item moves it from any other bag without changing its checkmark.</string>
+    <string name="packing_bags_assigned_to">Currently in %1$s</string>
+    <string name="packing_bags_remove">Remove bag</string>
+    <string name="packing_bags_save">Save bags</string>
+    <string name="packing_bags_cancel">Cancel</string>
+    <string name="packing_bags_stale">The packing list changed. Close this editor and try again.</string>
+    <string name="packing_bags_name_error">Use a unique name of up to %1$d characters.</string>
+    <string name="packing_bags_limit">You can add up to %1$d bags.</string>
+</resources>

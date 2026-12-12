@@ -1,0 +1,154 @@
+package app.kiloquest.ui.kids
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.kiloquest.R
+import app.kiloquest.game.LookoutCatalog
+import app.kiloquest.game.LookoutPrompt
+import app.kiloquest.game.LookoutScene
+
+/** A local, unscored activity. Nothing here enters the route or paired-device quest pipeline. */
+@Composable
+internal fun KidsLookout(
+    style: KidsStyle, calm: Boolean, lookOut: String, modifier: Modifier, header: @Composable () -> Unit,
+) {
+    var sceneName by rememberSaveable { mutableStateOf(LookoutScene.UNKNOWN.name) }
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var screenPaused by rememberSaveable { mutableStateOf(false) }
+    var choosingScene by rememberSaveable { mutableStateOf(false) }
+    val taskScroll = rememberScrollState()
+    val calmScroll = rememberScrollState()
+    val pausedScroll = rememberScrollState()
+    // Put the header in the scrollable region as well, so large text or a short viewport
+    // can't squeeze out the task body. Only the screen pause stays outside that region.
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(
+                when {
+                    calm -> calmScroll
+                    screenPaused -> pausedScroll
+                    else -> taskScroll
+                },
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            header()
+            // Hiding the task disposes the speaker and stops active local speech.
+            when {
+                calm -> CalmCard(style, lookOut)
+                !screenPaused -> LookoutTask(
+                    style, sceneName, selectedKey, choosingScene,
+                    onScene = { scene ->
+                        if (sceneName != scene.name) selectedKey = null
+                        sceneName = scene.name
+                        choosingScene = false
+                    },
+                    onPrompt = { selectedKey = it },
+                    onChooseScene = { choosingScene = true },
+                )
+            }
+        }
+        if (!calm) {
+            if (screenPaused) {
+                LookoutButton(stringResource(R.string.lookout_resume), style, primary = true) { screenPaused = false }
+            } else {
+                LookoutButton(stringResource(R.string.lookout_pause), style) { screenPaused = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LookoutTask(
+    style: KidsStyle, sceneName: String, selectedKey: String?, choosingScene: Boolean,
+    onScene: (LookoutScene) -> Unit, onPrompt: (String?) -> Unit, onChooseScene: () -> Unit,
+) {
+    val options = LookoutCatalog.options(style.band, LookoutScene.valueOf(sceneName))
+    val selected = options.firstOrNull { it.textKey == selectedKey }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (choosingScene) {
+            LookoutScene.entries.forEach { scene ->
+                val label = when (scene) {
+                    LookoutScene.UNKNOWN -> R.string.lookout_anywhere
+                    LookoutScene.CITY -> R.string.lookout_city
+                    LookoutScene.COUNTRYSIDE -> R.string.lookout_countryside
+                    LookoutScene.WOODS -> R.string.lookout_woods
+                    LookoutScene.WATER -> R.string.lookout_water
+                    LookoutScene.MOUNTAINS -> R.string.lookout_mountains
+                }
+                LookoutButton(stringResource(label), style, primary = scene.name == sceneName, selection = scene.name == sceneName) {
+                    onScene(scene)
+                }
+            }
+        } else if (selected == null) {
+            options.forEach { prompt ->
+                LookoutButton(stringResource(prompt.androidTextId()), style) { onPrompt(prompt.textKey) }
+            }
+            LookoutButton(stringResource(R.string.lookout_choose_scene), style, onClick = onChooseScene)
+        } else {
+            key(selected) {
+                val question = stringResource(selected.androidTextId())
+                val speak = rememberSpeaker()
+                Text(question, Modifier.asHeading(), style = kidsText(style.questSp), color = style.text)
+                LookoutButton(stringResource(R.string.lookout_read), style, primary = true) { speak(question) }
+                LookoutButton(stringResource(R.string.lookout_skip), style) { onPrompt(null) }
+            }
+        }
+    }
+}
+
+/** No ripple, button scale or added haptic/audio. Meets the existing child touch-target sizes. */
+@Composable
+internal fun LookoutButton(
+    label: String, style: KidsStyle, primary: Boolean = false, selection: Boolean? = null, onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().heightIn(min = style.buttonHeight)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                role = Role.Button, onClick = onClick)
+            .semantics { selection?.let { selected = it } },
+        color = if (primary) style.accent else style.container,
+        contentColor = if (primary) style.onAccent else style.text,
+        shape = RoundedCornerShape(28.dp),
+    ) {
+        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 13.dp), style = kidsText((style.questSp - 2).coerceAtLeast(18)))
+    }
+}
+
+/** Statically referenced so resource shrinking retains every localized observation. */
+@StringRes
+private fun LookoutPrompt.androidTextId(): Int = when (this) {
+    LookoutPrompt.DRAW -> R.string.lookout_draw
+    LookoutPrompt.RED_THINGS -> R.string.lookout_red_things
+    LookoutPrompt.SHUTTERS -> R.string.lookout_shutters
+    LookoutPrompt.FIELD_ANIMAL -> R.string.lookout_field_animal
+    LookoutPrompt.ODD_TREE -> R.string.lookout_odd_tree
+    LookoutPrompt.REFLECTION -> R.string.lookout_reflection
+    LookoutPrompt.TURTLE_MOUNTAIN -> R.string.lookout_turtle_mountain
+    LookoutPrompt.SHARP_AND_ROUND -> R.string.lookout_sharp_and_round
+    LookoutPrompt.HEIGHT_OR_DISTANCE -> R.string.lookout_height_or_distance
+}

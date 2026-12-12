@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_bags_title">Packtaschen</string>
+    <string name="packing_bags_filter">Nach Tasche filtern</string>
+    <string name="packing_bags_all">Alle Taschen</string>
+    <string name="packing_bags_unassigned">Ohne Tasche</string>
+    <string name="packing_bags_filter_empty">Keine Dinge in dieser Ansicht.</string>
+    <string name="packing_bags_name">Name der Tasche</string>
+    <string name="packing_bags_add">Tasche hinzufügen</string>
+    <string name="packing_bags_hint">Wähle eine Tasche oder füge eine hinzu. Ein zugeordnetes Ding wechselt die Tasche, sein Häkchen bleibt unverändert.</string>
+    <string name="packing_bags_assigned_to">Aktuell in %1$s</string>
+    <string name="packing_bags_remove">Tasche auflösen</string>
+    <string name="packing_bags_save">Taschen speichern</string>
+    <string name="packing_bags_cancel">Abbrechen</string>
+    <string name="packing_bags_stale">Die Packliste hat sich geändert. Schließe die Taschenverwaltung und versuche es erneut.</string>
+    <string name="packing_bags_name_error">Verwende einen eindeutigen Namen mit bis zu %1$d Zeichen.</string>
+    <string name="packing_bags_limit">Du kannst bis zu %1$d Taschen hinzufügen.</string>
+</resources>

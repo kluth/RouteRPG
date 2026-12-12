@@ -80,12 +80,47 @@ object OfflinePackCodec {
     )
 
     fun route(p: OfflinePack): Route {
-        val line = Polyline(PolylineCodec.decode(p.shape))
+        val points = decodePackShape(p.shape)
+        val line = Polyline(points)
+        require(line.lengthMeters.isFinite() && line.lengthMeters > 0.0 &&
+            points.zipWithNext().any { (a, b) ->
+                a.lat != b.lat || (kotlin.math.abs(a.lat) != 90.0 && a.lon != b.lon &&
+                    kotlin.math.abs(a.lon - b.lon) != 360.0)
+            }) { "Offline route needs nonzero geometry" }
         return Route(
             line,
             p.maneuvers.map { Maneuver(it.type, it.text, it.pre, it.post, it.streets, it.at, it.length, it.exit) },
             p.lengthMeters, p.durationSeconds,
         )
+    }
+
+    // Only Offline Pack v1 is tightened here. Other polyline callers keep their existing input rules.
+    private fun decodePackShape(encoded: String): List<LatLon> {
+        var index = 0
+        fun delta(): Long {
+            var value = 0L
+            // Two valid world coordinates can differ by at most 360 degrees at precision six.
+            for (shift in 0..25 step 5) {
+                require(index < encoded.length) { "Incomplete offline route coordinate" }
+                val part = encoded[index++].code - 63
+                require(part in 0..63) { "Invalid offline route character" }
+                value = value or ((part and 31).toLong() shl shift)
+                if (part < 32) return if (value and 1L == 0L) value shr 1 else (value shr 1).inv()
+            }
+            throw IllegalArgumentException("Offline route coordinate is too large")
+        }
+        val points = ArrayList<LatLon>()
+        var lat = 0L
+        var lon = 0L
+        while (index < encoded.length) {
+            lat += delta()
+            lon += delta()
+            require(lat in -90_000_000L..90_000_000L && lon in -180_000_000L..180_000_000L) {
+                "Offline route coordinate out of bounds"
+            }
+            points += LatLon(lat / 1_000_000.0, lon / 1_000_000.0)
+        }
+        return points
     }
 
     fun speedProfile(p: OfflinePack) = SpeedProfile.restore(p.speed.map { SpeedSegment(it.from, it.to, it.limit) }, p.speedCoveredUntil)

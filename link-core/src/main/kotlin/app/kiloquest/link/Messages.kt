@@ -160,6 +160,7 @@ sealed interface ClientMsg {
     @Serializable @SerialName("toilet_request") data object ToiletRequest : ClientMsg
     /** Beifahrer: jetzt eine Pause vorschlagen lassen (Rastplatz voraus), statt auf den Pausentakt zu warten. */
     @Serializable @SerialName("break_request") data object BreakRequest : ClientMsg
+    @Serializable @SerialName("pause_wish") data class PauseWish(val id: String) : ClientMsg
     /** Beifahrer: Antwort auf eine Foto-Bitte ([taken] = Foto gemacht, sonst "Spaeter"); die Bitte hat die Nummer [id]. */
     @Serializable @SerialName("photo_answer") data class PhotoAnswer(val id: String, val taken: Boolean) : ClientMsg
     /** Beifahrer: Befehl an das Hauptgeraet (Name siehe [Cmds]), optional mit Nummer (z. B. Stopp Nr. 2). Das Hauptgeraet spricht und hoert zu. */
@@ -186,7 +187,8 @@ object Cmds {
 /** Nachrichten Hauptgeraet -> Geraet. */
 @Serializable
 sealed interface HostMsg {
-    @Serializable @SerialName("welcome") data class Welcome(val role: Role, val player: Int, val version: Int = PROTOCOL_VERSION) : HostMsg
+    @Serializable @SerialName("welcome") data class Welcome(val role: Role, val player: Int, val version: Int = PROTOCOL_VERSION, val pauseReceipt: Boolean = false) : HostMsg
+    @Serializable @SerialName("pause_receipt") data class PauseReceipt(val id: String, val received: Boolean) : HostMsg
     @Serializable @SerialName("denied") data class Denied(val reason: DenyReason) : HostMsg
     @Serializable @SerialName("snapshot") data class SnapshotMsg(val snapshot: Snapshot) : HostMsg
     @Serializable @SerialName("route") data class RouteMsg(val route: RouteDto?) : HostMsg

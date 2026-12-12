@@ -15,6 +15,9 @@ object TripOps {
             startDay = startDay,
             stays = t.stays.map { it.copy(checkInDay = it.checkInDay + shift) },
             packed = emptyList(),
+            pinnedPacking = emptyList(),
+            packingOrder = emptyList(),
+            packingBags = emptyList(),
         )
     }
 }
