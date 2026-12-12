@@ -1,0 +1,149 @@
+name: Wear API36 system host d46e (isolated QA)
+on:
+  push:
+    branches:
+      - qa/wear-system-host-d46e
+    paths:
+      - '.github/workflows/wear-system-host-d46e.yml'
+      - 'tools/wear-qa/host_d46e.py'
+permissions:
+  contents: read
+concurrency:
+  group: wear-system-host-d46e
+  cancel-in-progress: false
+jobs:
+  system-host:
+    if: github.repository == 'kluth/RouteRPG' && github.ref == 'refs/heads/qa/wear-system-host-d46e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    env:
+      EXACT_WEAR: d46ed289837eb89fec14c19b066f5d1aa82c7f4c
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d46ed289837eb89fec14c19b066f5d1aa82c7f4c
+          path: exact-wear
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Preflight isolated image and exact debug app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C exact-wear rev-parse HEAD)" = "$EXACT_WEAR"
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          if ! dpkg-query -W -f='${db:Status-Abbrev}' libpulse0 2>/dev/null | grep -q '^ii'; then
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -y --no-install-recommends libpulse0
+          fi
+          d=$(mktemp -d "$RUNNER_TEMP/kilo-wear-host.XXXXXXXX")
+          printf 'TEST_HOME=%s\n' "$d" >> "$GITHUB_ENV"
+          test -n "${ANDROID_HOME:-}"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;35.0.0'
+          export ANDROID_USER_HOME="$d/android-user"
+          mkdir -p "$ANDROID_USER_HOME"
+          (cd exact-wear && ./gradlew --no-daemon --max-workers=2 -p wearos assembleDebug)
+          app=exact-wear/wearos/build/outputs/apk/debug/KiloQuestWear-debug.apk
+          test -f "$app"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$app" > "$d/apk-badging"
+          grep -F "package: name='cloud.kluth.kiloquest.wear.debug' versionCode='20'" "$d/apk-badging"
+          grep -Fx "targetSdkVersion:'36'" "$d/apk-badging"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$app" | tee "$d/debug-signer"
+          grep -F 'CN=Android Debug' "$d/debug-signer"
+          sha256sum "$app"
+          printf 'EXACT_SOURCE=%s\n' "$EXACT_WEAR"
+      - name: Boot the pinned disposable Wear OS 6.0 round AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$TEST_HOME"
+          fetch() {
+            local url=$1 file=$2 hash=$3
+            curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 300 "$url" -o "$file"
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check --strict
+          }
+          repo=https://dl.google.com/android/repository
+          fetch "$repo/emulator-linux_x64-16982698.zip" "$d/emulator.zip" cebcc36022e052ac1fa438466ada142d9e4c04dca8127758c3e195a3d5cc42e0
+          fetch "$repo/platform-tools_r37.0.3-linux.zip" "$d/adb.zip" 214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
+          fetch "$repo/sys-img/android-wear/x86_64-36_signed_r01.zip" "$d/wear.zip" f609d76ef7aadd58eb8d8dfadd022b1b55fe62768d2d9415e7ba6c9ceb0481e9
+          mkdir -p "$d/sdk/system-images/android-wear" "$d/user" "$d/avd/kilo_host_qa.avd"
+          unzip -q "$d/emulator.zip" -d "$d/sdk"
+          unzip -q "$d/adb.zip" -d "$d/sdk"
+          unzip -q "$d/wear.zip" -d "$d/sdk/system-images/android-wear"
+          p="$d/sdk/system-images/android-wear/x86_64/source.properties"
+          grep -x 'AndroidVersion.ApiLevel=36' "$p"
+          grep -x 'Pkg.Revision=1' "$p"
+          grep -x 'SystemImage.Abi=x86_64' "$p"
+          rm -- "$d/emulator.zip" "$d/adb.zip" "$d/wear.zip"
+          cat >"$d/avd/kilo_host_qa.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$d/avd/kilo_host_qa.avd
+          target=android-36
+          EOF
+          cat >"$d/avd/kilo_host_qa.avd/config.ini" <<'EOF'
+          AvdId=kilo_host_qa
+          PlayStore.enabled=false
+          abi.type=x86_64
+          avd.ini.displayname=Kilo Quest Wear Host QA
+          avd.ini.encoding=UTF-8
+          disk.dataPartition.size=6442450944
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.lcd.circular=true
+          hw.lcd.density=320
+          hw.lcd.height=384
+          hw.lcd.width=384
+          hw.ramSize=2048
+          image.sysdir.1=system-images/android-wear/x86_64/
+          skin.dynamic=yes
+          skin.name=384x384
+          tag.display=Wear OS
+          tag.id=android-wear-signed
+          EOF
+          export ANDROID_HOME="$d/sdk" ANDROID_SDK_ROOT="$d/sdk"
+          export ANDROID_USER_HOME="$d/user" ANDROID_AVD_HOME="$d/avd"
+          adb="$d/sdk/platform-tools/adb"
+          serial=emulator-5580
+          adb_table() { "$adb" devices | awk 'NR > 1 && NF >= 2 { print $1, $2 }'; }
+          test -z "$(adb_table)"
+          "$d/sdk/emulator/emulator" -accel-check
+          "$d/sdk/emulator/emulator" -avd kilo_host_qa -port 5580 -accel on -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -wipe-data >"$d/emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for _ in {1..72}; do
+            kill -0 "$emu_pid" || exit 1
+            case "$(adb_table)" in
+              "$serial device")
+                if [[ $(timeout 3s "$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then ready=true; break; fi;;
+              ''|"$serial offline") ;;
+              *) exit 1;;
+            esac
+            sleep 5
+          done
+          test "$ready" = true
+          test "$(adb_table)" = "$serial device"
+          test "$(timeout 10s "$adb" -s "$serial" emu avd name | head -n1 | tr -d '\r')" = kilo_host_qa
+          test "$(timeout 10s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+          "$adb" -s "$serial" shell pm list features | tr -d '\r' | grep -Fx 'feature:android.hardware.type.watch'
+          "$adb" -s "$serial" shell getprop ro.build.fingerprint
+          "$adb" -s "$serial" shell wm size
+          timeout 40s "$adb" -s "$serial" install exact-wear/wearos/build/outputs/apk/debug/KiloQuestWear-debug.apk
+          # Never open Play or sign in, and never skip an observed onboarding screen to claim host proof.
+          timeout 480s python3 tools/wear-qa/host_d46e.py "$adb" "$serial" | tee "$d/host-results"
+          grep -Fx 'WEAR_APP_ENTRY PASS' "$d/host-results"
+          for label in SHORT_TEXT_CONTROL NEUTRAL_COLD DIRECT_COLD NEUTRAL_ACTIVE DIRECT_OVER_COCKPIT TIMER_UNCHANGED BACK RECENTS TILE; do
+            grep -E "^WEAR_HOST $label (PASS|FAIL|NOT_RUN)( |$)" "$d/host-results"
+          done
+          if grep -Eq '^WEAR_HOST [A-Z_]+ FAIL( |$)' "$d/host-results"; then exit 1; fi
