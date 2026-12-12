@@ -44,6 +44,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
+    private static final String TIMER_ONLY = "planner_timer_only";
+    private static final String PULSE_PERMISSION_PENDING = "pulse_permission_pending";
     static final String STARTED_AT = "started_at";
     private static final long EXTEND_MS = 5 * 60_000L;
     private static final long MAX_BREAK_MS = 30 * 60_000L;
@@ -64,7 +66,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
-    private Button oneOffBreakControl, tileSetupHelp;
+    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle;
+    private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
     private long displayedEndTime;
@@ -82,7 +85,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
     private SensorManager sensors;
-    private boolean reading;
+    private boolean reading, pulsePermissionPending;
     private boolean visible;
 
     private final Runnable tick = new Runnable() {
@@ -104,6 +107,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             return;
         }
         sensors = getSystemService(SensorManager.class);
+        pulsePermissionPending = saved != null && saved.getBoolean(PULSE_PERMISSION_PENDING);
 
         ScrollView scroll = new ScrollView(this);
         plannerScroll = scroll;
@@ -187,10 +191,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         status = label(stack, R.string.reminder_note, 12, MUTED);
         reminderSettings = button(R.string.reminder_settings, false, this::openReminderSettings);
         reminderAvailability = PauseReminder.availability(this);
-        section(R.string.pulse_heading);
-        pulse = label(stack, R.string.pulse_hint, 13, MUTED);
+        pulseSectionToggle = button(R.string.pulse_hide_section, false, this::togglePulseSection);
+        pulseSectionToggle.setSoundEffectsEnabled(false);
+        pulseSectionToggle.setHapticFeedbackEnabled(false);
+        pulseSection = new LinearLayout(this);
+        pulseSection.setOrientation(LinearLayout.VERTICAL);
+        stack.addView(pulseSection, row(0));
+        section(pulseSection, R.string.pulse_heading);
+        pulse = label(pulseSection, R.string.pulse_hint, 13, MUTED);
         pulse.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        button(R.string.read_pulse, false, this::requestPulse);
+        Button measure = button(pulseSection, getText(R.string.read_pulse), false);
+        measure.setOnClickListener(v -> {
+            // An action captured before hiding the section cannot start a measurement.
+            if (pulseSection.getVisibility() == View.VISIBLE) requestPulse();
+        });
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
         tileSetupHelp = button(R.string.tile_setup_help, false, this::openTileSetupHelp);
@@ -198,6 +212,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
         tileSetupHelp.setHapticFeedbackEnabled(false);
         refresh();
         if (saved == null) revealIntervalsIfRequested(getIntent());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(PULSE_PERMISSION_PENDING, pulsePermissionPending);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -334,7 +353,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private TextView section(int resource) {
-        TextView view = label(stack, resource, 15, TEAL);
+        return section(stack, resource);
+    }
+
+    private TextView section(LinearLayout parent, int resource) {
+        TextView view = label(parent, resource, 15, TEAL);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setAccessibilityHeading(true);
         view.setLayoutParams(row(16));
@@ -601,6 +624,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         refreshReminders(end, isBreak);
+        refreshPulseSection(end);
     }
 
     private void refreshReminders(long end, boolean isBreak) {
@@ -740,12 +764,36 @@ public final class WearActivity extends Activity implements SensorEventListener 
         refresh();
     }
 
+    private boolean canTogglePulseSection(long end) {
+        return foreground && end == 0 && !reading && !pulsePermissionPending;
+    }
+
+    private void togglePulseSection() {
+        long end = state.getLong(PauseReminder.END, 0);
+        if (!canTogglePulseSection(end)) return;
+        state.edit().putBoolean(TIMER_ONLY, !state.getBoolean(TIMER_ONLY, false)).apply();
+        refreshPulseSection(end);
+    }
+
+    private void refreshPulseSection(long end) {
+        boolean hidden = state.getBoolean(TIMER_ONLY, false) && !reading && !pulsePermissionPending;
+        pulseSection.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        pulseSection.setImportantForAccessibility(hidden
+            ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        int action = hidden ? R.string.pulse_show_section : R.string.pulse_hide_section;
+        if (!getText(action).equals(pulseSectionToggle.getText())) pulseSectionToggle.setText(action);
+        pulseSectionToggle.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
+        pulseSectionToggle.setEnabled(canTogglePulseSection(end));
+    }
+
     private String pulsePermission() {
         return Build.VERSION.SDK_INT >= 36 ? READ_HEART_RATE : Manifest.permission.BODY_SENSORS;
     }
 
     private void requestPulse() {
         if (checkSelfPermission(pulsePermission()) != PackageManager.PERMISSION_GRANTED) {
+            pulsePermissionPending = true;
+            refreshPulseSection(state.getLong(PauseReminder.END, 0));
             requestPermissions(new String[]{pulsePermission()}, REQUEST_PULSE);
         } else beginPulse();
     }
@@ -788,8 +836,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         boolean granted = result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED;
         if (code == REQUEST_NOTIFICATIONS) setReminders(granted && PauseReminder.hasRuntimePermission(this));
         if (code == REQUEST_PULSE) {
+            pulsePermissionPending = false;
             if (granted) beginPulse();
             else pulse.setText(R.string.pulse_unavailable);
+            refreshPulseSection(state.getLong(PauseReminder.END, 0));
         }
     }
 }
