@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_detail_custom">Eigene Packeinträge</string>
+    <string name="packing_detail_need">Griffbereit nach Etappe</string>
+    <string name="packing_detail_expiry">Gültigkeitsdaten</string>
+    <string name="packing_custom_empty">Noch keine eigenen Packeinträge.</string>
+    <string name="packing_custom_add">Eigenen Eintrag hinzufügen</string>
+    <string name="packing_custom_name">Name des Packeintrags</string>
+    <string name="packing_custom_category">Kategorie: %1$s</string>
+    <string name="packing_custom_save">Eintrag speichern</string>
+    <string name="packing_custom_symbol">Symbol ändern</string>
+    <string name="packing_custom_remove">Eigenen Eintrag entfernen</string>
+    <string name="packing_custom_remove_prompt">„%1$s“ und seine Packnotizen aus dieser Reise entfernen?</string>
+    <string name="packing_custom_remove_confirm">Eintrag endgültig entfernen</string>
+    <string name="packing_detail_selected">%1$s (ausgewählt)</string>
+    <string name="packing_symbol_clothing">Dreieck</string>
+    <string name="packing_symbol_water">Kreis</string>
+    <string name="packing_symbol_cable">Blitz</string>
+    <string name="packing_symbol_document">Streifen</string>
+    <string name="packing_symbol_none">Kein Symbol</string>
+    <string name="packing_detail_item">Packeintrag: %1$s</string>
+    <string name="packing_detail_choose">Packeintrag auswählen</string>
+    <string name="packing_detail_rejected">Die Änderung konnte nicht gespeichert werden. Prüfe das Datum oder wähle den Eintrag erneut.</string>
+    <string name="packing_need_empty">Noch nichts einer Etappe zugeordnet.</string>
+    <string name="packing_need_day">Erster Bedarf am Reisetag</string>
+    <string name="packing_need_day_display">Reisetag: %1$s</string>
+    <string name="packing_need_stay">Halt: %1$s am %2$s</string>
+    <string name="packing_need_pick_stay">Halt %1$d: %2$s am %3$s</string>
+    <string name="packing_need_clear">Etappenzuordnung entfernen</string>
+    <string name="packing_need_unresolved">Etappe ungeklärt: Halt oder Tag erneut auswählen.</string>
+    <string name="packing_expiry_summary">Gültigkeit vor Abfahrt prüfen</string>
+    <string name="packing_expiry_confirm_departure">Abfahrt am %1$s bestätigen</string>
+    <string name="packing_expiry_personal">Freiwillige persönliche Notiz. Keine Prüfung von Dokumenten oder Vorschriften.</string>
+    <string name="packing_expiry_valid_through">Gültig bis einschließlich</string>
+    <string name="packing_expiry_clear">Gültigkeitsdatum entfernen</string>
+    <string name="packing_expiry_unknown">%1$s · ohne bestätigtes Abfahrtsdatum nicht eingeordnet</string>
+    <string name="packing_expiry_before">%1$s · vor der geplanten Abfahrt</string>
+    <string name="packing_expiry_on_after">%1$s · am oder nach dem geplanten Abfahrtstag</string>
+    <string name="packing_expiry_copy_choose">Datumsnotizen zum Kopieren auswählen</string>
+    <string name="packing_expiry_copy_selected">Nur ausgewählte Datumsnotizen kopieren</string>
+</resources>

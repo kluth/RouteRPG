@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pet_pause_title">Personal pet stops</string>
+    <string name="pet_pause_stationary_note">Edit only while stopped. Save a rest area you already know.</string>
+    <string name="pet_pause_confirm_parked">Open while stopped</string>
+    <string name="pet_pause_close">Close notes</string>
+    <string name="pet_pause_privacy">Your notes stay on this phone and do not change any route.</string>
+    <string name="pet_pause_unknown">Pet suitability, facilities and opening hours are unknown.</string>
+    <string name="pet_pause_store_failed">Your change was not saved.</string>
+    <string name="pet_pause_unavailable">Saved notes cannot be read.</string>
+    <string name="pet_pause_empty">No personal rest stop saved yet.</string>
+    <string name="pet_pause_add">Save a known rest stop</string>
+    <string name="pet_pause_capacity">The list is full. Remove one entry to add another.</string>
+    <string name="pet_pause_no_note">No personal note saved.</string>
+    <string name="pet_pause_own_note">Personal note: %1$s</string>
+    <string name="pet_pause_back_to_list">Back to saved stops</string>
+    <string name="pet_pause_delete_question">Delete your note for “%1$s”?</string>
+    <string name="pet_pause_delete_confirm">Permanently delete note</string>
+    <string name="pet_pause_edit">Edit note</string>
+    <string name="pet_pause_delete">Delete note</string>
+    <string name="pet_pause_label">Rest stop name</string>
+    <string name="pet_pause_note">Personal note (optional)</string>
+    <string name="pet_pause_save">Save privately</string>
+</resources>

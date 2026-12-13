@@ -2150,6 +2150,17 @@ class NavController(private val app: Application) : KidsActions {
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
 
+    /** Reject a stale editor, another plan, or any mutation during navigation. */
+    internal fun editPackingDetails(expected: PlannedTrip, update: (PlannedTrip) -> PlannedTrip?): Boolean {
+        val state = _state.value
+        if (!state.plansScreen || state.navigating || state.planOpenId != expected.id) return false
+        val current = state.plans.firstOrNull { it.id == expected.id } ?: return false
+        if (current != expected) return false
+        val next = update(current)?.takeIf { it.id == current.id } ?: return false
+        if (next != current) savePlans(state.plans.map { if (it.id == current.id) next else it })
+        return true
+    }
+
     fun setPlanCamping(on: Boolean) = updatePlanKeepingResult { it.copy(camping = on) }
 
     /** Rueckreise anlegen und oeffnen: Start/Ziel getauscht, Abreise eine Woche nach der berechneten Ankunft. */

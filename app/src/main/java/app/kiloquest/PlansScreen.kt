@@ -74,7 +74,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private fun dateText(day: Int): String =
+internal fun dateText(day: Int): String =
     LocalDate.ofEpochDay(day.toLong()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 private fun daysUntil(day: Int): Int = (day - LocalDate.now().toEpochDay()).toInt()
@@ -91,11 +91,14 @@ private fun hoursText(seconds: Double): String {
 /** Datumsfeld: zeigt das Datum und oeffnet bei Tipp eine Kalenderauswahl. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateField(label: String, day: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun DateField(
+    label: String, day: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier, multiline: Boolean = false,
+) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = modifier) { Text("$label: ${dateText(day)}", maxLines = 1) }
+    OutlinedButton(onClick = { open = true }, modifier = modifier) { Text("$label: ${dateText(day)}", maxLines = if (multiline) Int.MAX_VALUE else 1) }
     if (open) {
-        val st = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
+        val st = if (multiline) rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L, yearRange = 1900..2199)
+        else rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
         DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {
@@ -276,12 +279,13 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
         style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.semantics { heading() },
     )
-    PackingOverview(checklist)
+    PackingOverview(checklist, plan.customPacking)
+    PackingExpirySummary(plan, checklist, !state.navigating, nav)
     OutlinedTextField(
         value = plan.name, onValueChange = { v -> nav.updatePlan { it.copy(name = v) } },
         label = { Text(stringResource(R.string.plan_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
-    DateField(stringResource(R.string.plan_start_date), plan.startDay, { d -> nav.updatePlan { it.copy(startDay = d) } }, Modifier.fillMaxWidth())
+    DateField(stringResource(R.string.plan_start_date), plan.startDay, { d -> nav.updatePlan { it.copy(startDay = d, packingDepartureConfirmed = true) } }, Modifier.fillMaxWidth())
 
     Text(stringResource(R.string.plan_from) + ": " + (plan.origin?.name ?: stringResource(R.string.plan_not_set)))
     Text(stringResource(R.string.plan_to) + ": " + (plan.destination?.name ?: stringResource(R.string.plan_not_set)))
@@ -333,7 +337,7 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
     Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = state.planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
     state.planResult?.let { PlanResultView(it, state.pkg, nav) }
 
-    PackingSection(nav, plan, checklist)
+    PackingSection(nav, plan, checklist, editable = !state.navigating)
     val ctx = LocalContext.current
     OutlinedButton(onClick = { shareCalendar(ctx, plan, state.planResult?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title)) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.plan_export))
@@ -399,7 +403,7 @@ private fun PlanResultView(res: PlanResult, pkg: PackageState, nav: NavControlle
 }
 
 @StringRes
-private fun packLabel(i: PackItem): Int = when (i) {
+internal fun packLabel(i: PackItem): Int = when (i) {
     PackItem.ID_PAPERS -> R.string.pack_id_papers
     PackItem.BOOKINGS -> R.string.pack_bookings
     PackItem.INSURANCE_CARD -> R.string.pack_insurance_card
@@ -429,7 +433,7 @@ private fun packLabel(i: PackItem): Int = when (i) {
 }
 
 @StringRes
-private fun packCategoryLabel(c: PackCategory): Int = when (c) {
+internal fun packCategoryLabel(c: PackCategory): Int = when (c) {
     PackCategory.DOCUMENTS -> R.string.packcat_documents
     PackCategory.CLOTHES -> R.string.packcat_clothes
     PackCategory.HEALTH -> R.string.packcat_health
@@ -452,8 +456,10 @@ private fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChec
 }
 
 @Composable
-private fun PackingOverview(checklist: PackingChecklist) {
-    if (checklist.totalCount == 0) return
+private fun PackingOverview(checklist: PackingChecklist, custom: List<app.kiloquest.nav.CustomPackingItem>) {
+    val total = checklist.totalCount + custom.size
+    if (total == 0) return
+    val packed = checklist.packedCount + custom.count { it.packed }
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -468,16 +474,16 @@ private fun PackingOverview(checklist: PackingChecklist) {
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                stringResource(R.string.plan_pack_progress, checklist.packedCount, checklist.totalCount),
+                stringResource(R.string.plan_pack_progress, packed, total),
                 style = MaterialTheme.typography.bodyMedium,
             )
             LinearProgressIndicator(
-                progress = { checklist.progress },
+                progress = { packed.toFloat() / total },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {},
                 color = colors.onSecondaryContainer,
                 trackColor = colors.onSecondaryContainer.copy(alpha = 0.22f),
             )
-            if (checklist.allPacked) {
+            if (packed == total) {
                 Text(stringResource(R.string.pack_checklist_complete), style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -486,7 +492,7 @@ private fun PackingOverview(checklist: PackingChecklist) {
 
 /** Packliste passend zur Reise mit denselben Items wie in der Statuskarte. */
 @Composable
-private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist) {
+private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist, editable: Boolean) {
     // The old slot stored a Boolean. Keep an older saved state out of the enum slot.
     var filter by key("packing-filter-v2", plan.id) {
         rememberSaveable { mutableStateOf(PackingFilter.ALL) }
@@ -499,6 +505,7 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
         style = MaterialTheme.typography.titleMedium,
     )
     CampingOptionRow(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
+    PackingDetailsPanel(nav, plan, checklist, editable)
     packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
         PackingUndoButton(stringResource(packLabel(undo.item))) {
             if (packingUndo === undo) {
@@ -507,23 +514,23 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
             }
         }
     }
-    if (checklist.totalCount == 0) {
+    if (checklist.totalCount == 0 && plan.customPacking.isEmpty()) {
         PackingListNotice(text = stringResource(R.string.pack_checklist_empty))
         return
     }
 
-    val remaining = checklist.totalCount - checklist.packedCount
+    val remaining = checklist.totalCount - checklist.packedCount + plan.customPacking.count { !it.packed }
     Text(
         pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
     if (remaining > 0) {
-        CopyOpenPackingButton(checklist)
+        CopyOpenPackingButton(checklist, plan.customPacking.filterNot { it.packed }.map { it.label })
     }
     PackingFilterChips(selected = filter, onSelect = { filter = it })
 
     if (visibleItems.isEmpty()) {
-        val complete = filter == PackingFilter.OPEN
+        val complete = filter == PackingFilter.OPEN && plan.customPacking.all { it.packed }
         PackingListNotice(
             text = stringResource(if (complete) R.string.pack_checklist_complete else R.string.pack_checklist_no_packed),
             complete = complete,
@@ -616,7 +623,9 @@ internal fun CampingOptionRow(checked: Boolean, onCheckedChange: (Boolean) -> Un
 
 /** The row owns the only click and toggle semantic; the checkbox is a visual indicator. */
 @Composable
-internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit) {
+internal fun PackingItemRow(
+    label: String, packed: Boolean, leading: (@Composable () -> Unit)? = null, onToggle: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val status = stringResource(if (packed) R.string.pack_checklist_packed else R.string.pack_checklist_open)
     Surface(
@@ -635,6 +644,7 @@ internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Checkbox(checked = packed, onCheckedChange = null)
+            leading?.invoke()
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -675,13 +685,14 @@ private fun PackingListNotice(text: String, complete: Boolean = false, onShowAll
 
 /** Copy only localized labels from the open packing list, never trip details. */
 @Composable
-private fun CopyOpenPackingButton(checklist: PackingChecklist) {
+private fun CopyOpenPackingButton(checklist: PackingChecklist, customOpenNames: List<String>) {
     val context = LocalContext.current
     val label = stringResource(R.string.pack_checklist_copy_open)
     OutlinedButton(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         onClick = {
-            val text = checklist.openItemsText { context.getString(packLabel(it)) } ?: return@OutlinedButton
+            val text = (listOfNotNull(checklist.openItemsText { context.getString(packLabel(it)) }) + customOpenNames)
+                .joinToString("\n").takeIf { it.isNotBlank() } ?: return@OutlinedButton
             val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@OutlinedButton
             clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

@@ -114,8 +114,11 @@ fun SettingsScreen(state: UiState, nav: NavController) {
     var picker by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(SettingsPage.OVERVIEW) }
     val pageState = rememberSaveableStateHolder()
+    val sampleEligible = canOpenSampleTravel(state)
+    var sampleOpen by remember(sampleEligible) { mutableStateOf(false) }
     fun goBack() {
         when {
+            sampleOpen -> sampleOpen = false
             picker -> picker = false
             dialog != Dlg.NONE -> dialog = Dlg.NONE
             page != SettingsPage.OVERVIEW -> page = SettingsPage.OVERVIEW
@@ -133,6 +136,11 @@ fun SettingsScreen(state: UiState, nav: NavController) {
         } else { voiceStatus = VoiceAnswers.Status.NO_MIC; dialog = Dlg.VOICE_HELP }
     }
     val ctxForMic = androidx.compose.ui.platform.LocalContext.current
+
+    if (sampleOpen && sampleEligible) {
+        SampleTravelHelp { sampleOpen = false }
+        return
+    }
 
     if (picker) {
         app.kiloquest.ui.AvatarPicker(state.avatar, nav::setAvatar) { picker = false }
@@ -321,6 +329,13 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                         }
                     }
                     SettingsPage.HELP -> {
+                        if (sampleEligible) {
+                            SettingsSection(stringResource(R.string.sample_trip_section)) {
+                                SettingRow(stringResource(R.string.sample_trip_title), stringResource(R.string.sample_trip_hint)) {
+                                    if (canOpenSampleTravel(nav.state.value)) sampleOpen = true
+                                }
+                            }
+                        }
                         SettingsSection(stringResource(R.string.settings_diagnostics)) {
                             SettingRow(stringResource(R.string.set_selftest), stringResource(R.string.set_selftest_hint)) { dialog = Dlg.SELFTEST }
                             if (isDiagnosticBuild && !state.navigating &&

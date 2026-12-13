@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sample_trip_title">Try a sample trip</string>
+    <string name="sample_trip_hint">Explore driver and passenger views without a real route</string>
+    <string name="sample_trip_fictional">Fictional practice trip to Cloud Park. No active navigation or current traffic information.</string>
+    <string name="sample_trip_close">Leave practice trip</string>
+    <string name="sample_trip_driver">Driver view</string>
+    <string name="sample_trip_driver_example">Example: Turn right in 300 m. During a real trip, the driver view only shows essential guidance.</string>
+    <string name="sample_trip_passenger">Passenger view</string>
+    <string name="sample_trip_passenger_example">Example: Stop at Meadow View. On a real trip, passengers can plan breaks without operating the driver view.</string>
+    <string name="sample_trip_section">Practice before a trip</string>
+</resources>

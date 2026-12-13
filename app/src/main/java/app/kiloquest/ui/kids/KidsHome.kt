@@ -340,7 +340,12 @@ internal fun KidsMore(
     onOpenMap: () -> Unit, onPickAvatar: () -> Unit, directGames: Boolean = false,
 ) {
     var section by rememberSaveable { mutableStateOf(if (directGames) "games" else "") }
+    val oralGame = OralGame.entries.firstOrNull { it.section == section }
     fun goBack() {
+        if (oralGame != null) {
+            section = "games"
+            return
+        }
         when (section) {
             "animal_memory" -> section = "games"
             "games" -> if (directGames) onClose() else section = ""
@@ -350,10 +355,10 @@ internal fun KidsMore(
     }
     BackHandler(section.isNotEmpty()) { goBack() }
     val mini = style.band == AgeBand.MINI
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(when (section) { "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
+                stringResource(oralGame?.title ?: when (section) { "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
                 Modifier.weight(1f).asHeading(), style = kidsText(30), color = style.text,
             )
             Surface(
@@ -363,6 +368,17 @@ internal fun KidsMore(
                 Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.kids_tile_back), modifier = Modifier.size(32.dp)) }
             }
         }
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (oralGame != null) {
+            val calm = state.navigating && state.curvy
+            KidsOralCards(oralGame, style, calm, modifier = Modifier.weight(1f), header = header) {
+                val lookOut = stringResource(R.string.sickness_look_out)
+                CompositionLocalProvider(LocalReducedMotion provides true) { CalmCard(style, lookOut) }
+            }
+            return@Column
+        }
+        header()
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (section) {
                 "album" -> {
@@ -395,6 +411,11 @@ internal fun KidsMore(
                         }
                         if (micDenied) Surface(shape = RoundedCornerShape(20.dp), color = style.container, modifier = Modifier.fillMaxWidth().politeLive()) {
                             Text(stringResource(R.string.kids_no_mic), Modifier.padding(14.dp), style = kidsText(if (mini) 20 else 17), color = style.text)
+                        }
+                        if (!(state.navigating && state.curvy)) {
+                            OralGame.entries.forEach { mode ->
+                                OralButton(stringResource(mode.title), style) { section = mode.section }
+                            }
                         }
                         BigActionButton(
                             stringResource(R.string.kids_memory_title), { section = "animal_memory" }, style, Modifier.fillMaxWidth(),

@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="packing_detail_custom">Your packing items</string>
+    <string name="packing_detail_need">Keep handy by trip stage</string>
+    <string name="packing_detail_expiry">Valid-through dates</string>
+    <string name="packing_custom_empty">No custom packing items yet.</string>
+    <string name="packing_custom_add">Add your own item</string>
+    <string name="packing_custom_name">Packing item name</string>
+    <string name="packing_custom_category">Category: %1$s</string>
+    <string name="packing_custom_save">Save item</string>
+    <string name="packing_custom_symbol">Change symbol</string>
+    <string name="packing_custom_remove">Remove this item</string>
+    <string name="packing_custom_remove_prompt">Remove “%1$s” and its packing notes from this trip?</string>
+    <string name="packing_custom_remove_confirm">Remove item and notes</string>
+    <string name="packing_detail_selected">%1$s (selected)</string>
+    <string name="packing_symbol_clothing">Triangle</string>
+    <string name="packing_symbol_water">Circle</string>
+    <string name="packing_symbol_cable">Lightning bolt</string>
+    <string name="packing_symbol_document">Stripes</string>
+    <string name="packing_symbol_none">No symbol</string>
+    <string name="packing_detail_item">Packing item: %1$s</string>
+    <string name="packing_detail_choose">Choose a packing item</string>
+    <string name="packing_detail_rejected">Could not save this change. Check the date or select the item again.</string>
+    <string name="packing_need_empty">No items assigned to a stage yet.</string>
+    <string name="packing_need_day">First needed on travel date</string>
+    <string name="packing_need_day_display">Travel date: %1$s</string>
+    <string name="packing_need_stay">Stop: %1$s on %2$s</string>
+    <string name="packing_need_pick_stay">Stop %1$d: %2$s on %3$s</string>
+    <string name="packing_need_clear">Clear stage assignment</string>
+    <string name="packing_need_unresolved">Stage unresolved: choose a stop or date again.</string>
+    <string name="packing_expiry_summary">Check dates before departure</string>
+    <string name="packing_expiry_confirm_departure">Confirm departure on %1$s</string>
+    <string name="packing_expiry_personal">Optional personal note. Does not verify documents or regulations.</string>
+    <string name="packing_expiry_valid_through">Valid through</string>
+    <string name="packing_expiry_clear">Remove valid-through date</string>
+    <string name="packing_expiry_unknown">%1$s · departure date not confirmed</string>
+    <string name="packing_expiry_before">%1$s · before planned departure</string>
+    <string name="packing_expiry_on_after">%1$s · on or after planned departure</string>
+    <string name="packing_expiry_copy_choose">Choose date notes to copy</string>
+    <string name="packing_expiry_copy_selected">Copy selected date notes only</string>
+</resources>

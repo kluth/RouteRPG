@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pet_pause_title">Eigene Haustier-Pausen</string>
+    <string name="pet_pause_stationary_note">Nur im Stand bearbeiten. Merke einen Rastplatz, den du selbst kennst.</string>
+    <string name="pet_pause_confirm_parked">Im Stand öffnen</string>
+    <string name="pet_pause_close">Notizen schließen</string>
+    <string name="pet_pause_privacy">Deine Notizen bleiben auf diesem Handy und ändern keine Route.</string>
+    <string name="pet_pause_unknown">Eignung für Haustiere, Ausstattung und Öffnungszeiten sind nicht bekannt.</string>
+    <string name="pet_pause_store_failed">Die Änderung wurde nicht gespeichert.</string>
+    <string name="pet_pause_unavailable">Die gespeicherten Notizen sind nicht lesbar.</string>
+    <string name="pet_pause_empty">Noch kein eigener Rastplatz vorgemerkt.</string>
+    <string name="pet_pause_add">Bekannten Rastplatz vormerken</string>
+    <string name="pet_pause_capacity">Die Liste ist voll. Entferne einen Eintrag, um einen neuen hinzuzufügen.</string>
+    <string name="pet_pause_no_note">Kein eigener Hinweis gespeichert.</string>
+    <string name="pet_pause_own_note">Eigene Notiz: %1$s</string>
+    <string name="pet_pause_back_to_list">Zur Rastplatzliste</string>
+    <string name="pet_pause_delete_question">Eigene Notiz für „%1$s“ löschen?</string>
+    <string name="pet_pause_delete_confirm">Notiz endgültig löschen</string>
+    <string name="pet_pause_edit">Notiz bearbeiten</string>
+    <string name="pet_pause_delete">Notiz löschen</string>
+    <string name="pet_pause_label">Name des Rastplatzes</string>
+    <string name="pet_pause_note">Eigener Hinweis (optional)</string>
+    <string name="pet_pause_save">Privat speichern</string>
+</resources>

@@ -67,6 +67,8 @@ fun ParentScreen(state: UiState, nav: NavController) {
                 app.kiloquest.ui.ToiletStatusCard(state.toilet, nav::resumeAfterToilet)
             }
 
+            PassengerPetPauseEntry(state, nav)
+
             if (state.navigating && state.breakProposal == null && state.toilet == null) {
                 OutlinedButton(onClick = nav::suggestBreakNow, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
             }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sample_trip_title">Beispielfahrt ausprobieren</string>
+    <string name="sample_trip_hint">Fahrer- und Mitfahransicht ohne echte Route kennenlernen</string>
+    <string name="sample_trip_fictional">Erfundene Beispielfahrt zum Wolkenpark. Keine laufende Navigation und keine aktuellen Verkehrsinformationen.</string>
+    <string name="sample_trip_close">Probe verlassen</string>
+    <string name="sample_trip_driver">Fahreransicht</string>
+    <string name="sample_trip_driver_example">Beispiel: In 300 m rechts abbiegen. Während einer echten Fahrt zeigt die Fahreransicht nur die notwendigen Hinweise.</string>
+    <string name="sample_trip_passenger">Mitfahransicht</string>
+    <string name="sample_trip_passenger_example">Beispiel: Rast am Wiesenblick. Mitfahrende können bei einer echten Fahrt Pausen planen, ohne selbst die Fahransicht zu bedienen.</string>
+    <string name="sample_trip_section">Vor der Fahrt üben</string>
+</resources>
