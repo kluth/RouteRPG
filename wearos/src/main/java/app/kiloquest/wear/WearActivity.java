@@ -45,6 +45,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int REQUEST_BREAK_NOTIFICATIONS = 53;
     private static final String PENDING_REMINDER_PERMISSION = "pending_reminder_permission";
     private static final int REQUEST_PULSE = 52;
+    private static final int REQUEST_TEMPLATE = 54;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
     private static final String TIMER_ONLY = "planner_timer_only";
@@ -67,6 +68,18 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
     private ScrollView plannerScroll;
+    private SharedPreferences breakTemplates;
+    private Button editTemplates, confirmTemplate, clearTemplate;
+    private TextView templatePreviewText;
+    private boolean templatePickerPending;
+    private record TemplatePreview(int slot, String encoded) {}
+    private TemplatePreview templatePreview;
+    private final SharedPreferences.OnSharedPreferenceChangeListener templateSessionGuard = (p,key) -> {
+        if ((templatePickerPending || templatePreview != null) && !DeparturePlanActivity.idleTimer(p.getAll())) {
+            templatePickerPending = false;
+            templatePreview = null;
+        }
+    };
     private SharedPreferences plannedDeparture;
     private TextView departureSummary;
     private Button editDeparture;
@@ -114,6 +127,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onCreate(saved);
         state = getSharedPreferences(PauseReminder.STORE, MODE_PRIVATE);
         plannedDeparture = getSharedPreferences(PlannedDeparture.STORE, MODE_PRIVATE);
+        breakTemplates = getSharedPreferences(BreakTemplate.STORE, MODE_PRIVATE);
         if (saved == null && openCockpitIfRequested(getIntent())) {
             finish();
             return;
@@ -183,7 +197,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
         editDeparture.setSoundEffectsEnabled(false);
         editDeparture.setHapticFeedbackEnabled(false);
         startTravel = button(R.string.start_travel, true, () -> start(false));
-        startBreak = button(R.string.start_break, false, () -> start(true), PAUSE_ACTION_OUTLINE);
+        startBreak = button(R.string.start_break, false, () -> {
+            if (templatePreview == null) start(true);
+        }, PAUSE_ACTION_OUTLINE);
+        templatePreviewText = label(stack, R.string.template_title, 13, TEXT);
+        confirmTemplate = button(R.string.start_break, false, this::startTemplate, PAUSE_ACTION_OUTLINE);
+        confirmTemplate.setSoundEffectsEnabled(false);
+        confirmTemplate.setHapticFeedbackEnabled(false);
+        clearTemplate = button(R.string.template_clear_preview, false, () -> { templatePreview = null; refresh(); });
+        clearTemplate.setSoundEffectsEnabled(false);
+        clearTemplate.setHapticFeedbackEnabled(false);
         shortBreak = button(R.string.start_short_break, false, this::startShortBreak, PAUSE_ACTION_OUTLINE);
         oneOffBreakControl = button(R.string.one_off_break, false, this::toggleOneOffBreakChoices);
         oneOffBreakControl.setStateDescription(getText(R.string.duration_collapsed));
@@ -205,6 +228,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         normalDisplayTimeout.setHapticFeedbackEnabled(false);
 
         intervalHeading = section(R.string.plan_heading);
+        editTemplates = button(R.string.template_title, false, this::openTemplates);
+        editTemplates.setSoundEffectsEnabled(false);
+        editTemplates.setHapticFeedbackEnabled(false);
+        state.registerOnSharedPreferenceChangeListener(templateSessionGuard);
         timerContrast = button(R.string.timer_contrast_off, false, this::toggleTimerContrast);
         timerContrast.setSoundEffectsEnabled(false);
         timerContrast.setHapticFeedbackEnabled(false);
@@ -255,6 +282,61 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    @Override protected void onDestroy() {
+        state.unregisterOnSharedPreferenceChangeListener(templateSessionGuard);
+        super.onDestroy();
+    }
+
+    private void openTemplates() {
+        if (!foreground || templatePickerPending || !DeparturePlanActivity.idleTimer(state.getAll())) return;
+        templatePickerPending = true;
+        startActivityForResult(new Intent(this, BreakTemplateActivity.class), REQUEST_TEMPLATE);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_TEMPLATE || !templatePickerPending) return;
+        templatePickerPending = false;
+        if (resultCode != RESULT_OK || data == null || !DeparturePlanActivity.idleTimer(state.getAll())) return;
+        int slot = data.getIntExtra(BreakTemplate.EXTRA_SLOT, -1);
+        String encoded = data.getStringExtra(BreakTemplate.EXTRA_VALUE);
+        if (BreakTemplate.validSlot(slot) && encoded != null
+                && encoded.equals(breakTemplates.getAll().get(BreakTemplate.key(slot)))
+                && BreakTemplate.decode(encoded) != null) templatePreview = new TemplatePreview(slot, encoded);
+        refresh();
+    }
+
+    private BreakTemplate currentTemplatePreview() {
+        if (templatePreview == null) return null;
+        var current = breakTemplates.getAll().get(BreakTemplate.key(templatePreview.slot()));
+        return templatePreview.encoded().equals(current) ? BreakTemplate.decode(current) : null;
+    }
+
+    private boolean refreshTemplatePreview(long end) {
+        boolean idle = end == 0 && DeparturePlanActivity.idleTimer(state.getAll());
+        var preview = idle ? currentTemplatePreview() : null;
+        if (preview == null) templatePreview = null;
+        boolean show = foreground && preview != null;
+        editTemplates.setVisibility(foreground && idle ? View.VISIBLE : View.GONE);
+        templatePreviewText.setVisibility(show ? View.VISIBLE : View.GONE);
+        confirmTemplate.setVisibility(show ? View.VISIBLE : View.GONE);
+        clearTemplate.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            String label = getString(R.string.template_preview_value, preview.name(), preview.minutes());
+            if (!label.contentEquals(templatePreviewText.getText())) templatePreviewText.setText(label);
+        }
+        return show;
+    }
+
+    private void startTemplate() {
+        if (!foreground || confirmTemplate.getVisibility() != View.VISIBLE
+                || !DeparturePlanActivity.idleTimer(state.getAll())) return;
+        var value = currentTemplatePreview();
+        templatePreview = null;
+        if (value == null) { refresh(); return; } // Never fall back to a normal start on a stale template tap.
+        start(true, value.minutes(), System.currentTimeMillis());
     }
 
     private void openDeparturePlan() {
@@ -738,7 +820,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         plannerHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
-        startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
+        boolean templateShown = refreshTemplatePreview(end);
+        startBreak.setVisibility(!templateShown && (end == 0 || !isBreak) ? View.VISIBLE : View.GONE);
         shortBreak.setVisibility(canStartShortBreak(end) ? View.VISIBLE : View.GONE);
         boolean oneOffAvailable = foreground && end == 0;
         oneOffBreakControl.setVisibility(oneOffAvailable ? View.VISIBLE : View.GONE);

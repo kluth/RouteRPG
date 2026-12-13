@@ -115,4 +115,24 @@
     <string name="departure_unknown">Abfahrtszeit unbekannt</string>
     <string name="departure_clock_unknown">Diese Zeit ist in der Zone nicht eindeutig. Wähle eine andere.</string>
     <string name="departure_past_error">Die Zeit liegt schon zurück. Wähle eine spätere Zeit.</string>
+    <string name="template_title">Eigene Pausenvorlagen</string>
+    <string name="template_stopped_copy">Nur im Stand bearbeiten.</string>
+    <string name="template_empty">Vorlage %1$d: leer</string>
+    <string name="template_slot_value">Vorlage %1$d: %2$s · %3$d Min.</string>
+    <string name="template_select">Vorlage %1$d ansehen</string>
+    <string name="template_edit_slot">Vorlage %1$d bearbeiten</string>
+    <string name="template_delete_slot">Vorlage %1$d löschen</string>
+    <string name="template_edit_title">Vorlage bearbeiten</string>
+    <string name="template_name">Name (max. 20 Zeichen)</string>
+    <string name="template_minutes_title">Pausendauer wählen</string>
+    <string name="template_minutes_none">Keine Dauer gewählt</string>
+    <string name="template_minutes_selected">Gewählt: %1$d Min.</string>
+    <string name="template_minutes_choice">%1$d Min. wählen</string>
+    <string name="template_save">Vorlage speichern</string>
+    <string name="template_invalid">Name und Dauer prüfen.</string>
+    <string name="template_cancel_edit">Bearbeitung abbrechen</string>
+    <string name="template_close">Zurück</string>
+    <string name="template_preview_value">Vorschau: %1$s · %2$d Min.</string>
+    <string name="template_clear_preview">Vorschau verwerfen</string>
+    <string name="template_conflict">Vorlage geändert. Öffne sie erneut.</string>
 </resources>

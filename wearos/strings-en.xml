@@ -118,4 +118,24 @@
     <string name="departure_unknown">Departure time unknown</string>
     <string name="departure_clock_unknown">This time is not unique in this zone. Choose another.</string>
     <string name="departure_past_error">That time has passed. Choose a later time.</string>
+    <string name="template_title">My break templates</string>
+    <string name="template_stopped_copy">Edit only while stopped.</string>
+    <string name="template_empty">Template %1$d: empty</string>
+    <string name="template_slot_value">Template %1$d: %2$s · %3$d min</string>
+    <string name="template_select">Preview template %1$d</string>
+    <string name="template_edit_slot">Edit template %1$d</string>
+    <string name="template_delete_slot">Delete template %1$d</string>
+    <string name="template_edit_title">Edit template</string>
+    <string name="template_name">Name (up to 20 characters)</string>
+    <string name="template_minutes_title">Choose break length</string>
+    <string name="template_minutes_none">No length selected</string>
+    <string name="template_minutes_selected">Selected: %1$d min</string>
+    <string name="template_minutes_choice">Select %1$d min</string>
+    <string name="template_save">Save template</string>
+    <string name="template_invalid">Check the name and length.</string>
+    <string name="template_cancel_edit">Cancel editing</string>
+    <string name="template_close">Back</string>
+    <string name="template_preview_value">Preview: %1$s · %2$d min</string>
+    <string name="template_clear_preview">Discard preview</string>
+    <string name="template_conflict">Template changed. Reopen it.</string>
 </resources>

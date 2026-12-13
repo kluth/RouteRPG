@@ -16,6 +16,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".PauseCockpitActivity" android:exported="false" />
+        <activity android:name=".BreakTemplateActivity" android:exported="false"
+            android:label="@string/template_title" />
         <activity android:name=".DeparturePlanActivity" android:exported="false"
             android:label="@string/departure_edit" />
         <activity android:name=".PlannerDemoActivity" android:exported="false"
