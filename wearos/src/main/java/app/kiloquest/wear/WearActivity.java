@@ -35,6 +35,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Date;
 
@@ -66,6 +67,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
     private ScrollView plannerScroll;
+    private SharedPreferences plannedDeparture;
+    private TextView departureSummary;
+    private Button editDeparture;
+    private Object lastDepartureRecord;
+    private boolean lastDeparturePast;
     private LinearLayout stack, openDurationOptions, timerCard;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
@@ -107,6 +113,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         state = getSharedPreferences(PauseReminder.STORE, MODE_PRIVATE);
+        plannedDeparture = getSharedPreferences(PlannedDeparture.STORE, MODE_PRIVATE);
         if (saved == null && openCockpitIfRequested(getIntent())) {
             finish();
             return;
@@ -171,6 +178,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setPadding(dp(3), dp(3), dp(3), dp(3));
         nextInterval.setVisibility(View.GONE);
 
+        departureSummary = label(stack, R.string.departure_unknown, 13, TEXT);
+        editDeparture = button(R.string.departure_edit, false, this::openDeparturePlan);
+        editDeparture.setSoundEffectsEnabled(false);
+        editDeparture.setHapticFeedbackEnabled(false);
         startTravel = button(R.string.start_travel, true, () -> start(false));
         startBreak = button(R.string.start_break, false, () -> start(true), PAUSE_ACTION_OUTLINE);
         shortBreak = button(R.string.start_short_break, false, this::startShortBreak, PAUSE_ACTION_OUTLINE);
@@ -244,6 +255,30 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!openCockpitIfRequested(intent)) revealIntervalsIfRequested(intent);
+    }
+
+    private void openDeparturePlan() {
+        if (!foreground || !DeparturePlanActivity.idleTimer(state.getAll())) return;
+        startActivity(new Intent(this, DeparturePlanActivity.class));
+    }
+
+    private void refreshDeparturePlan(long end, long nowMillis) {
+        boolean accessible = foreground && end == 0 && DeparturePlanActivity.idleTimer(state.getAll());
+        editDeparture.setVisibility(accessible ? View.VISIBLE : View.GONE);
+        Object raw = accessible ? plannedDeparture.getAll().get(PlannedDeparture.VALUE) : null;
+        departureSummary.setVisibility(raw != null ? View.VISIBLE : View.GONE);
+        if (raw == null) {
+            lastDepartureRecord = null;
+            return;
+        }
+        var now = Instant.ofEpochMilli(nowMillis);
+        var value = PlannedDeparture.decode(raw);
+        boolean past = value != null && value.pastAt(now);
+        if (!raw.equals(lastDepartureRecord) || lastDeparturePast != past) {
+            departureSummary.setText(DeparturePlanActivity.summary(this, raw, now));
+            lastDepartureRecord = raw;
+            lastDeparturePast = past;
+        }
     }
 
     private void openPlannerHelp() {
@@ -698,6 +733,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             double elapsed = (double) (now - startedAt) / (end - startedAt);
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
+        refreshDeparturePlan(end, now);
         tileSetupHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         plannerHelp.setVisibility(foreground && end == 0 ? View.VISIBLE : View.GONE);
         stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);

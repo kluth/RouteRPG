@@ -101,4 +101,21 @@
     <string name="demo_finish">End demo</string>
     <string name="demo_replay">Repeat demo</string>
     <string name="demo_close">Leave demo</string>
+    <string name="departure_edit">Plan a departure</string>
+    <string name="departure_stopped_copy">Set only when stopped. Does not start a timer.</string>
+    <string name="departure_zone_at_edit">Time zone at opening: %1$s</string>
+    <string name="departure_day">Choose a date</string>
+    <string name="departure_hour">Hour (0–23)</string>
+    <string name="departure_minute">Minute (0–59)</string>
+    <string name="departure_day_selected">Date: %1$s</string>
+    <string name="departure_hour_selected">Hour: %1$s</string>
+    <string name="departure_minute_selected">Minute: %1$s</string>
+    <string name="departure_save">Save time</string>
+    <string name="departure_clear">Clear departure time</string>
+    <string name="departure_back">Back</string>
+    <string name="departure_value">Departure: %1$s\n%2$s</string>
+    <string name="departure_past_value">Past: %1$s\n%2$s</string>
+    <string name="departure_unknown">Departure time unknown</string>
+    <string name="departure_clock_unknown">This time is not unique in this zone. Choose another.</string>
+    <string name="departure_past_error">That time has passed. Choose a later time.</string>
 </resources>

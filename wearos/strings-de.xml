@@ -98,4 +98,21 @@
     <string name="demo_finish">Probe beenden</string>
     <string name="demo_replay">Probe wiederholen</string>
     <string name="demo_close">Probe verlassen</string>
+    <string name="departure_edit">Abfahrt planen</string>
+    <string name="departure_stopped_copy">Nur im Stand einstellen. Startet keinen Timer.</string>
+    <string name="departure_zone_at_edit">Zeitzone beim Öffnen: %1$s</string>
+    <string name="departure_day">Datum wählen</string>
+    <string name="departure_hour">Stunde (0–23)</string>
+    <string name="departure_minute">Minute (0–59)</string>
+    <string name="departure_day_selected">Datum: %1$s</string>
+    <string name="departure_hour_selected">Stunde: %1$s</string>
+    <string name="departure_minute_selected">Minute: %1$s</string>
+    <string name="departure_save">Zeit speichern</string>
+    <string name="departure_clear">Abfahrtszeit löschen</string>
+    <string name="departure_back">Zurück</string>
+    <string name="departure_value">Abfahrt: %1$s\n%2$s</string>
+    <string name="departure_past_value">Vergangen: %1$s\n%2$s</string>
+    <string name="departure_unknown">Abfahrtszeit unbekannt</string>
+    <string name="departure_clock_unknown">Diese Zeit ist in der Zone nicht eindeutig. Wähle eine andere.</string>
+    <string name="departure_past_error">Die Zeit liegt schon zurück. Wähle eine spätere Zeit.</string>
 </resources>
