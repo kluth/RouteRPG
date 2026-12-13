@@ -154,4 +154,17 @@
     <string name="interval_pair_apply">Apply both</string>
     <string name="interval_pair_cancel">Cancel</string>
     <string name="interval_pair_stale">Intervals changed elsewhere. Reopen to review them.</string>
+    <string name="profiles_title">Interval profiles</string>
+    <string name="profiles_intro">Keep up to three pairs on this watch. Applying changes only future intervals.</string>
+    <string name="profiles_open">%1$s. %2$s</string>
+    <string name="profiles_new">Save current intervals as a profile</string>
+    <string name="profiles_rename">Rename</string>
+    <string name="profiles_remove">Remove profile</string>
+    <string name="profiles_remove_question">Delete this profile? Your current intervals will stay the same.</string>
+    <string name="profiles_unreadable">Unreadable profile</string>
+    <string name="profiles_name_guidance">Choose a short name without personal details.</string>
+    <string name="profiles_name">Profile name</string>
+    <string name="profiles_save">Save profile</string>
+    <string name="profiles_bad_name">Up to 20 characters: letters, numbers, spaces and hyphen.</string>
+    <string name="profiles_duplicate">This name is already in use.</string>
 </resources>

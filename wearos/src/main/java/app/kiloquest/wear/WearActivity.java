@@ -88,7 +88,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions, timerCard;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
-    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp, reviewIntervals;
+    private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp, reviewIntervals, intervalProfiles;
     private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
@@ -262,6 +262,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         reviewIntervals = button(R.string.interval_pair_title, false, this::openIntervalPair);
         reviewIntervals.setSoundEffectsEnabled(false);
         reviewIntervals.setHapticFeedbackEnabled(false);
+        intervalProfiles = button(R.string.profiles_title, false, this::openIntervalProfiles);
+        intervalProfiles.setSoundEffectsEnabled(false);
+        intervalProfiles.setHapticFeedbackEnabled(false);
         button(R.string.reset_intervals, false, this::resetIntervals);
         travelReminders = button(R.string.reminder_option_travel, false, () -> toggleReminders(false));
         breakReminders = button(R.string.reminder_option_break, false, () -> toggleReminders(true));
@@ -668,6 +671,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
         startActivity(new Intent(this, IntervalPairActivity.class));
     }
 
+    private void openIntervalProfiles() {
+        if (!foreground || !DeparturePlanActivity.idleTimer(state.getAll())) return;
+        startActivity(new Intent(this, IntervalProfilesActivity.class));
+    }
+
     private void resetIntervals() {
         // Reset only the next interval settings, never the active timer or its reminder.
         IntervalPair.edit(state).remove(TRAVEL_MINUTES).remove(BREAK_MINUTES).apply();
@@ -900,6 +908,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         if (!oneOffAvailable) closeOneOffBreakChoices();
         refreshPauseDisplay(isBreak, end, now);
         refreshEndTime(end, seconds > 0);
+        intervalProfiles.setVisibility(reviewIntervals.getVisibility());
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         refreshReminders(end, isBreak);

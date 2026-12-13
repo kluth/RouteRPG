@@ -17,6 +17,8 @@
         </activity>
         <activity android:name=".IntervalPairActivity" android:exported="false"
             android:label="@string/interval_pair_title" />
+        <activity android:name=".IntervalProfilesActivity" android:exported="false"
+            android:label="@string/profiles_title" />
         <activity android:name=".PauseCockpitActivity" android:exported="false" />
         <activity android:name=".BreakTemplateActivity" android:exported="false"
             android:label="@string/template_title" />

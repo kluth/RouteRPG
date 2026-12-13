@@ -151,4 +151,17 @@
     <string name="interval_pair_apply">Beide übernehmen</string>
     <string name="interval_pair_cancel">Abbrechen</string>
     <string name="interval_pair_stale">Intervalle wurden inzwischen geändert. Bitte neu öffnen.</string>
+    <string name="profiles_title">Intervallprofile</string>
+    <string name="profiles_intro">Bis zu drei Paare auf dieser Uhr. Übernehmen ändert nur die nächsten Intervalle.</string>
+    <string name="profiles_open">%1$s. %2$s</string>
+    <string name="profiles_new">Aktuelle Intervalle als Profil speichern</string>
+    <string name="profiles_rename">Umbenennen</string>
+    <string name="profiles_remove">Profil entfernen</string>
+    <string name="profiles_remove_question">Dieses Profil löschen? Deine aktuellen Intervalle bleiben gleich.</string>
+    <string name="profiles_unreadable">Unlesbares Profil</string>
+    <string name="profiles_name_guidance">Wähle einen kurzen Namen ohne persönliche Angaben.</string>
+    <string name="profiles_name">Profilname</string>
+    <string name="profiles_save">Profil speichern</string>
+    <string name="profiles_bad_name">Bis zu 20 Zeichen: Buchstaben, Zahlen, Leerzeichen und Bindestrich.</string>
+    <string name="profiles_duplicate">Diesen Namen gibt es schon.</string>
 </resources>
