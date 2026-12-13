@@ -1,5 +1,6 @@
 package app.kiloquest.ui.kids
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,9 @@ import app.kiloquest.ToiletPhase
 import app.kiloquest.UiState
 import app.kiloquest.game.AgeBand
 import app.kiloquest.game.AudioGameType
+import app.kiloquest.game.LookoutCatalog
+import app.kiloquest.game.LookoutPrompt
+import app.kiloquest.game.LookoutScene
 import app.kiloquest.game.Quest
 import app.kiloquest.game.QuestKind
 import app.kiloquest.game.StickerBook
@@ -91,7 +95,37 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
     if (calm && state.remote && state.ageBand == AgeBand.MINI && state.quest != null) {
         SideEffect { quietQuest = true }
     }
+    val oneTaskPrefs = remember(ctx.applicationContext) {
+        ctx.applicationContext.getSharedPreferences("kq_kids_view", Context.MODE_PRIVATE)
+    }
+    var preferOneTask by remember(oneTaskPrefs) { mutableStateOf(oneTaskPrefs.getBoolean("one_task", false)) }
+    val oneTaskAvailable = !state.remote && !state.navigating && !state.linkLost
+    var screenPaused by rememberSaveable(oneTaskAvailable) { mutableStateOf(false) }
+    // Only an explicit Lookout selection is owned here. Never infer scenery or select a task on entry.
+    var capturedScene by rememberSaveable { mutableStateOf<String?>(null) }
+    var capturedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val scene = LookoutScene.entries.firstOrNull { it.name == capturedScene }
+    val focusedPrompt = scene?.let { s -> LookoutCatalog.options(state.ageBand, s).firstOrNull { it.textKey == capturedKey } }
     var menuEntry by rememberSaveable { mutableStateOf("") }
+    fun setOneTask(enabled: Boolean) {
+        oneTaskPrefs.edit().putBoolean("one_task", enabled).apply()
+        screenPaused = false
+        preferOneTask = enabled
+        menuEntry = ""
+    }
+    val focusLookout: ((LookoutScene, LookoutPrompt) -> Unit)? = if (oneTaskAvailable) {
+        { chosenScene, chosenPrompt ->
+            capturedScene = chosenScene.name
+            capturedKey = chosenPrompt.textKey
+            setOneTask(true)
+        }
+    } else null
+    val changeLookout: ((LookoutScene, String?) -> Unit)? = if (oneTaskAvailable && scene != null) {
+        { chosenScene, key ->
+            capturedScene = chosenScene.name
+            capturedKey = key
+        }
+    } else null
     BackHandler(menuEntry.isNotEmpty()) { menuEntry = "" }
     CompositionLocalProvider(LocalReducedMotion provides reduced) {
         Surface(Modifier.fillMaxSize(), color = style.bg) {
@@ -100,6 +134,16 @@ fun KidsHome(state: UiState, nav: KidsActions, onOpenMap: () -> Unit, onPickAvat
                     state, nav, style, onClose = { menuEntry = "" },
                     onOpenMap = { menuEntry = ""; onOpenMap() }, onPickAvatar = onPickAvatar,
                     directGames = menuEntry == "games",
+                    oneTaskEnabled = preferOneTask.takeIf { oneTaskAvailable }, onChangeOneTask = ::setOneTask,
+                    savedLookoutScene = scene.takeIf { oneTaskAvailable },
+                    savedLookoutKey = focusedPrompt?.textKey.takeIf { oneTaskAvailable },
+                    onFocusLookout = focusLookout, onLookoutSelection = changeLookout,
+                )
+            } else if (preferOneTask && oneTaskAvailable) {
+                KidsOneTaskHome(style, focusedPrompt, screenPaused,
+                    onPause = { screenPaused = !screenPaused },
+                    onSkip = { capturedKey = null },
+                    onMore = { menuEntry = "more" },
                 )
             } else {
                 KidsMain(
@@ -351,6 +395,10 @@ private fun BottomBar(state: UiState, nav: KidsActions, style: KidsStyle, onOpen
 internal fun KidsMore(
     state: UiState, nav: KidsActions, style: KidsStyle, onClose: () -> Unit,
     onOpenMap: () -> Unit, onPickAvatar: () -> Unit, directGames: Boolean = false,
+    oneTaskEnabled: Boolean? = null, onChangeOneTask: (Boolean) -> Unit = {},
+    savedLookoutScene: LookoutScene? = null, savedLookoutKey: String? = null,
+    onFocusLookout: ((LookoutScene, LookoutPrompt) -> Unit)? = null,
+    onLookoutSelection: ((LookoutScene, String?) -> Unit)? = null,
 ) {
     var section by rememberSaveable { mutableStateOf(if (directGames) "games" else "") }
     fun goBack() {
@@ -382,6 +430,8 @@ internal fun KidsMore(
             KidsLookout(
                 style, state.navigating && state.curvy, stringResource(R.string.sickness_look_out),
                 modifier = Modifier.weight(1f), header = header,
+                initialScene = savedLookoutScene ?: LookoutScene.UNKNOWN, initialKey = savedLookoutKey,
+                onFocusSelection = onFocusLookout, onSelectionChange = onLookoutSelection,
             )
             return@Column
         }
@@ -439,6 +489,12 @@ internal fun KidsMore(
                     }
                 }
                 else -> {
+                    oneTaskEnabled?.let { enabled ->
+                        LookoutButton(
+                            stringResource(if (enabled) R.string.kids_one_task_off else R.string.kids_one_task_on),
+                            style,
+                        ) { onChangeOneTask(!enabled) }
+                    }
                     val tiles = buildList {
                         add(Triple("🏆", R.string.kids_tile_album) { section = "album" })
                         add(Triple("🎧", R.string.kids_tile_series) {

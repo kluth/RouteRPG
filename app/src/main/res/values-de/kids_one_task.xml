@@ -1,0 +1,8 @@
+<resources>
+    <string name="kids_one_task_this">Diese Aufgabe einzeln anzeigen</string>
+    <string name="kids_one_task_on">Einzelansicht: Blick nach draußen</string>
+    <string name="kids_one_task_off">Zur ganzen Ansicht wechseln</string>
+    <string name="kids_one_task_pause_short">Pause</string>
+    <string name="kids_one_task_skip_short">Weiter</string>
+    <string name="kids_one_task_empty">Wähle unter Mehr, Spiele, Blick nach draußen eine Aufgabe.</string>
+</resources>

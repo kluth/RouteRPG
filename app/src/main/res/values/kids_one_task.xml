@@ -1,0 +1,8 @@
+<resources>
+    <string name="kids_one_task_this">Show this task on its own</string>
+    <string name="kids_one_task_on">One task at a time: Look outside</string>
+    <string name="kids_one_task_off">Return to the full view</string>
+    <string name="kids_one_task_pause_short">Pause</string>
+    <string name="kids_one_task_skip_short">Skip</string>
+    <string name="kids_one_task_empty">Choose a task in More, Games, Look outside.</string>
+</resources>

@@ -37,9 +37,12 @@ import app.kiloquest.game.LookoutScene
 @Composable
 internal fun KidsLookout(
     style: KidsStyle, calm: Boolean, lookOut: String, modifier: Modifier, header: @Composable () -> Unit,
+    initialScene: LookoutScene = LookoutScene.UNKNOWN, initialKey: String? = null,
+    onFocusSelection: ((LookoutScene, LookoutPrompt) -> Unit)? = null,
+    onSelectionChange: ((LookoutScene, String?) -> Unit)? = null,
 ) {
-    var sceneName by rememberSaveable { mutableStateOf(LookoutScene.UNKNOWN.name) }
-    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var sceneName by rememberSaveable { mutableStateOf(initialScene.name) }
+    var selectedKey by rememberSaveable { mutableStateOf(initialKey) }
     var screenPaused by rememberSaveable { mutableStateOf(false) }
     var choosingScene by rememberSaveable { mutableStateOf(false) }
     val taskScroll = rememberScrollState()
@@ -68,9 +71,14 @@ internal fun KidsLookout(
                         if (sceneName != scene.name) selectedKey = null
                         sceneName = scene.name
                         choosingScene = false
+                        onSelectionChange?.invoke(scene, selectedKey)
                     },
-                    onPrompt = { selectedKey = it },
+                    onPrompt = {
+                        selectedKey = it
+                        onSelectionChange?.invoke(LookoutScene.valueOf(sceneName), it)
+                    },
                     onChooseScene = { choosingScene = true },
+                    onFocusSelection = onFocusSelection,
                 )
             }
         }
@@ -88,6 +96,7 @@ internal fun KidsLookout(
 private fun LookoutTask(
     style: KidsStyle, sceneName: String, selectedKey: String?, choosingScene: Boolean,
     onScene: (LookoutScene) -> Unit, onPrompt: (String?) -> Unit, onChooseScene: () -> Unit,
+    onFocusSelection: ((LookoutScene, LookoutPrompt) -> Unit)?,
 ) {
     val currentScene = LookoutScene.valueOf(sceneName)
     val options = LookoutCatalog.options(style.band, currentScene)
@@ -116,6 +125,9 @@ private fun LookoutTask(
                 Text(question, Modifier.asHeading(), style = kidsText(style.questSp), color = style.text)
                 LookoutButton(stringResource(R.string.lookout_read), style, primary = true) { speak(question) }
                 LookoutButton(stringResource(R.string.lookout_skip), style) { onPrompt(null) }
+                onFocusSelection?.let { focus ->
+                    LookoutButton(stringResource(R.string.kids_one_task_this), style) { focus(currentScene, selected) }
+                }
             }
         }
     }
@@ -156,7 +168,7 @@ private fun LookoutScene.androidTextId(): Int = when (this) {
 
 /** Statically referenced so resource shrinking retains every localized observation. */
 @StringRes
-private fun LookoutPrompt.androidTextId(): Int = when (this) {
+internal fun LookoutPrompt.androidTextId(): Int = when (this) {
     LookoutPrompt.DRAW -> R.string.lookout_draw
     LookoutPrompt.RED_THINGS -> R.string.lookout_red_things
     LookoutPrompt.SHUTTERS -> R.string.lookout_shutters
