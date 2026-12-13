@@ -92,6 +92,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
+    private TextView preBreakNotice;
+    private int preBreakNoticeText;
     private long displayedEndTime;
     private ZoneId displayedEndZone;
     private ProgressBar progress;
@@ -197,6 +199,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         editDeparture.setSoundEffectsEnabled(false);
         editDeparture.setHapticFeedbackEnabled(false);
         startTravel = button(R.string.start_travel, true, () -> start(false));
+        preBreakNotice = label(stack, R.string.pre_break_app_blocked, 13, AMBER);
+        preBreakNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+        preBreakNotice.setVisibility(View.GONE);
         startBreak = button(R.string.start_break, false, () -> {
             if (templatePreview == null) start(true);
         }, PAUSE_ACTION_OUTLINE);
@@ -856,6 +861,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         renderReminderOption(travelReminders, R.string.reminder_option_travel, travelEnabled);
         renderReminderOption(breakReminders, R.string.reminder_option_break, breakEnabled);
         boolean canOpen = foreground && ReminderAvailability.canOpenSettings(end, isBreak);
+        // This is a pre-start explanation, not a notification test or a delivery prediction.
+        int preBreakText = 0;
+        if (foreground && breakEnabled && DeparturePlanActivity.idleTimer(snapshot)) {
+            if (reminderAvailability == ReminderAvailability.APP_BLOCKED) {
+                preBreakText = R.string.pre_break_app_blocked;
+            } else if (reminderAvailability == ReminderAvailability.CHANNEL_BLOCKED) {
+                preBreakText = R.string.pre_break_channel_blocked;
+            }
+        }
+        if (preBreakText != 0 && preBreakText != preBreakNoticeText) {
+            preBreakNotice.setText(preBreakText);
+            preBreakNoticeText = preBreakText;
+        }
+        preBreakNotice.setVisibility(preBreakText != 0 ? View.VISIBLE : View.GONE);
         final int statusText;
         if (reminderAvailability == ReminderAvailability.APP_BLOCKED) {
             statusText = R.string.reminder_app_blocked;
