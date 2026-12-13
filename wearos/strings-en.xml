@@ -178,4 +178,7 @@
     <string name="break_zone_planned_reference">Planned end in reference zone:\n%1$s</string>
     <string name="break_zone_reading">%1$s (%2$s)\n%3$s</string>
     <string name="break_zone_reading_date">%1$s (%2$s)\n%3$s, %4$s</string>
+    <string name="power_saver_on">System battery saver on opening: on</string>
+    <string name="power_saver_off">System battery saver on opening: off</string>
+    <string name="power_saver_unknown">System battery saver: unavailable</string>
 </resources>

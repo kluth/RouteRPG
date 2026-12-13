@@ -98,8 +98,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private TextView activeReminderStatus, activeReminderRestriction;
     private int activeReminderStatusLabel, activeReminderRestrictionLabel;
     private LinearLayout batterySnapshotGroup;
-    private TextView batteryLevel, batteryLow;
+    private TextView batteryLevel, batteryLow, systemPowerSaver;
     private BatterySnapshot batterySnapshot;
+    private PowerSaverSnapshot powerSaverSnapshot;
     private int preBreakNoticeText;
     private long displayedEndTime;
     private ZoneId displayedEndZone;
@@ -259,6 +260,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         stack.addView(batterySnapshotGroup, row(4));
         batteryLevel = label(batterySnapshotGroup, R.string.battery_level_unknown, 13, MUTED);
         batteryLow = label(batterySnapshotGroup, R.string.battery_low_suggestion, 13, AMBER);
+        systemPowerSaver = label(batterySnapshotGroup, R.string.power_saver_unknown, 13, MUTED);
+        systemPowerSaver.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
 
         intervalHeading = section(R.string.plan_heading);
         editTemplates = button(R.string.template_title, false, this::openTemplates);
@@ -473,8 +476,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onResume();
         if (plannerScroll == null) return;
         foreground = true;
-        batterySnapshot = DeparturePlanActivity.idleTimer(state.getAll())
-            ? BatterySnapshot.read(this) : null;
+        boolean idle = DeparturePlanActivity.idleTimer(state.getAll());
+        batterySnapshot = idle ? BatterySnapshot.read(this) : null;
+        powerSaverSnapshot = idle ? PowerSaverSnapshot.read(this) : null;
         if (openDurationOptions == null) {
             renderDurationControl(travelDurationControl, false, false);
             renderDurationControl(breakDurationControl, true, false);
@@ -499,6 +503,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         foreground = false;
         batterySnapshot = null;
+        powerSaverSnapshot = null;
         batterySnapshotGroup.setVisibility(View.GONE);
         activeReminderStatus.setVisibility(View.GONE);
         activeReminderRestriction.setVisibility(View.GONE);
@@ -1029,7 +1034,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     private void refreshBatterySnapshot(boolean idle) {
         // Only a single read on foreground entry; do not retain a reading after any interval starts.
-        if (!idle) batterySnapshot = null;
+        if (!idle) {
+            batterySnapshot = null;
+            powerSaverSnapshot = null;
+        }
         if (batterySnapshot == null) {
             batterySnapshotGroup.setVisibility(View.GONE);
             return;
@@ -1038,6 +1046,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
             : getString(R.string.battery_level_snapshot, batterySnapshot.percent());
         if (!text.contentEquals(batteryLevel.getText())) batteryLevel.setText(text);
         batteryLow.setVisibility(Boolean.TRUE.equals(batterySnapshot.systemLow()) ? View.VISIBLE : View.GONE);
+        int saverLabel = switch (powerSaverSnapshot == null ? PowerSaverSnapshot.UNKNOWN : powerSaverSnapshot) {
+            case ON -> R.string.power_saver_on;
+            case OFF -> R.string.power_saver_off;
+            case UNKNOWN -> R.string.power_saver_unknown;
+        };
+        if (!getText(saverLabel).toString().contentEquals(systemPowerSaver.getText()))
+            systemPowerSaver.setText(saverLabel);
         batterySnapshotGroup.setVisibility(View.VISIBLE);
     }
 

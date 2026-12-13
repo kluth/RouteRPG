@@ -175,4 +175,7 @@
     <string name="break_zone_planned_reference">Geplantes Ende in Bezugszone:\n%1$s</string>
     <string name="break_zone_reading">%1$s (%2$s)\n%3$s</string>
     <string name="break_zone_reading_date">%1$s (%2$s)\n%3$s, %4$s</string>
+    <string name="power_saver_on">System-Energiesparmodus beim Öffnen: an</string>
+    <string name="power_saver_off">System-Energiesparmodus beim Öffnen: aus</string>
+    <string name="power_saver_unknown">System-Energiesparmodus: nicht feststellbar</string>
 </resources>
