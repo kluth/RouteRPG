@@ -172,4 +172,10 @@
     <string name="active_reminder_unknown">Reminder for this phase: unconfirmed.</string>
     <string name="active_reminder_app_blocked">System: app notifications blocked.</string>
     <string name="active_reminder_channel_blocked">System: reminder channel blocked.</string>
+    <string name="break_zone_setting">Reference time zone</string>
+    <string name="break_zone_off">Off / not set</string>
+    <string name="break_zone_planned_local">Planned end here:\n%1$s</string>
+    <string name="break_zone_planned_reference">Planned end in reference zone:\n%1$s</string>
+    <string name="break_zone_reading">%1$s (%2$s)\n%3$s</string>
+    <string name="break_zone_reading_date">%1$s (%2$s)\n%3$s, %4$s</string>
 </resources>

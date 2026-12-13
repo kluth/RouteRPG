@@ -169,4 +169,10 @@
     <string name="active_reminder_unknown">Erinnerung für diese Phase: nicht bestätigt.</string>
     <string name="active_reminder_app_blocked">System: App-Mitteilungen blockiert.</string>
     <string name="active_reminder_channel_blocked">System: Erinnerungskanal blockiert.</string>
+    <string name="break_zone_setting">Bezugszeitzone</string>
+    <string name="break_zone_off">Aus / nicht festgelegt</string>
+    <string name="break_zone_planned_local">Geplantes Ende hier:\n%1$s</string>
+    <string name="break_zone_planned_reference">Geplantes Ende in Bezugszone:\n%1$s</string>
+    <string name="break_zone_reading">%1$s (%2$s)\n%3$s</string>
+    <string name="break_zone_reading_date">%1$s (%2$s)\n%3$s, %4$s</string>
 </resources>

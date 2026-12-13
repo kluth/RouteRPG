@@ -89,6 +89,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
     private Button oneOffBreakControl, tileSetupHelp, pulseSectionToggle, plannerHelp, reviewIntervals, intervalProfiles;
+    private Button referenceZoneControl;
+    private android.app.AlertDialog referenceZonePicker;
     private LinearLayout pulseSection;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
@@ -274,6 +276,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         intervalProfiles = button(R.string.profiles_title, false, this::openIntervalProfiles);
         intervalProfiles.setSoundEffectsEnabled(false);
         intervalProfiles.setHapticFeedbackEnabled(false);
+        referenceZoneControl = button(R.string.break_zone_setting, false, this::chooseBreakReferenceZone);
+        referenceZoneControl.setSoundEffectsEnabled(false);
+        referenceZoneControl.setHapticFeedbackEnabled(false);
         button(R.string.reset_intervals, false, this::resetIntervals);
         travelReminders = button(R.string.reminder_option_travel, false, () -> toggleReminders(false));
         breakReminders = button(R.string.reminder_option_break, false, () -> toggleReminders(true));
@@ -497,6 +502,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         batterySnapshotGroup.setVisibility(View.GONE);
         activeReminderStatus.setVisibility(View.GONE);
         activeReminderRestriction.setVisibility(View.GONE);
+        if (referenceZonePicker != null) referenceZonePicker.dismiss();
+        referenceZonePicker = null;
         closeOneOffBreakChoices();
         pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(false);
@@ -685,6 +692,35 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private void openIntervalProfiles() {
         if (!foreground || !DeparturePlanActivity.idleTimer(state.getAll())) return;
         startActivity(new Intent(this, IntervalProfilesActivity.class));
+    }
+
+    private void chooseBreakReferenceZone() {
+        if (!foreground || !DeparturePlanActivity.idleTimer(state.getAll())
+                || referenceZonePicker != null && referenceZonePicker.isShowing()) return;
+        var prefs = getSharedPreferences(BreakReferenceZone.STORE, MODE_PRIVATE);
+        var original = prefs.getAll();
+        var chosen = BreakReferenceZone.chosen(original.get(BreakReferenceZone.SELECTED));
+        var zones = BreakReferenceZone.options();
+        var choices = new String[zones.length + 1];
+        choices[0] = getString(R.string.break_zone_off);
+        int selected = 0;
+        var locale = getResources().getConfiguration().getLocales().get(0);
+        for (int i = 0; i < zones.length; i++) {
+            var zone = ZoneId.of(zones[i]);
+            choices[i + 1] = BreakReferenceZone.name(locale, zone);
+            if (zone.equals(chosen)) selected = i + 1;
+        }
+        referenceZonePicker = new android.app.AlertDialog.Builder(this).setTitle(R.string.break_zone_setting)
+            .setSingleChoiceItems(choices, selected, (dialog, item) -> {
+                if (referenceZonePicker != dialog || !foreground || !DeparturePlanActivity.idleTimer(state.getAll())
+                        || !original.equals(prefs.getAll())) { dialog.dismiss(); return; }
+                var edit = prefs.edit();
+                if (item == 0) edit.remove(BreakReferenceZone.SELECTED);
+                else edit.putString(BreakReferenceZone.SELECTED, zones[item - 1]);
+                edit.apply();
+                dialog.dismiss();
+                referenceZonePicker = null;
+            }).setNegativeButton(R.string.interval_pair_cancel, null).show();
     }
 
     private void resetIntervals() {
@@ -920,6 +956,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         refreshPauseDisplay(isBreak, end, now);
         refreshEndTime(end, seconds > 0);
         intervalProfiles.setVisibility(reviewIntervals.getVisibility());
+        referenceZoneControl.setVisibility(reviewIntervals.getVisibility());
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         refreshReminders(end, isBreak, now);

@@ -20,6 +20,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.time.ZoneId;
 import java.util.Date;
 
 /** Glance-only: no access to timer actions, alarms, sensors or network. */
@@ -30,7 +31,12 @@ public final class PauseCockpitActivity extends Activity {
     private static final int FOREGROUND = 0xffeff8ff;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
-    private TextView phase, remaining, time;
+    private TextView phase, remaining, time, localPlannedEnd, referencePlannedEnd;
+    private SharedPreferences referenceZone;
+    private boolean readReferenceZone;
+    private ZoneId lastReferenceZone;
+    private record TimeDisplayKey(long end, ZoneId watch, ZoneId reference, boolean twentyFourHour) {}
+    private TimeDisplayKey renderedTime;
     private LinearLayout timerCard;
     private Button planner, breakReadoutToggle;
     private boolean foreground, renderedCoarse;
@@ -40,7 +46,6 @@ public final class PauseCockpitActivity extends Activity {
     private boolean highContrastShown;
     private ProgressBar progress;
     private long renderedSeconds = Long.MIN_VALUE;
-    private long renderedEnd;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             render();
@@ -51,6 +56,7 @@ public final class PauseCockpitActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         state = getSharedPreferences(PauseReminder.STORE, MODE_PRIVATE);
+        referenceZone = getSharedPreferences(BreakReferenceZone.STORE, MODE_PRIVATE);
         boolean round = getResources().getConfiguration().isScreenRound();
         var scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -131,11 +137,20 @@ public final class PauseCockpitActivity extends Activity {
         var readoutParams = new LinearLayout.LayoutParams(-1, -2);
         readoutParams.topMargin = dp(4);
         content.addView(breakReadoutToggle, readoutParams);
+        // Keep the entire optional pair below the existing countdown and navigation actions.
+        localPlannedEnd = label(content, 12, FOREGROUND);
+        referencePlannedEnd = label(content, 12, FOREGROUND);
+        for (TextView row : new TextView[]{localPlannedEnd, referencePlannedEnd}) {
+            row.setPadding(0, dp(6), 0, dp(3));
+            row.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+            row.setVisibility(View.GONE);
+        }
     }
 
     @Override protected void onStart() {
         super.onStart();
-        renderedEnd = 0; // Re-read time/zone formatting on return.
+        renderedTime = null; // Re-read time/zone formatting on return.
+        readReferenceZone = false;
         tick.run();
     }
 
@@ -148,6 +163,8 @@ public final class PauseCockpitActivity extends Activity {
     @Override protected void onPause() {
         foreground = false;
         breakReadoutToggle.setVisibility(View.GONE);
+        localPlannedEnd.setVisibility(View.GONE);
+        referencePlannedEnd.setVisibility(View.GONE);
         super.onPause();
     }
 
@@ -165,7 +182,6 @@ public final class PauseCockpitActivity extends Activity {
         if ((seconds < 0) != (renderedSeconds < 0) || renderedSeconds == Long.MIN_VALUE) {
             phase.setText(active ? R.string.cockpit_active : R.string.cockpit_idle);
             remaining.setVisibility(active ? View.VISIBLE : View.GONE);
-            time.setVisibility(active ? View.VISIBLE : View.GONE);
         }
         renderContrast(active && state.getBoolean(TimerContrast.KEY, false));
         boolean coarse = active && BreakReadout.enabled(state);
@@ -193,16 +209,45 @@ public final class PauseCockpitActivity extends Activity {
             remaining.setContentDescription(minutes == 0 ? spokenSeconds : remainder == 0 ? spokenMinutes
                 : getString(R.string.timer_spoken_join, spokenMinutes, spokenSeconds));
         }
-        if (active && end != renderedEnd) {
-            time.setText(getString(R.string.interval_ends_at, DateFormat.getTimeFormat(this).format(new Date(end))));
-            renderedEnd = end;
-        }
+        renderPlannedTime(active, end, now);
         renderedSeconds = seconds;
         renderedCoarse = coarse;
         renderedBucket = bucket;
         int value = active && !coarse ? PauseCockpitState.progress(state.getLong(WearActivity.STARTED_AT, 0), end, now) : -1;
         progress.setVisibility(value >= 0 ? View.VISIBLE : View.GONE);
         if (value >= 0) progress.setProgress(value);
+    }
+
+    private void renderPlannedTime(boolean active, long end, long now) {
+        if (!active) {
+            time.setVisibility(View.GONE);
+            localPlannedEnd.setVisibility(View.GONE);
+            referencePlannedEnd.setVisibility(View.GONE);
+            renderedTime = null;
+            return;
+        }
+        ZoneId watch = ZoneId.systemDefault();
+        if (!readReferenceZone) {
+            lastReferenceZone = BreakReferenceZone.chosen(referenceZone.getAll().get(BreakReferenceZone.SELECTED));
+            readReferenceZone = true;
+        }
+        ZoneId reference = foreground && lastReferenceZone != null
+                && BreakReferenceZone.knownActiveBreak(state.getAll(), now, end)
+                && !BreakReferenceZone.sameZone(watch, lastReferenceZone) ? lastReferenceZone : null;
+        var key = new TimeDisplayKey(end, watch, reference, DateFormat.is24HourFormat(this));
+        if (!key.equals(renderedTime)) {
+            if (reference == null) {
+                time.setText(getString(R.string.interval_ends_at, DateFormat.getTimeFormat(this).format(new Date(end))));
+            } else {
+                var display = BreakReferenceZone.format(this, end, watch, reference);
+                localPlannedEnd.setText(getString(R.string.break_zone_planned_local, display.onWatch()));
+                referencePlannedEnd.setText(getString(R.string.break_zone_planned_reference, display.reference()));
+            }
+            renderedTime = key;
+        }
+        time.setVisibility(reference == null ? View.VISIBLE : View.GONE);
+        localPlannedEnd.setVisibility(reference == null ? View.GONE : View.VISIBLE);
+        referencePlannedEnd.setVisibility(reference == null ? View.GONE : View.VISIBLE);
     }
 
     private void renderContrast(boolean high) {
@@ -216,6 +261,8 @@ public final class PauseCockpitActivity extends Activity {
         phase.setTextColor(high ? TimerContrast.FOREGROUND : AMBER);
         remaining.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
         time.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
+        localPlannedEnd.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
+        referencePlannedEnd.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
         progress.setProgressTintList(ColorStateList.valueOf(high ? TimerContrast.FOREGROUND : AMBER));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(high ? TimerContrast.TRACK : 0xff344a5d));
         paintAction(planner, high, defaultPlannerBackground, defaultPlannerTint, defaultPlannerText);
