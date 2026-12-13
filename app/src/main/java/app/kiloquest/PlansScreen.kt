@@ -649,8 +649,9 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         }
     }
     if (sections.notNeeded.isNotEmpty()) {
+        val excludedStatus = stringResource(R.string.packing_not_needed_section)
         Text(
-            stringResource(R.string.packing_not_needed_section), modifier = Modifier.semantics { heading() },
+            excludedStatus, modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
         )
         sections.notNeeded.forEach { item ->
@@ -661,11 +662,13 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
                     color = MaterialTheme.colorScheme.surfaceVariant,
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                        if (!checklist.isSuggested(item)) Text(
-                            stringResource(R.string.packing_not_needed_not_suggested),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        Column(Modifier.semantics(mergeDescendants = true) { stateDescription = excludedStatus }) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            if (!checklist.isSuggested(item)) Text(
+                                stringResource(R.string.packing_not_needed_not_suggested),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                         if (allowPinEdit) PackingNotNeededAction(label, marked = true) {
                             if (nav.setPackingNotNeeded(plan.id, item, expected = true, notNeeded = false)) packingUndo = null
                         }

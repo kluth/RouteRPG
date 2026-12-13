@@ -1,18 +1,23 @@
 package app.kiloquest.ui.kids
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +27,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -111,7 +120,10 @@ private fun LookoutTask(
             }
         } else if (selected == null) {
             options.forEach { prompt ->
-                LookoutButton(stringResource(prompt.androidTextId()), style) { onPrompt(prompt.textKey) }
+                LookoutButton(
+                    stringResource(prompt.androidTextId()), style,
+                    symbol = prompt.selectionSymbol(),
+                ) { onPrompt(prompt.textKey) }
             }
             LookoutButton(
                 stringResource(R.string.lookout_choose_scene), style,
@@ -137,7 +149,7 @@ private fun LookoutTask(
 @Composable
 internal fun LookoutButton(
     label: String, style: KidsStyle, primary: Boolean = false, selection: Boolean? = null,
-    status: String? = null, onClick: () -> Unit,
+    status: String? = null, symbol: LookoutSelectionSymbol? = null, onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val action = if (selection == null) Modifier.clickable(
@@ -152,8 +164,48 @@ internal fun LookoutButton(
         contentColor = if (primary) style.onAccent else style.text,
         shape = RoundedCornerShape(28.dp),
     ) {
-        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 13.dp), style = kidsText((style.questSp - 2).coerceAtLeast(18)))
+        val textStyle = kidsText((style.questSp - 2).coerceAtLeast(18))
+        if (symbol == null) {
+            Text(label, Modifier.padding(horizontal = 18.dp, vertical = 13.dp), style = textStyle)
+        } else {
+            val graphic: @Composable () -> Unit = {
+                // The full question already names the subject. Reading the picture separately
+                // would repeat it and turn a single choice into two accessibility stops.
+                Icon(
+                    painterResource(symbol.drawable), contentDescription = null,
+                    modifier = Modifier.size(44.dp).testTag(symbol.tag),
+                )
+            }
+            BoxWithConstraints(Modifier.padding(horizontal = 18.dp, vertical = 13.dp)) {
+                if (maxWidth.value / LocalDensity.current.fontScale < 180f) {
+                    // Preserve the entire available line width at large font scales.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        graphic()
+                        Text(label, style = textStyle)
+                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        graphic()
+                        Text(label, Modifier.weight(1f), style = textStyle)
+                    }
+                }
+            }
+        }
     }
+}
+
+internal enum class LookoutSelectionSymbol(@DrawableRes val drawable: Int, val tag: String) {
+    SHUTTERS(R.drawable.ic_lookout_shutters, "lookoutSymbolShutters"),
+    ODD_TREE(R.drawable.ic_lookout_odd_tree, "lookoutSymbolOddTree"),
+}
+
+private fun LookoutPrompt.selectionSymbol(): LookoutSelectionSymbol? = when (this) {
+    LookoutPrompt.SHUTTERS -> LookoutSelectionSymbol.SHUTTERS
+    LookoutPrompt.ODD_TREE -> LookoutSelectionSymbol.ODD_TREE
+    else -> null // No generic stand-in: retain the original text-only choice.
 }
 
 @StringRes
