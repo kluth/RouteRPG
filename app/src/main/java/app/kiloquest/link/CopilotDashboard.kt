@@ -2,7 +2,8 @@ package app.kiloquest.link
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,7 +13,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,6 +46,7 @@ private fun Panel(content: @Composable () -> Unit) {
  * Fahrtstatus fuer den Beifahrer: Ziel, Rest, Ankunftszeit, Fortschritt, aktuelles Tempo mit Limit, Land und naechste Anweisung.
  * Ohne Fahrt ([drive] == null) steht ein kurzer Hinweis da.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DriveCard(drive: DriveDto?) {
     Panel {
@@ -61,7 +62,11 @@ fun DriveCard(drive: DriveDto?) {
         )
         Text(stringResource(R.string.copilot_arrival, eta), style = MaterialTheme.typography.bodyLarge)
         LinearProgressIndicator(progress = { drive.progress }, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             drive.speedKmh?.let { Text(stringResource(R.string.copilot_speed, it), style = MaterialTheme.typography.titleMedium) }
             drive.limitKmh?.takeIf { it in 1..200 }?.let { Text(stringResource(R.string.copilot_limit, it), style = MaterialTheme.typography.bodyMedium) }
             drive.country?.let { c ->
