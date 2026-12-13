@@ -26,6 +26,11 @@
     <string name="battery_level_snapshot">Battery when opened: %1$d%%</string>
     <string name="battery_level_unknown">Battery when opened: unknown</string>
     <string name="battery_low_suggestion">The watch reports low battery. If needed, set a separate reminder, for example on your phone.</string>
+    <string name="break_readout_coarse">Minutes only</string>
+    <string name="break_readout_exact">Exact time</string>
+    <string name="break_readout_last_minute">Under one minute</string>
+    <string name="break_readout_minutes">About %1$d min</string>
+    <string name="break_readout_spoken">Break: %1$s</string>
     <string name="reminder_note">The system may delay notifications.</string>
     <string name="reminder_app_blocked">App notifications are blocked by the watch.</string>
     <string name="reminder_channel_blocked">Pause reminders are blocked in the watch settings.</string>

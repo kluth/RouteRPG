@@ -32,9 +32,11 @@ public final class PauseCockpitActivity extends Activity {
     private SharedPreferences state;
     private TextView phase, remaining, time;
     private LinearLayout timerCard;
-    private Button planner;
-    private Drawable defaultPlannerBackground;
-    private ColorStateList defaultPlannerTint, defaultPlannerText;
+    private Button planner, breakReadoutToggle;
+    private boolean foreground, renderedCoarse;
+    private int renderedBucket;
+    private Drawable defaultPlannerBackground, defaultReadoutBackground;
+    private ColorStateList defaultPlannerTint, defaultPlannerText, defaultReadoutTint, defaultReadoutText;
     private boolean highContrastShown;
     private ProgressBar progress;
     private long renderedSeconds = Long.MIN_VALUE;
@@ -110,12 +112,43 @@ public final class PauseCockpitActivity extends Activity {
         var buttonParams = new LinearLayout.LayoutParams(-1, -2);
         buttonParams.topMargin = dp(4);
         content.addView(planner, buttonParams);
+        breakReadoutToggle = new Button(this);
+        defaultReadoutBackground = breakReadoutToggle.getBackground();
+        defaultReadoutTint = breakReadoutToggle.getBackgroundTintList();
+        defaultReadoutText = breakReadoutToggle.getTextColors();
+        breakReadoutToggle.setAllCaps(false);
+        breakReadoutToggle.setMinHeight(dp(48));
+        breakReadoutToggle.setTextSize(13);
+        breakReadoutToggle.setSoundEffectsEnabled(false);
+        breakReadoutToggle.setHapticFeedbackEnabled(false);
+        breakReadoutToggle.setVisibility(View.GONE);
+        breakReadoutToggle.setOnClickListener(v -> {
+            if (!foreground || !PauseCockpitState.active(state.getBoolean(PauseReminder.BREAK, false),
+                    state.getLong(PauseReminder.END, 0), System.currentTimeMillis())) return;
+            BreakReadout.toggle(state);
+            render();
+        });
+        var readoutParams = new LinearLayout.LayoutParams(-1, -2);
+        readoutParams.topMargin = dp(4);
+        content.addView(breakReadoutToggle, readoutParams);
     }
 
     @Override protected void onStart() {
         super.onStart();
         renderedEnd = 0; // Re-read time/zone formatting on return.
         tick.run();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        render();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        breakReadoutToggle.setVisibility(View.GONE);
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -135,7 +168,22 @@ public final class PauseCockpitActivity extends Activity {
             time.setVisibility(active ? View.VISIBLE : View.GONE);
         }
         renderContrast(active && state.getBoolean(TimerContrast.KEY, false));
-        if (active && seconds != renderedSeconds) {
+        boolean coarse = active && BreakReadout.enabled(state);
+        int bucket = coarse ? BreakReadout.bucket(end, now) : 0;
+        boolean modeChanged = coarse != renderedCoarse;
+        if (modeChanged) remaining.setTextSize(coarse ? 18 : 31);
+        int action = coarse ? R.string.break_readout_exact : R.string.break_readout_coarse;
+        if (!getText(action).toString().contentEquals(breakReadoutToggle.getText())) {
+            breakReadoutToggle.setText(action);
+        }
+        breakReadoutToggle.setVisibility(foreground && active ? View.VISIBLE : View.GONE);
+        if (coarse) {
+            if (modeChanged || bucket != renderedBucket) {
+                String text = BreakReadout.text(this, bucket);
+                remaining.setText(text);
+                remaining.setContentDescription(getString(R.string.break_readout_spoken, text));
+            }
+        } else if (active && (modeChanged || seconds != renderedSeconds)) {
             remaining.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
             int minutes = (int) (seconds / 60);
             int remainder = (int) (seconds % 60);
@@ -150,7 +198,9 @@ public final class PauseCockpitActivity extends Activity {
             renderedEnd = end;
         }
         renderedSeconds = seconds;
-        int value = active ? PauseCockpitState.progress(state.getLong(WearActivity.STARTED_AT, 0), end, now) : -1;
+        renderedCoarse = coarse;
+        renderedBucket = bucket;
+        int value = active && !coarse ? PauseCockpitState.progress(state.getLong(WearActivity.STARTED_AT, 0), end, now) : -1;
         progress.setVisibility(value >= 0 ? View.VISIBLE : View.GONE);
         if (value >= 0) progress.setProgress(value);
     }
@@ -168,18 +218,24 @@ public final class PauseCockpitActivity extends Activity {
         time.setTextColor(high ? TimerContrast.FOREGROUND : FOREGROUND);
         progress.setProgressTintList(ColorStateList.valueOf(high ? TimerContrast.FOREGROUND : AMBER));
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(high ? TimerContrast.TRACK : 0xff344a5d));
+        paintAction(planner, high, defaultPlannerBackground, defaultPlannerTint, defaultPlannerText);
+        paintAction(breakReadoutToggle, high, defaultReadoutBackground, defaultReadoutTint, defaultReadoutText);
+    }
+
+    private void paintAction(Button button, boolean high, Drawable background,
+            ColorStateList tint, ColorStateList text) {
         if (high) {
             var edge = new GradientDrawable();
             edge.setColor(TimerContrast.BACKGROUND);
-            edge.setStroke(dp(1), TimerContrast.FOREGROUND);
             edge.setCornerRadius(dp(24));
-            planner.setBackgroundTintList(null);
-            planner.setBackground(new RippleDrawable(ColorStateList.valueOf(TimerContrast.RIPPLE), edge, null));
-            planner.setTextColor(TimerContrast.FOREGROUND);
+            edge.setStroke(dp(1), TimerContrast.FOREGROUND);
+            button.setBackgroundTintList(null);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(TimerContrast.RIPPLE), edge, null));
+            button.setTextColor(TimerContrast.FOREGROUND);
         } else {
-            planner.setBackground(defaultPlannerBackground);
-            planner.setBackgroundTintList(defaultPlannerTint);
-            planner.setTextColor(defaultPlannerText);
+            button.setBackground(background);
+            button.setBackgroundTintList(tint);
+            button.setTextColor(text);
         }
     }
 

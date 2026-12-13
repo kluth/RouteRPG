@@ -113,6 +113,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private long pauseDisplayUntilElapsed;
     private Button timerContrast;
     private boolean foreground, pauseDisplayOn, highContrastShown;
+    private Button breakReadoutToggle;
+    private boolean coarseBreakShown, spokenCoarse;
+    private int displayedCoarseBucket;
     private SensorManager sensors;
     private boolean reading, pulsePermissionPending;
     private boolean visible;
@@ -197,6 +200,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setPadding(dp(3), dp(3), dp(3), dp(3));
         nextInterval.setVisibility(View.GONE);
 
+        breakReadoutToggle = button(R.string.break_readout_coarse, false, this::toggleBreakReadout);
+        breakReadoutToggle.setSoundEffectsEnabled(false);
+        breakReadoutToggle.setHapticFeedbackEnabled(false);
+        breakReadoutToggle.setVisibility(View.GONE);
         departureSummary = label(stack, R.string.departure_unknown, 13, TEXT);
         editDeparture = button(R.string.departure_edit, false, this::openDeparturePlan);
         editDeparture.setSoundEffectsEnabled(false);
@@ -604,6 +611,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         paintButton(shortBreak, false, PAUSE_ACTION_OUTLINE, high);
         paintButton(extendBreak, true, OUTLINE, high);
         paintButton(stop, false, OUTLINE, high);
+        paintButton(breakReadoutToggle, false, OUTLINE, high);
         return true;
     }
 
@@ -812,6 +820,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
         normalDisplayTimeout.setVisibility(foreground ? View.VISIBLE : View.GONE);
     }
 
+    private void toggleBreakReadout() {
+        if (!foreground || !PauseCockpitState.active(state.getBoolean(PauseReminder.BREAK, false),
+                state.getLong(PauseReminder.END, 0), System.currentTimeMillis())) return;
+        BreakReadout.toggle(state);
+        refresh();
+    }
+
     private void refresh() {
         long now = System.currentTimeMillis();
         long end = state.getLong(PauseReminder.END, 0);
@@ -823,12 +838,34 @@ public final class WearActivity extends Activity implements SensorEventListener 
         else if (seconds == 0) phase = isBreak ? R.string.break_ended : R.string.break_due;
         else phase = isBreak ? R.string.break_phase : R.string.travel_phase;
         timerPhase.setText(phase);
-        if (end == 0) countdown.setText(R.string.timer_dash);
+        boolean activeBreak = isBreak && seconds > 0;
+        boolean coarse = activeBreak && BreakReadout.enabled(state);
+        int bucket = coarse ? BreakReadout.bucket(end, now) : 0;
+        boolean modeChanged = coarse != coarseBreakShown;
+        if (modeChanged) {
+            countdown.setTextSize(coarse ? 18 : 31);
+            coarseBreakShown = coarse;
+        }
+        int action = coarse ? R.string.break_readout_exact : R.string.break_readout_coarse;
+        if (!getText(action).toString().contentEquals(breakReadoutToggle.getText())) {
+            breakReadoutToggle.setText(action);
+        }
+        breakReadoutToggle.setVisibility(foreground && activeBreak ? View.VISIBLE : View.GONE);
+        if (coarse) {
+            if (modeChanged || displayedCoarseBucket != bucket) {
+                countdown.setText(BreakReadout.text(this, bucket));
+                displayedCoarseBucket = bucket;
+            }
+        } else if (end == 0) countdown.setText(R.string.timer_dash);
         else countdown.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
-        if (spokenRemaining != seconds || spokenIsBreak != isBreak) {
-            timerPhase.setContentDescription(seconds > 0 ? spokenCountdown(isBreak, seconds) : null);
-            spokenRemaining = seconds;
+        long spokenValue = coarse ? bucket : seconds;
+        if (spokenRemaining != spokenValue || spokenIsBreak != isBreak || spokenCoarse != coarse) {
+            timerPhase.setContentDescription(coarse
+                ? getString(R.string.break_readout_spoken, BreakReadout.text(this, bucket))
+                : seconds > 0 ? spokenCountdown(isBreak, seconds) : null);
+            spokenRemaining = spokenValue;
             spokenIsBreak = isBreak;
+            spokenCoarse = coarse;
         }
 
         boolean contrastChanged = refreshTimerContrast(end, isBreak);
@@ -843,8 +880,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
             progress.setProgressTintList(ColorStateList.valueOf(color));
             currentProgressColor = color;
         }
-        progress.setVisibility(startedAt > 0 && end > startedAt ? View.VISIBLE : View.GONE);
-        if (startedAt > 0 && end > startedAt) {
+        boolean showProgress = !coarse && startedAt > 0 && end > startedAt;
+        progress.setVisibility(showProgress ? View.VISIBLE : View.GONE);
+        if (showProgress) {
             double elapsed = (double) (now - startedAt) / (end - startedAt);
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
