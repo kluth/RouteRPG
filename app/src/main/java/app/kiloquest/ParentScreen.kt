@@ -212,7 +212,11 @@ internal fun PassengerStopsCard(
                 )[0] ?: java.util.Locale.getDefault()
                 val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale)
                 val stamp = stopAhead.osmBase?.let { dates.format(java.util.Date(it.toEpochMilli())) }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Read source age and lookup time together: a recent lookup does not make the map data live.
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         if (stamp == null) stringResource(R.string.passenger_stop_source_unknown)
                         else stringResource(R.string.passenger_stop_source, stamp),

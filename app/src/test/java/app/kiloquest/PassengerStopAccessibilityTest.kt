@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,8 +72,33 @@ class PassengerStopAccessibilityTest {
             listOf(detour, wc, access, source).forEach { it.performScrollTo().assertIsDisplayed() }
             assertTrue(source.fetchSemanticsNode().size.height > 60)
             rule.onNodeWithText("Abgefragt am", substring = true).performScrollTo().assertIsDisplayed()
+            assertProvenance(rule.activity.getString(R.string.passenger_stop_source_unknown), "Abgefragt am")
             assertEquals(1, requests)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h300dp-land-notnight-mdpi")
+    fun englishShortLandscapeKeepsMapAgeDistinctFromQueryTimeInOneReadingStop() {
+        val response = PassengerStopResult.Found(
+            RestStop(StopKind.REST_AREA, "Synthetic River Rest", LatLon(-39.95, -126.0),
+                5500.0, 10.0, playgroundNearby = false, toiletsNearby = true),
+            Instant.parse("2024-01-01T01:02:00Z"),
+            Instant.parse("2024-01-03T03:04:00Z"),
+            700.0,
+        )
+        with(installCard()) {
+            submit(response)
+            rule.onNodeWithText("Synthetic River Rest", substring = true).performScrollTo().assert(polite)
+            node(R.string.passenger_stop_wc_nearby).performScrollTo().assertIsDisplayed()
+            assertProvenance("not live", "Looked up at")
+            assertEquals(1, requests)
+        }
+    }
+
+    private fun assertProvenance(source: String, fetchedPrefix: String) {
+        rule.onNode(hasText(source, substring = true) and hasText(fetchedPrefix, substring = true))
+            .performScrollTo().assertIsDisplayed().assertHasNoClickAction().assert(!polite)
     }
 
     @Test

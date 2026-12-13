@@ -414,7 +414,7 @@ internal fun KidsMore(
     val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(when (section) { "series" -> R.string.kids_tile_series; "lookout" -> R.string.lookout_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
+                stringResource(when (section) { "series" -> R.string.kids_tile_series; "lookout" -> R.string.lookout_title; "glossary" -> R.string.kids_glossary_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
                 Modifier.weight(1f).asHeading(), style = kidsText(30), color = style.text,
             )
             Surface(
@@ -432,6 +432,13 @@ internal fun KidsMore(
                 modifier = Modifier.weight(1f), header = header,
                 initialScene = savedLookoutScene ?: LookoutScene.UNKNOWN, initialKey = savedLookoutKey,
                 onFocusSelection = onFocusLookout, onSelectionChange = onLookoutSelection,
+            )
+            return@Column
+        }
+        if (section == "glossary") {
+            KidsGlossary(
+                style, state.navigating && state.curvy, stringResource(R.string.sickness_look_out),
+                modifier = Modifier.weight(1f), header = header,
             )
             return@Column
         }
@@ -513,6 +520,7 @@ internal fun KidsMore(
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
+                    LookoutButton(stringResource(R.string.kids_glossary_title), style) { section = "glossary" }
                     state.teamGoal?.let { TeamGoalBar(it, Modifier.padding(top = 8.dp)) }
                     if (!mini) state.weather?.destination?.let { d ->
                         val t = d.tempC?.let { Math.round(it).toInt().toString() + " °C, " }.orEmpty()

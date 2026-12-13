@@ -1,0 +1,23 @@
+<resources>
+    <string name="kids_glossary_title">Unterwegs-Lexikon</string>
+    <string name="kids_glossary_intro">Such dir ein Wort aus und finde heraus, was es bedeutet. Das geht auch ohne Internet.</string>
+    <string name="kids_glossary_search">Wort suchen</string>
+    <string name="kids_glossary_topics">Thema: %1$s</string>
+    <string name="kids_glossary_all_topics">Alle Themen</string>
+    <string name="kids_glossary_energy">Energie</string>
+    <string name="kids_glossary_water">Wasser</string>
+    <string name="kids_glossary_animals">Tiere</string>
+    <string name="kids_glossary_empty">In diesem kleinen Lexikon passt kein Wort zur Suche.</string>
+    <string name="kids_glossary_terms">Zurück zu den Wörtern</string>
+    <string name="kids_glossary_read">Text vorlesen</string>
+    <string name="kids_glossary_read_unavailable">Vorlesen geht gerade nicht. Du kannst den Text trotzdem lesen.</string>
+    <string name="kids_glossary_wind">Windrad</string>
+    <string name="kids_glossary_wind_text">Ein Windrad ist wie ein riesiges Windrädchen aus Papier. Der Wind dreht die Flügel. Die Flügel treiben eine Maschine an, die man Generator nennt. Sie macht Strom.</string>
+    <string name="kids_glossary_wind_search">Windkraft Windmühle Windmuehle Strom Generator Rotor</string>
+    <string name="kids_glossary_lock">Schleuse</string>
+    <string name="kids_glossary_lock_text">Eine Schleuse ist wie ein Aufzug für Boote. Tore halten das Wasser fest. Fließt Wasser hinein oder hinaus, fährt das Boot mit dem Wasser hoch oder runter.</string>
+    <string name="kids_glossary_lock_search">Kanal Boot Wasser Tor Schiffsaufzug</string>
+    <string name="kids_glossary_bridge">Wildbrücke</string>
+    <string name="kids_glossary_bridge_text">Eine Wildbrücke ist wie ein Stück Wald über einer Straße. Auf vielen wachsen Gras oder Büsche. So kommen Tiere hinüber, ohne über die Fahrbahn zu laufen.</string>
+    <string name="kids_glossary_bridge_search">Grünbrücke Gruenbruecke Wildbruecke Tierbrücke Straße Querung</string>
+</resources>

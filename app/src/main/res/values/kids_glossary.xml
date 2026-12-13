@@ -1,0 +1,23 @@
+<resources>
+    <string name="kids_glossary_title">Road trip glossary</string>
+    <string name="kids_glossary_intro">Pick a word to find out what it means. It works offline.</string>
+    <string name="kids_glossary_search">Find a word</string>
+    <string name="kids_glossary_topics">Topic: %1$s</string>
+    <string name="kids_glossary_all_topics">All topics</string>
+    <string name="kids_glossary_energy">Energy</string>
+    <string name="kids_glossary_water">Water</string>
+    <string name="kids_glossary_animals">Animals</string>
+    <string name="kids_glossary_empty">No matching words in this little glossary.</string>
+    <string name="kids_glossary_terms">Back to words</string>
+    <string name="kids_glossary_read">Read this to me</string>
+    <string name="kids_glossary_read_unavailable">Reading aloud is not available right now. You can still read the text.</string>
+    <string name="kids_glossary_wind">Wind turbine</string>
+    <string name="kids_glossary_wind_text">A wind turbine is like a huge pinwheel. The wind turns its blades. The moving blades turn a machine called a generator, which makes electricity.</string>
+    <string name="kids_glossary_wind_search">windmill pinwheel wind power generator</string>
+    <string name="kids_glossary_lock">Canal lock</string>
+    <string name="kids_glossary_lock_text">A lock is like a lift for boats. Gates hold water inside. When water flows in or out, the boat goes up or down with it.</string>
+    <string name="kids_glossary_lock_search">boat water canal gate elevator</string>
+    <string name="kids_glossary_bridge">Wildlife bridge</string>
+    <string name="kids_glossary_bridge_text">A wildlife bridge is like a little piece of forest over a road. Many have grass or bushes on top. Animals can cross without walking on the road.</string>
+    <string name="kids_glossary_bridge_search">green bridge wildlife overpass animal road crossing ecoduct</string>
+</resources>
