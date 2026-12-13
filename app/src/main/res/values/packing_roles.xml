@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_role_adults">Adults</string>
+    <string name="packing_role_passengers">Passengers</string>
+    <string name="packing_role_together">Together</string>
+    <string name="packing_role_none">No responsibility</string>
+    <string name="packing_role_scope_note">A label for this trip only. It doesn’t assign a person or notify anyone.</string>
+    <string name="packing_role_assigned">Responsibility: %1$s</string>
+    <string name="packing_role_edit">Set responsibility</string>
+    <string name="packing_role_edit_item">Set responsibility: %1$s</string>
+    <string name="packing_role_close">Close role choices</string>
+    <string name="packing_role_close_item">Close role choices: %1$s</string>
+    <string name="packing_role_filter_title">Filter by responsibility</string>
+    <string name="packing_role_all">All responsibilities</string>
+    <string name="packing_role_filter_empty">No items match this responsibility and the other filters.</string>
+</resources>

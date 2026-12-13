@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_age_not_recorded">Datum unbekannt</string>
+    <string name="pack_age_inconsistent">Datum nicht plausibel</string>
+    <string name="pack_age_check_clock">Paket- und Gerätedatum passen nicht zusammen. Prüfe Datum und Uhrzeit des Geräts.</string>
+    <string name="pack_age_source_unknown">Datenstand von Route, Karte und gespeicherten Halten: unbekannt. Lokale Lesbarkeit sagt nichts über die Aktualität aus.</string>
+</resources>

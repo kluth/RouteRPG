@@ -275,7 +275,14 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                         SettingsSection(stringResource(R.string.settings_android_auto)) {
                             SettingSwitch(stringResource(R.string.car_simple_map), stringResource(R.string.car_simple_map_hint), state.carSimpleMap, onChange = nav::setCarSimpleMap)
                             SettingDivider()
-                            SettingSwitch(stringResource(R.string.set_car_games), stringResource(R.string.set_car_games_hint), s.carParkedGames) { v -> nav.updateSettings { it.copy(carParkedGames = v) } }
+                            SettingSwitch(stringResource(R.string.set_car_games), null, s.carParkedGames) { v -> nav.updateSettings { it.copy(carParkedGames = v) } }
+                            // Reading the parked-driving warning should never activate the quiz switch.
+                            Text(
+                                stringResource(R.string.set_car_games_hint),
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     SettingsPage.APPEARANCE -> {
@@ -504,7 +511,10 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 onDismissRequest = { dialog = Dlg.NONE },
                 title = { Text(stringResource(R.string.set_server)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(stringResource(R.string.set_server_info), style = MaterialTheme.typography.bodyMedium)
                         androidx.compose.material3.OutlinedTextField(url, { url = it; bad = false }, singleLine = true, label = { Text(stringResource(R.string.set_server_url)) }, isError = bad, supportingText = { if (bad) Text(stringResource(R.string.set_server_https)) })
                         androidx.compose.material3.OutlinedTextField(
@@ -568,6 +578,7 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 stringResource(R.string.set_privacy),
                 stringResource(R.string.privacy_text),
                 close,
+                separateParagraphs = true,
                 extraAction = {
                     androidx.compose.material3.TextButton(onClick = {
                         try {

@@ -1,0 +1,8 @@
+<resources>
+    <string name="paper_bingo_title">Paper plate bingo</string>
+    <string name="paper_bingo_instructions">Mark a country when you spot its country code. Three in a row is bingo.</string>
+    <string name="paper_bingo_open">Prepare bingo sheet</string>
+    <string name="paper_bingo_print">Print or save as PDF</string>
+    <string name="paper_bingo_close">Close</string>
+    <string name="paper_bingo_unavailable">Android printing is not available on this device.</string>
+</resources>

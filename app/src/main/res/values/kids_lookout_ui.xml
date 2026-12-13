@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookout_title">Look outside</string>
+    <string name="lookout_choose_scene">Choose what is outside</string>
+    <string name="lookout_anywhere">Anywhere</string>
+    <string name="lookout_city">Town</string>
+    <string name="lookout_countryside">Countryside</string>
+    <string name="lookout_woods">Woods</string>
+    <string name="lookout_water">Water</string>
+    <string name="lookout_mountains">Mountains</string>
+    <string name="lookout_read">Read aloud</string>
+    <string name="lookout_skip">Skip</string>
+    <string name="lookout_pause">Screen break</string>
+    <string name="lookout_resume">Continue</string>
+</resources>

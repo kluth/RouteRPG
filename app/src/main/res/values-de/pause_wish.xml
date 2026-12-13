@@ -1,0 +1,9 @@
+<resources>
+    <string name="pause_wish">Pause anfragen</string>
+    <string name="pause_wish_waiting">Warte auf Empfangsbestätigung …</string>
+    <string name="pause_wish_received">Zugestellt. Ein Halt ist nicht bestätigt.</string>
+    <string name="pause_wish_unconfirmed">Zustellung nicht bestätigt.</string>
+    <string name="pause_wish_unavailable">Anfrage gerade nicht möglich.</string>
+    <string name="pause_wish_update">Für die Pausenanfrage muss die App auf dem Hauptgerät aktualisiert werden.</string>
+    <string name="pause_wish_inbox">Mitfahrende wünschen eine Pause.</string>
+</resources>

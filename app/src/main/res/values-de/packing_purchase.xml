@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_purchase_filter">Noch besorgen</string>
+    <string name="packing_purchase_status">Noch zu besorgen</string>
+    <string name="packing_purchase_mark">Zum Besorgen vormerken</string>
+    <string name="packing_purchase_mark_item">Zum Besorgen vormerken: %1$s</string>
+    <string name="packing_purchase_done">Besorgt</string>
+    <string name="packing_purchase_done_item">Besorgt: %1$s</string>
+    <string name="packing_purchase_no_open">Keine Dinge zum Einpacken in dieser Liste.</string>
+    <string name="packing_purchase_empty">Nichts zum Besorgen vorgemerkt.</string>
+    <string name="packing_purchase_departure">Noch besorgen: %1$d · Noch einpacken: %2$d</string>
+</resources>

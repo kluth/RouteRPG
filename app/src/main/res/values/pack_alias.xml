@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_alias_original">Destination: %1$s · Saved %2$s</string>
+    <string name="pack_alias_duplicate">Destination: %1$s · Saved %2$s · ID %3$s</string>
+    <string name="pack_alias_change">Rename package</string>
+    <string name="pack_alias_name">Package name (up to 80 characters)</string>
+    <string name="pack_alias_save">Save name</string>
+    <string name="pack_alias_cancel">Cancel</string>
+    <string name="pack_alias_save_failed">Couldn’t save the name. The previous name is unchanged.</string>
+</resources>

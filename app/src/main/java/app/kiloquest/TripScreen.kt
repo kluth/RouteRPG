@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,13 +42,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.res.pluralStringResource
@@ -76,6 +88,9 @@ private fun durationText(seconds: Double): String {
     val minutes = (seconds / 60).toInt()
     return if (minutes >= 60) stringResource(R.string.unit_h_min, minutes / 60, minutes % 60) else stringResource(R.string.unit_min, minutes)
 }
+
+/** Event-time audience check for print handoff; UI observes the same flow independently. */
+private fun currentPaperBingoAudience(app: KiloQuestApp): DeviceAudience? = app.audience.state.value.audience
 
 /**
  * Mehrtagesreise: Etappenziele setzen, Laenge/Dauer je Etappe sehen, Etappe starten.
@@ -116,6 +131,13 @@ fun TripScreen(state: UiState, nav: NavController) {
             )
 
             TripOverviewCard(state, nav)
+            (LocalContext.current.applicationContext as? KiloQuestApp)?.let { app ->
+                val access by app.audience.state.collectAsState()
+                PhonePaperBingoEntry(
+                    audience = access.audience, state = state,
+                    currentAudience = { currentPaperBingoAudience(app) }, currentState = { nav.state.value },
+                )
+            }
 
             if (stageCount == 0) {
                 val colors = MaterialTheme.colorScheme
@@ -229,14 +251,31 @@ fun TripScreen(state: UiState, nav: NavController) {
             state.packs.forEach { p ->
                 Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(p.name, style = MaterialTheme.typography.titleSmall)
+                        val displayName = state.packAliases[p.id] ?: p.name
+                        val duplicate = state.packs.any {
+                            it.id != p.id && (state.packAliases[it.id] ?: it.name) == displayName &&
+                                it.destinationName == p.destinationName && it.createdDay == p.createdDay
+                        }
+                        Text(displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                        SavedPackProvenance(p, duplicate)
                         Text(
                             stringResource(R.string.packs_info, stringResource(R.string.unit_km, p.lengthMeters / 1000.0), p.mapMb, p.quests, p.toilets),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Button(onClick = { nav.loadPack(p.id) }) { Text(stringResource(R.string.packs_navigate)) }
-                            TextButton(onClick = { nav.deletePack(p.id) }) { Text(stringResource(R.string.packs_delete)) }
+                        if (!state.navigating) {
+                            SavedPackReadiness(p, state.offlineMapRevision) { nav.checkSavedPack(it) }
+                            SavedPackRename(p.id, displayName, nav::renameOfflinePack)
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(onClick = { nav.loadPack(p.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.packs_navigate))
+                            }
+                            TextButton(onClick = { nav.deletePack(p.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.packs_delete))
+                            }
                         }
                     }
                 }
@@ -513,4 +552,70 @@ private fun TripOverviewCard(state: UiState, nav: NavController) {
             }
         }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SavedPackRename(id: String, currentName: String, rename: suspend (String, String) -> Boolean) {
+    var editing by remember(id) { mutableStateOf(false) }
+    var writing by remember(id) { mutableStateOf(false) }
+    var failed by remember(id) { mutableStateOf(false) }
+    var draft by remember(id) { mutableStateOf("") }
+    val screen = rememberCoroutineScope()
+    val inputMode = LocalInputModeManager.current
+    val nameFocus = remember(id) { FocusRequester() }
+    var renameFocused by remember(id) { mutableStateOf(false) }
+    var handoffFocus by remember(id) { mutableStateOf(false) }
+    if (!editing) {
+        TextButton(
+            onClick = {
+                handoffFocus = renameFocused && inputMode.inputMode == InputMode.Keyboard
+                draft = currentName
+                failed = false
+                editing = true
+            },
+            modifier = Modifier.heightIn(min = 48.dp)
+                .onFocusChanged { renameFocused = it.isFocused },
+        ) { Text(stringResource(R.string.pack_alias_change)) }
+        return
+    }
+
+    // Only the explicit, keyboard-focused Rename action transfers focus; touch is unchanged.
+    LaunchedEffect(nameFocus) {
+        if (handoffFocus && inputMode.inputMode == InputMode.Keyboard) nameFocus.requestFocus()
+        handoffFocus = false
+    }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it; failed = false },
+        enabled = !writing,
+        label = { Text(stringResource(R.string.pack_alias_name)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
+    )
+    if (failed) Text(
+        stringResource(R.string.pack_alias_save_failed),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
+    OutlinedButton(
+        onClick = {
+            writing = true
+            screen.launch {
+                try {
+                    failed = !rename(id, draft)
+                    if (!failed) editing = false
+                } finally {
+                    writing = false
+                }
+            }
+        },
+        enabled = !writing && normalizedPackName(draft) != null,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.pack_alias_save)) }
+    TextButton(
+        onClick = { editing = false },
+        enabled = !writing,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.pack_alias_cancel)) }
 }

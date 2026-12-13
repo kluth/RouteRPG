@@ -2,6 +2,9 @@ package app.kiloquest
 
 import android.content.Context
 import app.kiloquest.nav.GeoBox
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.offline.OfflineManager
 import org.maplibre.android.offline.OfflineRegion
@@ -70,6 +73,54 @@ class OfflinePackage(private val context: Context) {
         next(0)
     }
 
+    /** Local MapLibre status only: no invalidate, download-state change, or ambient-cache assumptions. */
+    internal suspend fun inspectStoredRegions(boxes: List<GeoBox>, minZoom: Int, maxZoom: Int): OfflineEvidence =
+        withTimeoutOrNull(2_000) {
+            val expected = boxes.toSet()
+            if (expected.isEmpty() || expected.size > 200) return@withTimeoutOrNull OfflineEvidence.UNVERIFIED
+            val regions = suspendCancellableCoroutine<Array<OfflineRegion>?> { cont ->
+                manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
+                    override fun onList(offlineRegions: Array<OfflineRegion>?) {
+                        if (cont.isActive) cont.resume(offlineRegions ?: emptyArray())
+                    }
+                    override fun onError(error: String) { if (cont.isActive) cont.resume(null) }
+                })
+            } ?: return@withTimeoutOrNull OfflineEvidence.UNVERIFIED
+            val density = context.resources.displayMetrics.density
+            val matches = regions.mapNotNull { region ->
+                val d = region.definition as? OfflineTilePyramidRegionDefinition ?: return@mapNotNull null
+                val b = d.bounds ?: return@mapNotNull null
+                val box = GeoBox(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
+                if (d.styleURL != MAP_STYLE_URL || d.minZoom != minZoom.toDouble() || d.maxZoom != maxZoom.toDouble() ||
+                    d.pixelRatio != density || d.includeIdeographs || box !in expected ||
+                    !region.metadata.decodeToString().startsWith("kiloquest-trip-")
+                ) null else box to region
+            }.groupBy({ it.first }, { it.second })
+            var anyStored = false
+            var complete = 0
+            for (box in expected) {
+                for (region in matches[box].orEmpty().takeLast(3).asReversed()) {
+                    val status = suspendCancellableCoroutine<OfflineRegionStatus?> { cont ->
+                        region.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+                            override fun onStatus(status: OfflineRegionStatus?) { if (cont.isActive) cont.resume(status) }
+                            override fun onError(error: String?) { if (cont.isActive) cont.resume(null) }
+                        })
+                    }
+                    if (status != null && status.completedTileCount > 0) {
+                        anyStored = true
+                        // Active downloads and approximate resource totals don't prove a stored complete region.
+                        if (status.downloadState == OfflineRegion.STATE_INACTIVE &&
+                            status.isRequiredResourceCountPrecise && status.requiredResourceCount > 0 && status.isComplete
+                        ) {
+                            complete++
+                            break
+                        }
+                    }
+                }
+            }
+            regionEvidence(expected.size, complete, anyStored)
+        } ?: OfflineEvidence.UNVERIFIED
+
     private var activeDownload: OfflineRegion? = null
 
     fun cancelDownloads() {
@@ -92,4 +143,11 @@ class OfflinePackage(private val context: Context) {
             override fun onError(error: String) { onDone() }
         })
     }
+}
+
+
+internal fun regionEvidence(expected: Int, complete: Int, anyStored: Boolean): OfflineEvidence = when {
+    expected > 0 && complete == expected -> OfflineEvidence.AVAILABLE
+    anyStored -> OfflineEvidence.PARTIAL
+    else -> OfflineEvidence.UNVERIFIED // Ambient cache may exist; don't claim missing or ready.
 }

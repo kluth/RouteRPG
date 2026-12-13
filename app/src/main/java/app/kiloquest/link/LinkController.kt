@@ -35,6 +35,7 @@ data class LinkUi(
     val hosting: Boolean = false,
     val pending: List<PendingDeviceUi> = emptyList(),
     val devices: List<DeviceUi> = emptyList(),
+    val pauseWishCount: Int = 0,
 )
 
 /**
@@ -48,6 +49,7 @@ class LinkController(private val app: Application, private val nav: NavControlle
     private fun adultMayHost() = (app as? KiloQuestApp)?.audience?.state?.value?.audience == DeviceAudience.ADULT
     private val host = BtHost(app, scope, this, ::adultMayHost)
     private val pendingPeers = HashMap<String, BtHost.Peer>()
+    private val pauseInbox = PauseInbox<BtHost.Peer>()
 
     private val _state = MutableStateFlow(LinkUi(devices = devicesUi()))
     val state: StateFlow<LinkUi> = _state
@@ -89,7 +91,14 @@ class LinkController(private val app: Application, private val nav: NavControlle
         pushJob = scope.launch {
             var last: UiState? = null
             nav.state.collect { st ->
-                if (st !== last) { last = st; pushAll(st) }
+                if (st !== last) {
+                    if (!st.navigating && pauseInbox.count > 0) {
+                        pauseInbox.clear()
+                        refreshPauseCount()
+                    }
+                    last = st
+                    pushAll(st)
+                }
                 delay(250) // gebuendelt, damit ein schnell wechselnder Zustand nicht jede Aenderung sendet
             }
         }
@@ -107,8 +116,9 @@ class LinkController(private val app: Application, private val nav: NavControlle
         host.stop()
         pendingPeers.keys.forEach(roster::deny)
         pendingPeers.clear()
+        pauseInbox.clear()
         lastSent.clear(); lastRouteSent.clear(); lastPosSent.clear(); lastDriveSent.clear(); lastExtrasSent.clear()
-        _state.update { it.copy(hosting = false, pending = emptyList(), devices = devicesUi()) }
+        _state.update { it.copy(hosting = false, pending = emptyList(), devices = devicesUi(), pauseWishCount = 0) }
     }
 
     private fun canPairNew() = pairingWindow.permitsNewGuest()
@@ -146,7 +156,7 @@ class LinkController(private val app: Application, private val nav: NavControlle
             roster.deny(address)
             host.send(peer, HostMsg.Denied(DenyReason.FULL))
             host.disconnect(peer)
-        } else if (host.send(peer, HostMsg.Welcome(d.role, d.player))) {
+        } else if (host.send(peer, HostMsg.Welcome(d.role, d.player, pauseReceipt = d.role == Role.COPILOT))) {
             saveDevices()
             applyKidBands()
             clearDelivery(address)
@@ -176,6 +186,8 @@ class LinkController(private val app: Application, private val nav: NavControlle
         roster.deny(address)
         saveDevices()
         applyKidBands()
+        pauseInbox.forgetWhere { it.address == address }
+        refreshPauseCount()
         host.disconnect(address)
         clearDelivery(address)
         refresh()
@@ -189,6 +201,8 @@ class LinkController(private val app: Application, private val nav: NavControlle
         scope.launch {
             if (!canHost() || !host.isCurrent(peer)) return@launch
             pendingPeers[peer.address]?.takeIf { it !== peer }?.let(::dropPending)
+            pauseInbox.forgetWhere { it.address == peer.address && it !== peer }
+            refreshPauseCount()
             refresh()
         }
     }
@@ -198,6 +212,8 @@ class LinkController(private val app: Application, private val nav: NavControlle
             (app as? KiloQuestApp)?.diagnostics?.record(DiagnosticEvent.LINK_DISCONNECTED)
         scope.launch {
             dropPending(peer)
+            pauseInbox.forget(peer)
+            refreshPauseCount()
             if (host.welcomedPeer(peer.address) == null) clearDelivery(peer.address)
             refresh()
         }
@@ -211,6 +227,10 @@ class LinkController(private val app: Application, private val nav: NavControlle
         scope.launch { if (canHost() && host.isCurrent(peer)) handle(peer, msg) }
     }
 
+    private fun refreshPauseCount() {
+        _state.update { it.copy(pauseWishCount = pauseInbox.count) }
+    }
+
     private fun handle(peer: BtHost.Peer, msg: ClientMsg) {
         val address = peer.address
         if (msg is ClientMsg.Hello) {
@@ -221,7 +241,7 @@ class LinkController(private val app: Application, private val nav: NavControlle
             }
             when (val r = roster.onHello(address, msg)) {
                 is DeviceRoster.HelloResult.Known -> {
-                    if (host.send(peer, HostMsg.Welcome(r.device.role, r.device.player))) {
+                    if (host.send(peer, HostMsg.Welcome(r.device.role, r.device.player, pauseReceipt = r.device.role == Role.COPILOT))) {
                         saveDevices()
                         applyKidBands()
                         clearDelivery(address)
@@ -247,7 +267,13 @@ class LinkController(private val app: Application, private val nav: NavControlle
             ClientMsg.Next -> nav.dismissFeedback()
             is ClientMsg.Reroute -> if (st.proposal != null) { if (msg.accept) nav.acceptReroute() else nav.dismissReroute() }
             is ClientMsg.Break -> if (st.breakProposal != null) { if (msg.accept) nav.acceptBreak() else nav.laterBreak() }
-            ClientMsg.BreakRequest -> nav.suggestBreakNow()
+            ClientMsg.BreakRequest -> nav.suggestBreakNow() // Existing explicit planning action.
+            is ClientMsg.PauseWish -> pauseInbox.receive(
+                peer, host.welcomedPeer(address), dev.role, st.navigating && st.toilet == null, msg,
+            )?.let { receipt ->
+                refreshPauseCount()
+                host.send(peer, receipt)
+            }
             is ClientMsg.PhotoAnswer -> nav.photoAnswered(msg.taken)
             ClientMsg.ToiletAlarm -> nav.toiletAlarm()
             ClientMsg.ToiletResume -> nav.resumeAfterToilet()

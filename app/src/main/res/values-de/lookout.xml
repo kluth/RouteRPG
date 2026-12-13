@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookout_draw">Was draußen würdest du gern malen?</string>
+    <string name="lookout_red_things">Siehst du drei rote Dinge draußen?</string>
+    <string name="lookout_shutters">Entdeckst du ein Haus mit bunten Fensterläden?</string>
+    <string name="lookout_field_animal">Siehst du ein Tier auf einer Wiese?</string>
+    <string name="lookout_odd_tree">Findest du einen Baum, der ganz anders aussieht als seine Nachbarn?</string>
+    <string name="lookout_reflection">Was spiegelt sich im Wasser?</string>
+    <string name="lookout_turtle_mountain">Siehst du einen Berg, der rund ist wie eine Schildkröte?</string>
+    <string name="lookout_sharp_and_round">Entdeckst du einen spitzen und einen runden Gipfel?</string>
+    <string name="lookout_height_or_distance">Ist der Berg wohl höher, oder wirkt er nur so, weil er näher ist?</string>
+</resources>

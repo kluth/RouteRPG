@@ -73,7 +73,7 @@ class DeviceRoster(private val maxKids: Int = 4, private val maxCopilots: Int = 
         is ClientMsg.Answer, ClientMsg.Skip, ClientMsg.Next -> role == Role.KID
         is ClientMsg.Reroute, is ClientMsg.Break -> role == Role.COPILOT
         is ClientMsg.Age -> role == Role.KID
-        ClientMsg.ToiletAlarm, ClientMsg.ToiletResume, ClientMsg.ToiletDismiss, ClientMsg.BreakRequest, is ClientMsg.PhotoAnswer -> role == Role.COPILOT
+        ClientMsg.ToiletAlarm, ClientMsg.ToiletResume, ClientMsg.ToiletDismiss, ClientMsg.BreakRequest, is ClientMsg.PauseWish, is ClientMsg.PhotoAnswer -> role == Role.COPILOT
         ClientMsg.ToiletRequest -> role == Role.KID
         // Beifahrer duerfen alle Befehle, Kinder nur Hoerspiele und Hoerserie
         is ClientMsg.Cmd -> msg.name in Cmds.all && (role == Role.COPILOT || msg.name in Cmds.kids)

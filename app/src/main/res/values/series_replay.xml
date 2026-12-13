@@ -1,0 +1,14 @@
+<resources>
+    <string name="series_replay_list">Listen again</string>
+    <string name="series_replay_neutral">These are the bundled versions without personal places.</string>
+    <string name="series_replay_episode">Episode %1$d: %2$s</string>
+    <string name="series_replay_close">Close episode list</string>
+    <string-array name="series_replay_titles">
+        <item>The lost compass</item>
+        <item>The night owl</item>
+        <item>The bridge troll</item>
+        <item>The ferry whale</item>
+        <item>The northern lights fox</item>
+        <item>Arrival in the north</item>
+    </string-array>
+</resources>

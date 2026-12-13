@@ -14,6 +14,10 @@ object RouteMerge {
     fun merge(legs: List<Route>, waypointInstruction: String): MergedRoute {
         require(legs.isNotEmpty()) { "no legs" }
         if (legs.size == 1) return MergedRoute(legs[0], emptyList())
+        // A via point is a shared endpoint, not permission to draw a connector the router did not return.
+        require(legs.zipWithNext().all { (previous, next) -> previous.line.points.last() == next.line.points.first() }) {
+            "Disconnected route legs"
+        }
         val points = ArrayList<LatLon>(legs[0].line.points)
         val maneuvers = ArrayList<Maneuver>()
         val waypoints = ArrayList<Double>()

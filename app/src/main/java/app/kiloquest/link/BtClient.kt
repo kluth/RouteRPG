@@ -33,12 +33,20 @@ data class ClientState(
     /** Offene Foto-Bitte des Hauptgeraets (nur Beifahrer). */
     val photoRequest: HostMsg.PhotoRequest? = null,
     val hostName: String? = null,
+    val pauseReceipt: Boolean = false,
+    val pauseDelivery: PauseDelivery = PauseDelivery.IDLE,
 )
 
 /** A new connection must never inherit a child's previous live route, location or actions. */
 internal fun ClientState.withoutLiveChildData(status: ClientStatus, role: Role? = this.role): ClientState =
     if (role == Role.KID || this.role == Role.KID) ClientState(status = status, role = role, hostName = hostName)
-    else copy(status = status, role = role)
+    else copy(status = status, role = role, pauseReceipt = false,
+        pauseDelivery = if (pauseDelivery == PauseDelivery.WAITING) PauseDelivery.UNCONFIRMED else pauseDelivery)
+
+internal fun ClientState.afterRemoteBye(): ClientState =
+    if (role == Role.COPILOT && pauseDelivery in setOf(PauseDelivery.WAITING, PauseDelivery.UNCONFIRMED))
+        ClientState(role = Role.COPILOT, pauseDelivery = PauseDelivery.UNCONFIRMED)
+    else ClientState()
 
 internal val ClientState.hasLiveChildSnapshot: Boolean
     get() = role == Role.KID && status == ClientStatus.CONNECTED && snapshot != null
@@ -54,6 +62,7 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
     internal val companions = CompanionBluetooth(ctx)
 
     private var job: Job? = null
+    private var pauseAttempt: PauseAttempt<BluetoothSocket>? = null
     @Volatile private var socket: BluetoothSocket? = null
     @Volatile private var wanted = false
     @Volatile private var generation = 0L
@@ -136,7 +145,7 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
                     }
                     val message = Wire.decodeHost(line) ?: continue
                     synchronized(this) {
-                        if (isCurrent(attempt) && socket === s) onHostMessage(message)
+                        if (isCurrent(attempt) && socket === s) onHostMessage(s, message)
                     }
                 }
             }
@@ -150,13 +159,18 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
             return false
         } finally {
             runCatching { opened?.close() }
-            synchronized(this) { if (socket === opened) socket = null }
+            synchronized(this) {
+                if (socket === opened) {
+                    socket = null
+                    if (pauseAttempt != null) finishPause(PauseDelivery.UNCONFIRMED)
+                }
+            }
         }
         val terminal = _state.value.status in setOf(ClientStatus.REFUSED, ClientStatus.FULL, ClientStatus.VERSION)
         return isCurrent(attempt) && !terminal
     }
 
-    private fun onHostMessage(m: HostMsg) {
+    private fun onHostMessage(s: BluetoothSocket, m: HostMsg) {
         if (_state.value.status != ClientStatus.CONNECTED &&
             m !is HostMsg.Welcome && m !is HostMsg.Denied && m != HostMsg.Bye) return
         when (m) {
@@ -166,27 +180,42 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
                     _state.update { ClientState(status = ClientStatus.REFUSED, hostName = it.hostName) }
                     return
                 }
+                pauseAttempt = null
                 _state.update {
                     val state = if (m.role == Role.KID) it.withoutLiveChildData(ClientStatus.CONNECTED, m.role)
                         else it.copy(status = ClientStatus.CONNECTED, role = m.role)
-                    state.copy(player = m.player)
+                    state.copy(player = m.player, snapshot = if (m.pauseReceipt) null else state.snapshot,
+                        pauseReceipt = m.pauseReceipt && m.role == Role.COPILOT,
+                        pauseDelivery = if (state.pauseDelivery in setOf(PauseDelivery.WAITING, PauseDelivery.UNCONFIRMED))
+                            PauseDelivery.UNCONFIRMED else PauseDelivery.IDLE)
                 }
+            }
+            is HostMsg.PauseReceipt -> if (_state.value.canSendPauseWish) {
+                pauseAttempt?.receipt(s, m, android.os.SystemClock.elapsedRealtime())?.let(::finishPause)
             }
             is HostMsg.Denied -> _state.update {
                 it.copy(status = when (m.reason) { DenyReason.REFUSED -> ClientStatus.REFUSED; DenyReason.FULL -> ClientStatus.FULL; DenyReason.VERSION -> ClientStatus.VERSION })
             }
-            is HostMsg.SnapshotMsg -> _state.update {
-                it.copy(snapshot = m.snapshot.copy(
-                    quest = m.snapshot.quest?.toQuest()?.toDto(),
-                    plan = m.snapshot.plan.map { q -> q.toQuest().toDto() },
-                ))
+            is HostMsg.SnapshotMsg -> {
+                if ((!m.snapshot.navigating || m.snapshot.toilet != null) && pauseAttempt != null)
+                    finishPause(PauseDelivery.UNCONFIRMED)
+                _state.update {
+                    it.copy(snapshot = m.snapshot.copy(
+                        quest = m.snapshot.quest?.toQuest()?.toDto(),
+                        plan = m.snapshot.plan.map { q -> q.toQuest().toDto() },
+                    ))
+                }
             }
             is HostMsg.RouteMsg -> _state.update { it.copy(route = m.route) }
             is HostMsg.PositionMsg -> _state.update { it.copy(pos = m.pos) }
             is HostMsg.DriveMsg -> _state.update { it.copy(drive = m.drive) }
             is HostMsg.ExtrasMsg -> _state.update { it.copy(extras = m.extras.copy(stopoverStory = null)) }
             is HostMsg.PhotoRequest -> _state.update { it.copy(photoRequest = m) }
-            HostMsg.Bye -> { wanted = false; _state.update { ClientState() } }
+            HostMsg.Bye -> {
+                wanted = false
+                pauseAttempt = null
+                _state.update { it.afterRemoteBye() }
+            }
         }
     }
 
@@ -194,6 +223,45 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
     fun answerPhoto(id: String, taken: Boolean) {
         _state.update { if (it.photoRequest?.id == id) it.copy(photoRequest = null) else it }
         send(ClientMsg.PhotoAnswer(id, taken))
+    }
+
+    /** New passive wish only. Deliberately never sends the legacy planner action. */
+    @Synchronized
+    internal fun sendPauseWish() {
+        val s = socket ?: return
+        if (!wanted || !_state.value.canSendPauseWish || pauseAttempt != null) return
+        val attempt = PauseAttempt(s, java.util.UUID.randomUUID().toString(), android.os.SystemClock.elapsedRealtime())
+        pauseAttempt = attempt
+        _state.update { it.copy(pauseDelivery = PauseDelivery.WAITING) }
+        scope.launch {
+            delay(PauseAttempt.TIMEOUT_MS)
+            synchronized(this@BtClient) {
+                if (pauseAttempt === attempt) finishPause(PauseDelivery.UNCONFIRMED)
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            var written = false
+            try {
+                synchronized(s) {
+                    if (canUse(s.remoteDevice.address) && synchronized(this@BtClient) {
+                            socket === s && pauseAttempt === attempt && wanted &&
+                                _state.value.canSendPauseWish && attempt.isPending(android.os.SystemClock.elapsedRealtime())
+                        }) {
+                        s.outputStream.write(Wire.encode(ClientMsg.PauseWish(attempt.id)).toByteArray(Charsets.UTF_8))
+                        s.outputStream.flush()
+                        written = true
+                    }
+                }
+            } catch (_: IOException) { } catch (_: SecurityException) { }
+            if (!written) synchronized(this@BtClient) {
+                if (pauseAttempt === attempt) finishPause(PauseDelivery.UNCONFIRMED)
+            }
+        }
+    }
+
+    private fun finishPause(delivery: PauseDelivery) {
+        pauseAttempt = null
+        _state.update { it.copy(pauseDelivery = delivery) }
     }
 
     fun send(msg: ClientMsg) {
@@ -214,6 +282,7 @@ class BtClient(private val ctx: Context, private val scope: CoroutineScope, priv
     fun disconnect() {
         generation++
         wanted = false
+        pauseAttempt = null
         job?.cancel(); job = null
         runCatching { socket?.close() }; socket = null
         _state.value = ClientState()

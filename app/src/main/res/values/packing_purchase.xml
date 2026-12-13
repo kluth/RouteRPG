@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_purchase_filter">Still to get</string>
+    <string name="packing_purchase_status">Still to get</string>
+    <string name="packing_purchase_mark">Mark to get</string>
+    <string name="packing_purchase_mark_item">Mark to get: %1$s</string>
+    <string name="packing_purchase_done">Got it</string>
+    <string name="packing_purchase_done_item">Got it: %1$s</string>
+    <string name="packing_purchase_no_open">No items ready to pack in this list.</string>
+    <string name="packing_purchase_empty">No items marked to get.</string>
+    <string name="packing_purchase_departure">Still to get: %1$d · Still to pack: %2$d</string>
+</resources>

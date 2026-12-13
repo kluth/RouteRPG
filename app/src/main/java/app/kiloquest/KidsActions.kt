@@ -23,6 +23,9 @@ interface KidsActions {
     fun startGame(type: app.kiloquest.game.AudioGameType) {}
     fun stopGame() {}
     fun tellSeries() {}
+    fun continueSeries(fromBeginning: Boolean) {}
+    fun pauseSeries() {}
+    fun replaySeries(episode: Int) {}
 }
 
 /** Keep fallback choice on the existing local reader; never trigger this from automatic prompts. */

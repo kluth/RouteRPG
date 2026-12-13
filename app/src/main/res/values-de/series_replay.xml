@@ -1,0 +1,14 @@
+<resources>
+    <string name="series_replay_list">Noch einmal hören</string>
+    <string name="series_replay_neutral">Das sind die mitgelieferten Fassungen ohne persönliche Orte.</string>
+    <string name="series_replay_episode">Folge %1$d: %2$s</string>
+    <string name="series_replay_close">Folgenliste schließen</string>
+    <string-array name="series_replay_titles">
+        <item>Der verlorene Kompass</item>
+        <item>Die Nachteule</item>
+        <item>Der Brückentroll</item>
+        <item>Der Fährenwal</item>
+        <item>Der Polarlichtfuchs</item>
+        <item>Ankunft im Norden</item>
+    </string-array>
+</resources>

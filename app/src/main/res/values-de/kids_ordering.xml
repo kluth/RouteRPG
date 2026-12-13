@@ -1,0 +1,28 @@
+<resources>
+    <string name="kids_order_title">Reihenfolge-Rätsel</string>
+    <string name="kids_order_intro">Drei Tiere stehen in einer Reihe. Hört zu oder lest und rätselt gemeinsam. Die App muss eure Antwort nicht hören.</string>
+    <string name="kids_order_start">Rätsel starten</string>
+    <string name="kids_order_read">Rätsel vorlesen</string>
+    <string name="kids_order_read_unavailable">Vorlesen geht gerade nicht. Ihr könnt das Rätsel trotzdem lesen.</string>
+    <string name="kids_order_hint">Tipp anzeigen</string>
+    <string name="kids_order_reveal">Lösung anzeigen</string>
+    <string name="kids_order_next">Nächstes Rätsel</string>
+    <string name="kids_order_end">Das waren alle Rätsel für jetzt.</string>
+    <string name="kids_order_restart">Nochmal anfangen</string>
+    <string name="kids_order_question">Wer steht in der Mitte?</string>
+    <string name="kids_order_before">%1$s kommt vor %2$s.</string>
+    <string name="kids_order_first">%1$s steht ganz vorne.</string>
+    <string name="kids_order_last">%1$s steht ganz hinten.</string>
+    <string name="kids_order_answer">In der Mitte steht: %1$s.</string>
+    <string name="kids_order_hint_back">Fangt bei dem Tier an, das schon seinen Platz ganz hinten hat.</string>
+    <string name="kids_order_hint_front">Fangt bei dem Tier an, das schon seinen Platz ganz vorne hat.</string>
+    <string name="kids_order_hint_chain">Welches Tier kommt in beiden Hinweisen vor?</string>
+    <string name="kids_order_unavailable">Dieses Rätsel ist gerade nicht verfügbar.</string>
+    <string name="kids_order_fox">Fuchs</string>
+    <string name="kids_order_hedgehog">Igel</string>
+    <string name="kids_order_hare">Hase</string>
+    <string name="kids_order_bear">Bär</string>
+    <string name="kids_order_mouse">Maus</string>
+    <string name="kids_order_owl">Eule</string>
+    <string name="kids_order_frog">Frosch</string>
+</resources>

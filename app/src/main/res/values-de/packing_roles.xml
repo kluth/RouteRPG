@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_role_adults">Erwachsene</string>
+    <string name="packing_role_passengers">Mitreisende</string>
+    <string name="packing_role_together">Gemeinsam</string>
+    <string name="packing_role_none">Keine Zuständigkeit</string>
+    <string name="packing_role_scope_note">Nur eine Markierung für diese Reise. Es wird niemand zugewiesen oder benachrichtigt.</string>
+    <string name="packing_role_assigned">Zuständig: %1$s</string>
+    <string name="packing_role_edit">Zuständigkeit wählen</string>
+    <string name="packing_role_edit_item">Zuständigkeit wählen: %1$s</string>
+    <string name="packing_role_close">Rollenauswahl schließen</string>
+    <string name="packing_role_close_item">Rollenauswahl schließen: %1$s</string>
+    <string name="packing_role_filter_title">Nach Zuständigkeit filtern</string>
+    <string name="packing_role_all">Alle Zuständigkeiten</string>
+    <string name="packing_role_filter_empty">Kein Eintrag passt zu dieser Zuständigkeit und den weiteren Filtern.</string>
+</resources>

@@ -3,17 +3,23 @@ package app.kiloquest.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -22,11 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import app.kiloquest.R
 import app.kiloquest.car.maneuverIconRes
@@ -181,27 +190,60 @@ fun RoutePreviewSheet(
     val arrival = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + (durationSeconds * 1000).toLong()))
     Surface(modifier, shape = if (floating) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val compact = isCompactWidth()
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    duration,
-                    style = MaterialTheme.typography.displayMedium.let { if (compact) it.copy(fontSize = 30.sp, lineHeight = 34.sp) else it },
-                    maxLines = 1, softWrap = false,
-                )
-                Column(Modifier.weight(1f)) {
-                    val sub = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
-                    Text(km, style = sub, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                    Text(stringResource(R.string.route_arrival, arrival), style = sub, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+            // Allocate the explicit actions first, then scroll details if the window is short.
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val compact = isCompactWidth()
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        duration,
+                        style = MaterialTheme.typography.displayMedium.let { if (compact) it.copy(fontSize = 30.sp, lineHeight = 34.sp) else it },
+                        maxLines = 1, softWrap = false,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        val sub = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
+                        Text(km, style = sub, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.route_arrival, arrival), style = sub, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
                 }
+                extra()
             }
-            extra()
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Button(
-                    onClick = onStart,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                ) { Text(stringResource(R.string.start_navigation), style = MaterialTheme.typography.titleMedium) }
-                QuestsPill(onQuests, onLongClick = onQuestsLong)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val startText = stringResource(R.string.start_navigation)
+                val startStyle = MaterialTheme.typography.titleMedium
+                val questsText = stringResource(R.string.kids_open)
+                val questsStyle = MaterialTheme.typography.titleSmall
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val direction = LocalLayoutDirection.current
+                val startPadding = ButtonDefaults.ContentPadding
+                val startInsets = startPadding.calculateLeftPadding(direction) + startPadding.calculateRightPadding(direction)
+                val labelWidths = with(density) {
+                    measurer.measure(startText, style = startStyle, softWrap = false, maxLines = 1).size.width.toDp() +
+                        measurer.measure(questsText, style = questsStyle, softWrap = false, maxLines = 1).size.width.toDp()
+                }
+                // Quest pill uses 40dp artwork, 8dp spacing and 8dp + 16dp padding.
+                val rowFits = maxWidth >= labelWidths + startInsets + 72.dp + 10.dp
+                val start: @Composable (Modifier) -> Unit = { buttonModifier ->
+                    androidx.compose.material3.Button(
+                        onClick = onStart,
+                        modifier = buttonModifier.heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(18.dp),
+                    ) { Text(startText, style = startStyle) }
+                }
+                if (rowFits) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        start(Modifier.weight(1f))
+                        QuestsPill(onQuests, onLongClick = onQuestsLong)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        start(Modifier.fillMaxWidth())
+                        QuestsPill(onQuests, Modifier.fillMaxWidth(), onLongClick = onQuestsLong)
+                    }
+                }
             }
         }
     }

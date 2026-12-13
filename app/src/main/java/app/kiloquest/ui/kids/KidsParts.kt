@@ -298,12 +298,24 @@ fun Modifier.politeLive(): Modifier = this.semantics { liveRegion = LiveRegionMo
 /** Sprachausgabe dieses Geraets fuer "Vorlesen" auf Kinder-Geraeten. */
 @Composable
 fun rememberSpeaker(): (String) -> Unit {
+    val read = rememberLocalKidsReader(java.util.Locale.getDefault())
+    return { text -> read(text) }
+}
+
+/** Uses a matching installed voice, never the default/cloud voice; false keeps text-only use available. */
+@Composable
+internal fun rememberLocalKidsReader(locale: java.util.Locale): (String) -> Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val holder = remember { arrayOfNulls<android.speech.tts.TextToSpeech>(1) }
-    val ready = remember { booleanArrayOf(false) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        holder[0] = android.speech.tts.TextToSpeech(ctx) { status -> ready[0] = status == android.speech.tts.TextToSpeech.SUCCESS }
-        onDispose { holder[0]?.stop(); holder[0]?.shutdown(); holder[0] = null; ready[0] = false }
+    val holder = remember(ctx, locale) { arrayOfNulls<android.speech.tts.TextToSpeech>(1) }
+    val ready = remember(ctx, locale) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    androidx.compose.runtime.DisposableEffect(ctx, locale) {
+        holder[0] = android.speech.tts.TextToSpeech(ctx) { status ->
+            ready.set(status == android.speech.tts.TextToSpeech.SUCCESS)
+        }
+        onDispose { holder[0]?.stop(); holder[0]?.shutdown(); holder[0] = null; ready.set(false) }
     }
-    return { text -> if (ready[0]) holder[0]?.speakLocal(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, "kq-kids-read") }
+    return { text ->
+        ready.get() && holder[0]?.speakLocal(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, "kq-kids-read", locale) ==
+            android.speech.tts.TextToSpeech.SUCCESS
+    }
 }

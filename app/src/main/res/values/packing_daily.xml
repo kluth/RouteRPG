@@ -1,0 +1,22 @@
+<resources>
+    <string name="packing_daily_open">Calculate amount</string>
+    <string name="packing_daily_title">Calculate amount: %1$s</string>
+    <string name="packing_daily_explain">Enter your own amounts. Nothing changes until you apply the preview.</string>
+    <string name="packing_daily_rate">Pieces per day</string>
+    <string name="packing_daily_days">Number of days</string>
+    <plurals name="packing_daily_day_count">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="packing_daily_piece_count">
+        <item quantity="one">%s piece</item>
+        <item quantity="other">%s pieces</item>
+    </plurals>
+    <string name="packing_daily_formula">%1$s/day × %2$s = %3$s. Rounded up: %4$d.</string>
+    <string name="packing_daily_change">Target: %1$d → %2$s. Already packed: %3$d (unchanged).</string>
+    <string name="packing_daily_preview">Preview amount</string>
+    <string name="packing_daily_apply">Apply target</string>
+    <string name="packing_daily_invalid">Enter 1–99 whole days and a positive daily amount with up to 3 decimal places. The total must not exceed 99 pieces.</string>
+    <string name="packing_daily_below_packed">The result is lower than the amount already packed. No change was made.</string>
+    <string name="packing_daily_stale">The trip or packing item has changed. Check the amount and preview it again.</string>
+</resources>

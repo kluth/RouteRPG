@@ -22,13 +22,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Abschnitt der Einstellungen: Titel und eine Karte mit Zeilen. */
 @Composable
 fun SettingsSection(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp).semantics { heading() },
+        )
         KiloCard { Column { content() } }
     }
 }
@@ -118,12 +125,22 @@ fun InfoDialog(
     text: String,
     closeLabel: String,
     extraAction: (@Composable () -> Unit)? = null,
+    separateParagraphs: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(text, style = MaterialTheme.typography.bodyMedium) } },
+        text = {
+            val paragraphs = if (separateParagraphs) text.split("\n\n") else listOf(text)
+            val body = MaterialTheme.typography.bodyMedium
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                paragraphs.forEach { Text(it, style = body) }
+            }
+        },
         confirmButton = { TextButton(onClick = onDismiss) { Text(closeLabel) } },
         dismissButton = extraAction,
     )

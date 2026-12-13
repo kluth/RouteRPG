@@ -22,6 +22,9 @@ import app.kiloquest.nav.IcsExport
 import app.kiloquest.nav.PackCategory
 import app.kiloquest.nav.PackContext
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingQuantity
+import app.kiloquest.nav.PackingRole
+import app.kiloquest.nav.MAX_PACKING_QUANTITY
 import app.kiloquest.nav.PackingList
 import app.kiloquest.nav.TripReminders
 import java.io.File
@@ -50,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +67,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -333,7 +338,7 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
     Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = state.planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
     state.planResult?.let { PlanResultView(it, state.pkg, nav) }
 
-    PackingSection(nav, plan, checklist)
+    PackingSection(nav, plan, checklist, allowPinEdit = !state.navigating)
     val ctx = LocalContext.current
     OutlinedButton(onClick = { shareCalendar(ctx, plan, state.planResult?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title)) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.plan_export))
@@ -438,7 +443,7 @@ private fun packCategoryLabel(c: PackCategory): Int = when (c) {
     PackCategory.CAMPING -> R.string.packcat_camping
 }
 
-private fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChecklist {
+internal fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChecklist {
     val result = state.planResult
     val context = PackContext(
         destinationLat = plan.destination?.lat,
@@ -448,12 +453,15 @@ private fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChec
         smallKids = state.ageBand == AgeBand.MINI,
         camping = plan.camping,
     )
-    return PackingChecklist(PackingList.build(context), plan.packed)
+    return PackingChecklist(
+        PackingList.build(context), plan.packed, plan.packingOrder, plan.packingToBuy,
+        plan.packingQuantities, plan.packingNotNeeded,
+    )
 }
 
 @Composable
 private fun PackingOverview(checklist: PackingChecklist) {
-    if (checklist.totalCount == 0) return
+    if (checklist.availableCount == 0) return
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -467,11 +475,20 @@ private fun PackingOverview(checklist: PackingChecklist) {
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
+            if (checklist.totalCount > 0) Text(
                 stringResource(R.string.plan_pack_progress, checklist.packedCount, checklist.totalCount),
                 style = MaterialTheme.typography.bodyMedium,
+            ) else Text(stringResource(R.string.packing_not_needed_none_required), style = MaterialTheme.typography.bodyMedium)
+            if (checklist.notNeededCount > 0) Text(
+                pluralStringResource(R.plurals.packing_not_needed_summary, checklist.notNeededCount, checklist.notNeededCount),
+                style = MaterialTheme.typography.bodyMedium,
             )
-            LinearProgressIndicator(
+            val toBuy = checklist.visibleItems(PackingFilter.TO_BUY).size
+            if (toBuy > 0) Text(
+                stringResource(R.string.packing_purchase_departure, toBuy, checklist.visibleItems(PackingFilter.OPEN).size),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (checklist.totalCount > 0) LinearProgressIndicator(
                 progress = { checklist.progress },
                 modifier = Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {},
                 color = colors.onSecondaryContainer,
@@ -486,19 +503,47 @@ private fun PackingOverview(checklist: PackingChecklist) {
 
 /** Packliste passend zur Reise mit denselben Items wie in der Statuskarte. */
 @Composable
-private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist) {
+internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: PackingChecklist, allowPinEdit: Boolean = true) {
     // The old slot stored a Boolean. Keep an older saved state out of the enum slot.
     var filter by key("packing-filter-v2", plan.id) {
         rememberSaveable { mutableStateOf(PackingFilter.ALL) }
     }
     var packingUndo by remember(plan.id) { mutableStateOf<PackingUndo?>(null) }
-    val visibleItems = checklist.visibleItems(filter).groupBy { it.category }
+    var bag by rememberSaveable(plan.id) { mutableStateOf(ALL_PACKING_BAGS) }
+    var selectedRole by rememberSaveable(plan.id) { mutableStateOf<PackingRole?>(null) }
+    val visibleBag = bag.takeIf { it == UNASSIGNED_PACKING_BAG || plan.packingBags.any { b -> b.id == it } }
+        ?.takeIf { plan.packingBags.isNotEmpty() } ?: ALL_PACKING_BAGS
+    val allItems = checklist.visibleItems(PackingFilter.ALL)
+    val bagScope = packingBagScope(visibleBag, plan.packingBags, allItems)
+    val availableRoles = packingRolesInList(allItems, plan.packingRoles)
+    val visibleRole = selectedRole?.takeIf { it in availableRoles }
+    LaunchedEffect(selectedRole, availableRoles) {
+        if (selectedRole != null && visibleRole == null) selectedRole = null
+    }
+    val itemScope = packingRoleScope(visibleRole, allItems, plan.packingRoles, bagScope)
+    val sections = checklist.sections(filter, plan.pinnedPacking, itemScope)
     Text(
         stringResource(R.string.plan_pack_title),
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
     )
     CampingOptionRow(checked = plan.camping, onCheckedChange = nav::setPlanCamping)
+    if (allowPinEdit) key(plan.id) {
+        val all = checklist.visibleItems(PackingFilter.ALL)
+        ManagePackingPins(all, plan.pinnedPacking, ::packLabel) { before, after ->
+            nav.savePackingPins(plan.id, before, after)
+        }
+        ManagePackingOrder(all, plan.packingOrder, ::packLabel, ::packCategoryLabel) { before, keys, after ->
+            nav.savePackingOrder(plan.id, before, keys, after)
+        }
+        ManagePackingBags(all, plan.packingBags, ::packLabel) { before, after ->
+            if (!nav.savePackingBags(plan.id, before, after)) false
+            else {
+                if (bag != ALL_PACKING_BAGS && bag != UNASSIGNED_PACKING_BAG && after.none { it.id == bag }) bag = ALL_PACKING_BAGS
+                true
+            }
+        }
+    }
     packingUndo?.takeIf { it.restoreIfCurrent(plan.id, plan.packed) != null }?.let { undo ->
         PackingUndoButton(stringResource(packLabel(undo.item))) {
             if (packingUndo === undo) {
@@ -507,48 +552,132 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
             }
         }
     }
-    if (checklist.totalCount == 0) {
+    if (checklist.availableCount == 0 && checklist.recordedNotNeededCount == 0) {
         PackingListNotice(text = stringResource(R.string.pack_checklist_empty))
         return
     }
 
-    val remaining = checklist.totalCount - checklist.packedCount
+    val remaining = checklist.visibleItems(PackingFilter.OPEN).count { itemScope == null || it.name in itemScope }
     Text(
         pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
-    if (remaining > 0) {
+    val toBuy = checklist.visibleItems(PackingFilter.TO_BUY).count { itemScope == null || it.name in itemScope }
+    if (toBuy > 0) Text(
+        stringResource(R.string.packing_purchase_departure, toBuy, remaining),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (remaining > 0 && itemScope == null) {
         CopyOpenPackingButton(checklist)
     }
-    PackingFilterChips(selected = filter, onSelect = { filter = it })
+    PackingFilterChips(selected = filter, onSelect = { filter = it },
+        showNotNeeded = checklist.recordedNotNeededCount > 0 || filter == PackingFilter.NOT_NEEDED)
+    if (plan.packingBags.isNotEmpty()) PackingBagFilters(plan.packingBags, visibleBag) { bag = it }
+    if (availableRoles.isNotEmpty()) PackingRoleFilters(availableRoles, visibleRole) { selectedRole = it }
 
-    if (visibleItems.isEmpty()) {
-        val complete = filter == PackingFilter.OPEN
+    if (sections.pinned.isEmpty() && sections.grouped.isEmpty() && sections.notNeeded.isEmpty()) {
+        val complete = itemScope == null && filter == PackingFilter.OPEN && checklist.allPacked
         PackingListNotice(
-            text = stringResource(if (complete) R.string.pack_checklist_complete else R.string.pack_checklist_no_packed),
+            text = stringResource(when {
+                visibleRole != null -> R.string.packing_role_filter_empty
+                bagScope != null -> R.string.packing_bags_filter_empty
+                complete -> R.string.pack_checklist_complete
+                filter == PackingFilter.OPEN -> R.string.packing_purchase_no_open
+                filter == PackingFilter.TO_BUY -> R.string.packing_purchase_empty
+                filter == PackingFilter.NOT_NEEDED -> R.string.packing_not_needed_filter_empty
+                else -> R.string.pack_checklist_no_packed
+            }),
             complete = complete,
-            onShowAll = { filter = PackingFilter.ALL },
+            onShowAll = { filter = PackingFilter.ALL; bag = ALL_PACKING_BAGS; selectedRole = null },
         )
         return
     }
 
+    val toggle: (PackItem) -> Unit = { item ->
+        nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let { packingUndo = it }
+    }
+    val row: @Composable (PackItem) -> Unit = { item ->
+        val label = stringResource(packLabel(item))
+        val rowRole = packingRoleFor(plan.packingRoles, item)
+        key(plan.id, item) {
+            PackingPurchaseRow(
+                label = label,
+                quantity = checklist.quantity(item),
+                toBuy = checklist.needsPurchase(item),
+                allowQuantityEdit = allowPinEdit,
+                updateQuantity = { target, count ->
+                    if (nav.setPackingQuantity(plan.id, item, checklist.quantity(item), target, count)) packingUndo = null
+                },
+                dailyPreview = { nav.previewPackingDailyAmount(plan.id, item, checklist.quantity(item), it) },
+                dailyApply = {
+                    nav.applyPackingDailyAmount(it).also { applied -> if (applied) packingUndo = null }
+                },
+                dailyDiscard = nav::discardPackingDailyAmount,
+                onToggle = { toggle(item) },
+                updatePurchase = { buy ->
+                    if (nav.setPackingPurchase(plan.id, item, buy)) packingUndo = null
+                },
+            )
+        }
+        if (allowPinEdit) PackingNotNeededAction(label, marked = false) {
+            if (nav.setPackingNotNeeded(plan.id, item, expected = false, notNeeded = true)) packingUndo = null
+        }
+        PackingRoleEditor(label, rowRole, editable = allowPinEdit) { proposed ->
+            if (nav.setPackingRole(plan.id, item, rowRole, proposed) &&
+                selectedRole == rowRole && allItems.none {
+                    it != item && packingRoleFor(plan.packingRoles, it) == rowRole
+                }
+            ) selectedRole = null
+        }
+    }
+    if (sections.pinned.isNotEmpty()) {
+        Text(
+            stringResource(R.string.pack_pins_title),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        sections.pinned.forEach { item ->
+            key(item) { row(item) }
+        }
+    }
     PackCategory.entries.forEach { cat ->
-        val inCat = visibleItems[cat].orEmpty()
+        val inCat = sections.grouped[cat].orEmpty()
         if (inCat.isNotEmpty()) {
             key(cat) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PackingCategoryHeader(cat, checklist.categoryProgress(cat))
+                    PackingCategoryHeader(cat, checklist.categoryProgress(cat, itemScope))
                     inCat.forEach { item ->
                         key(item) {
-                            PackingItemRow(
-                                label = stringResource(packLabel(item)),
-                                packed = checklist.isPacked(item),
-                                onToggle = {
-                                    nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let {
-                                        packingUndo = it
-                                    }
-                                },
+                            row(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (sections.notNeeded.isNotEmpty()) {
+        val excludedStatus = stringResource(R.string.packing_not_needed_section)
+        Text(
+            excludedStatus, modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        sections.notNeeded.forEach { item ->
+            key(item) {
+                val label = stringResource(packLabel(item))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Column(Modifier.semantics(mergeDescendants = true) { stateDescription = excludedStatus }) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            if (!checklist.isSuggested(item)) Text(
+                                stringResource(R.string.packing_not_needed_not_suggested),
+                                style = MaterialTheme.typography.labelMedium,
                             )
+                        }
+                        if (allowPinEdit) PackingNotNeededAction(label, marked = true) {
+                            if (nav.setPackingNotNeeded(plan.id, item, expected = true, notNeeded = false)) packingUndo = null
                         }
                     }
                 }
@@ -557,18 +686,32 @@ private fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pac
     }
 }
 
+@Composable
+private fun PackingNotNeededAction(itemLabel: String, marked: Boolean, onClick: () -> Unit) {
+    val action = stringResource(if (marked) R.string.packing_not_needed_restore else R.string.packing_not_needed_mark)
+    val a11y = stringResource(R.string.packing_not_needed_action_item, action, itemLabel)
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = a11y }) {
+        Text(action, modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PackingFilterChips(selected: PackingFilter, onSelect: (PackingFilter) -> Unit) {
+internal fun PackingFilterChips(
+    selected: PackingFilter, onSelect: (PackingFilter) -> Unit, showNotNeeded: Boolean = false,
+) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (filter in PackingFilter.entries) {
+            if (filter == PackingFilter.NOT_NEEDED && !showNotNeeded) continue
             val label = when (filter) {
                 PackingFilter.ALL -> R.string.pack_checklist_filter_all
                 PackingFilter.OPEN -> R.string.pack_checklist_unpacked_only
                 PackingFilter.PACKED -> R.string.pack_checklist_packed_only
+                PackingFilter.TO_BUY -> R.string.packing_purchase_filter
+                PackingFilter.NOT_NEEDED -> R.string.packing_not_needed_filter
             }
             FilterChip(
                 selected = filter == selected,
@@ -644,6 +787,98 @@ internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PackingPurchaseRow(
+    label: String, quantity: PackingQuantity, toBuy: Boolean, allowQuantityEdit: Boolean,
+    onToggle: () -> Unit, updatePurchase: (Boolean) -> Unit, updateQuantity: (Int, Int) -> Unit,
+    dailyPreview: (PackingDailyAmount) -> PackingDailyPreview?,
+    dailyApply: (PackingDailyPreview) -> Boolean,
+    dailyDiscard: (PackingDailyPreview) -> Unit,
+) {
+    var editTarget by remember { mutableStateOf(false) }
+    var dailyOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        if (toBuy || quantity.target > 1) {
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = if (quantity.complete) colors.secondaryContainer else colors.surfaceVariant,
+                contentColor = if (quantity.complete) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (toBuy) stringResource(R.string.packing_purchase_status)
+                        else stringResource(R.string.packing_quantity_progress, quantity.count, quantity.target),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (!toBuy && allowQuantityEdit) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PackingQuantityAction(R.string.packing_quantity_less_packed, label, quantity.count > 0) {
+                                updateQuantity(quantity.target, quantity.count - 1)
+                            }
+                            PackingQuantityAction(R.string.packing_quantity_more_packed, label, !quantity.complete) {
+                                updateQuantity(quantity.target, quantity.count + 1)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            PackingItemRow(label, quantity.complete, onToggle)
+        }
+        if (allowQuantityEdit && !toBuy) {
+            PackingQuantityAction(if (editTarget) R.string.packing_quantity_done else R.string.packing_quantity_edit, label, true) {
+                editTarget = !editTarget
+                dailyOpen = false
+            }
+            if (editTarget) {
+                Text(stringResource(R.string.packing_quantity_target, quantity.target), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PackingQuantityAction(R.string.packing_quantity_less_target, label, quantity.target > 1) {
+                        val target = quantity.target - 1
+                        updateQuantity(target, quantity.count.coerceAtMost(target))
+                    }
+                    PackingQuantityAction(R.string.packing_quantity_more_target, label, quantity.target < MAX_PACKING_QUANTITY) {
+                        updateQuantity(quantity.target + 1, quantity.count)
+                    }
+                }
+                if (dailyOpen) PackingDailyAmountEditor(
+                    label, quantity.count, dailyPreview, dailyApply, dailyDiscard,
+                    dismiss = { dailyOpen = false },
+                )
+                else PackingQuantityAction(R.string.packing_daily_open, label, true) { dailyOpen = true }
+            }
+        }
+        if (toBuy || quantity.count == 0) {
+            val a11y = stringResource(
+                if (toBuy) R.string.packing_purchase_done_item else R.string.packing_purchase_mark_item, label,
+            )
+            TextButton(
+                onClick = { updatePurchase(!toBuy) },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = a11y },
+            ) {
+                Text(
+                    stringResource(if (toBuy) R.string.packing_purchase_done else R.string.packing_purchase_mark),
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackingQuantityAction(@StringRes action: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val title = stringResource(action)
+    val a11y = stringResource(R.string.packing_quantity_action_item, title, label)
+    TextButton(onClick = onClick, enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = a11y }) {
+        Text(title, modifier = Modifier.clearAndSetSemantics { })
     }
 }
 

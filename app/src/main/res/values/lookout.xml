@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookout_draw">What would you like to draw from what you see outside?</string>
+    <string name="lookout_red_things">Can you spot three red things outside?</string>
+    <string name="lookout_shutters">Can you spot a house with colorful shutters?</string>
+    <string name="lookout_field_animal">Can you see an animal in a field?</string>
+    <string name="lookout_odd_tree">Can you spot a tree that looks different from the ones around it?</string>
+    <string name="lookout_reflection">Can you see anything reflected in the water?</string>
+    <string name="lookout_turtle_mountain">Can you see a mountain as round as a turtle?</string>
+    <string name="lookout_sharp_and_round">Can you spot a pointed peak and a rounded peak?</string>
+    <string name="lookout_height_or_distance">Does that mountain look taller, or is it just closer?</string>
+</resources>

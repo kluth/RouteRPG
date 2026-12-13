@@ -1,0 +1,14 @@
+<resources>
+    <string name="packing_not_needed_mark">Not needed this trip</string>
+    <string name="packing_not_needed_restore">Bring back to checklist</string>
+    <string name="packing_not_needed_action_item">%1$s: %2$s</string>
+    <string name="packing_not_needed_filter">Not needed</string>
+    <string name="packing_not_needed_filter_empty">Nothing is marked not needed.</string>
+    <string name="packing_not_needed_section">Not needed this trip</string>
+    <string name="packing_not_needed_none_required">No items needed on this trip.</string>
+    <string name="packing_not_needed_not_suggested">Not currently suggested</string>
+    <plurals name="packing_not_needed_summary">
+        <item quantity="one">%d item not needed this trip</item>
+        <item quantity="other">%d items not needed this trip</item>
+    </plurals>
+</resources>

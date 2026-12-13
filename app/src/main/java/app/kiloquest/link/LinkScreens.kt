@@ -94,6 +94,8 @@ fun LinkHostCard() {
         Text(stringResource(R.string.link_host_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (error) Text(stringResource(R.string.link_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 
+        if (ui.hosting && ui.pauseWishCount > 0) PassengerPauseInboxNotice()
+
         for (pending in ui.pending) {
             val req = pending.request
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -155,6 +157,8 @@ fun LinkClientCard(ageBand: AgeBand) {
     val app = ctx.applicationContext as KiloQuestApp
     val client = app.linkClient
     val cs by client.state.collectAsState()
+    if (cs.role == Role.COPILOT && cs.status != ClientStatus.CONNECTED &&
+        cs.pauseDelivery == PauseDelivery.UNCONFIRMED) PauseDeliveryText(cs.pauseDelivery)
     val cdm = client.companions
     var error by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
@@ -356,6 +360,8 @@ fun CopilotRemoteScreen(snapshot: Snapshot?, drive: DriveDto?, extras: ExtrasDto
             if (snapshot?.navigating == true && snapshot.breakProposal == null && snapshot.toilet == null) {
                 OutlinedButton(onClick = { client.send(ClientMsg.BreakRequest) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.copilot_break_now)) }
             }
+            val connection by client.state.collectAsState()
+            PassengerPauseWish(connection, client::sendPauseWish)
             extras?.let {
                 app.kiloquest.ui.ExtrasPanel(it, CopilotExtrasActions(client), snapshot?.navigating == true, micOnThisDevice = false)
                 it.emergency?.let { e -> app.kiloquest.ui.EmergencyView(e) { client.send(ClientMsg.Cmd(Cmds.EMERGENCY_CLOSE)) } }
