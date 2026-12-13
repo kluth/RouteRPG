@@ -275,7 +275,14 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                         SettingsSection(stringResource(R.string.settings_android_auto)) {
                             SettingSwitch(stringResource(R.string.car_simple_map), stringResource(R.string.car_simple_map_hint), state.carSimpleMap, onChange = nav::setCarSimpleMap)
                             SettingDivider()
-                            SettingSwitch(stringResource(R.string.set_car_games), stringResource(R.string.set_car_games_hint), s.carParkedGames) { v -> nav.updateSettings { it.copy(carParkedGames = v) } }
+                            SettingSwitch(stringResource(R.string.set_car_games), null, s.carParkedGames) { v -> nav.updateSettings { it.copy(carParkedGames = v) } }
+                            // Reading the parked-driving warning should never activate the quiz switch.
+                            Text(
+                                stringResource(R.string.set_car_games_hint),
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     SettingsPage.APPEARANCE -> {
