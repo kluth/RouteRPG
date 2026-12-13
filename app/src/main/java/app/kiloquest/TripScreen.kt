@@ -249,7 +249,7 @@ fun TripScreen(state: UiState, nav: NavController) {
                             it.id != p.id && (state.packAliases[it.id] ?: it.name) == displayName &&
                                 it.destinationName == p.destinationName && it.createdDay == p.createdDay
                         }
-                        Text(displayName, style = MaterialTheme.typography.titleSmall)
+                        Text(displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                         SavedPackProvenance(p, duplicate)
                         Text(
                             stringResource(R.string.packs_info, stringResource(R.string.unit_km, p.lengthMeters / 1000.0), p.mapMb, p.quests, p.toilets),
@@ -259,9 +259,16 @@ fun TripScreen(state: UiState, nav: NavController) {
                             SavedPackReadiness(p, state.offlineMapRevision) { nav.checkSavedPack(it) }
                             SavedPackRename(p.id, displayName, nav::renameOfflinePack)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Button(onClick = { nav.loadPack(p.id) }) { Text(stringResource(R.string.packs_navigate)) }
-                            TextButton(onClick = { nav.deletePack(p.id) }) { Text(stringResource(R.string.packs_delete)) }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(onClick = { nav.loadPack(p.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.packs_navigate))
+                            }
+                            TextButton(onClick = { nav.deletePack(p.id) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.packs_delete))
+                            }
                         }
                     }
                 }

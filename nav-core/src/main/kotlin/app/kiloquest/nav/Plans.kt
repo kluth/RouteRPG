@@ -17,6 +17,11 @@ import kotlinx.serialization.json.Json
 /** Local labels and built-in checklist IDs, with no change to packing completion. */
 @Serializable data class PackingBag(val id: String, val name: String, val items: List<String> = emptyList())
 
+const val MAX_PACKING_QUANTITY = 99
+@Serializable data class PackingQuantity(val target: Int, val count: Int) {
+    val complete: Boolean get() = count >= target
+}
+
 @Serializable data class PlannedTrip(
     val id: String,
     val name: String,
@@ -35,6 +40,8 @@ import kotlinx.serialization.json.Json
     val packingBags: List<PackingBag> = emptyList(),
     /** Local next action for a packing item, independent of bag assignment and templates. */
     val packingToBuy: List<String> = emptyList(),
+    /** Only explicit targets above one; binary v1 rows keep using [packed]. */
+    val packingQuantities: Map<String, PackingQuantity> = emptyMap(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */
@@ -46,8 +53,13 @@ object PlanStore {
             json.decodeFromString<List<PlannedTrip>>(text).map { trip ->
                 val valid = PackItem.entries.map { it.name }.toSet()
                 val toBuy = trip.packingToBuy.filter { it in valid }.distinct()
-                if (toBuy.isEmpty() && trip.packingToBuy.isEmpty()) trip
-                else trip.copy(packingToBuy = toBuy, packed = trip.packed.filterNot { it in toBuy })
+                val quantities = trip.packingQuantities.filterKeys { it in valid }.mapNotNull { (key, saved) ->
+                    if (saved.target !in 2..MAX_PACKING_QUANTITY) null
+                    else key to saved.copy(count = if (key in toBuy) 0 else saved.count.coerceIn(0, saved.target))
+                }.toMap()
+                val packed = trip.packed.filterNot { it in toBuy || quantities[it]?.complete == false } +
+                    quantities.entries.mapNotNull { (key, value) -> key.takeIf { value.complete && key !in trip.packed } }
+                trip.copy(packingToBuy = toBuy, packingQuantities = quantities, packed = packed)
             }
         }.getOrDefault(emptyList())
 }

@@ -85,6 +85,8 @@ import app.kiloquest.nav.LodgingOption
 import app.kiloquest.nav.Itinerary
 import app.kiloquest.nav.ItineraryPlanner
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingQuantity
+import app.kiloquest.nav.MAX_PACKING_QUANTITY
 import app.kiloquest.nav.PackingBag
 import app.kiloquest.nav.PlanPlace
 import kotlinx.coroutines.ensureActive
@@ -2320,7 +2322,8 @@ class NavController internal constructor(
         val state = _state.value
         if (state.planOpenId != planId) return null
         val plan = state.plans.firstOrNull { it.id == planId } ?: return null
-        if (item.name in plan.packingToBuy || (item.name in plan.packed) != wasPacked) return null
+        if (item.name in plan.packingToBuy || item.name in plan.packingQuantities ||
+            (item.name in plan.packed) != wasPacked) return null
         val undo = PackingUndo.capture(planId, item, plan.packed)
         packingUndoOwner = undo
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = undo.after) else it })
@@ -2337,12 +2340,40 @@ class NavController internal constructor(
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
 
+    /** Update only a visible, current per-trip row; quantity mode never applies a stale binary undo. */
+    internal fun setPackingQuantity(
+        planId: String, item: PackItem, expected: PackingQuantity, target: Int, count: Int,
+    ): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId || target !in 1..MAX_PACKING_QUANTITY ||
+            count !in 0..target
+        ) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val checklist = planPackingChecklist(state, plan)
+        if (item !in checklist.visibleItems(PackingFilter.ALL) || checklist.needsPurchase(item) ||
+            checklist.quantity(item) != expected || (target == expected.target && count == expected.count)
+        ) return false
+        val next = PackingQuantity(target, count)
+        val quantities = if (target == 1) plan.packingQuantities - item.name
+            else plan.packingQuantities + (item.name to next)
+        val packed = when {
+            next.complete && item.name !in plan.packed -> plan.packed + item.name
+            !next.complete -> plan.packed - item.name
+            else -> plan.packed
+        }
+        packingUndoOwner = null
+        savePlans(state.plans.map { if (it.id == planId)
+            it.copy(packingQuantities = quantities, packed = packed) else it })
+        return true
+    }
+
     /** Only an explicit edit of an existing open item in the currently selected trip. */
     internal fun setPackingPurchase(planId: String, item: PackItem, needsPurchase: Boolean): Boolean {
         val state = _state.value
         if (state.navigating || state.planOpenId != planId) return false
         val plan = state.plans.firstOrNull { it.id == planId } ?: return false
         if (item !in planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL) ||
+            (plan.packingQuantities[item.name]?.count ?: 0) > 0 ||
             item.name in plan.packed || (item.name in plan.packingToBuy) == needsPurchase
         ) return false
         val next = if (needsPurchase) plan.packingToBuy + item.name else plan.packingToBuy - item.name

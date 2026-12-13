@@ -2,6 +2,7 @@ package app.kiloquest
 
 import app.kiloquest.nav.PackCategory
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingQuantity
 
 internal const val MAX_PACKING_PINS = 4
 
@@ -54,6 +55,7 @@ internal fun movePackingOrder(
 internal class PackingChecklist(
     available: List<PackItem>, packedNames: List<String>, savedOrder: List<String> = emptyList(),
     toBuyNames: List<String> = emptyList(),
+    private val quantities: Map<String, PackingQuantity> = emptyMap(),
 ) {
     private val byName = available.associateBy { it.name }
     private val items = packingOrderIds(available, savedOrder).mapNotNull(byName::get)
@@ -68,7 +70,11 @@ internal class PackingChecklist(
     val allPacked: Boolean get() = totalCount != 0 && unpacked.isEmpty()
     val progress: Float get() = if (totalCount == 0) 0f else packedCount.toFloat() / totalCount
 
-    fun isPacked(item: PackItem): Boolean = item.name in packed
+    fun quantity(item: PackItem): PackingQuantity = quantities[item.name]?.let {
+        if (needsPurchase(item)) it.copy(count = 0) else it
+    } ?: PackingQuantity(1, if (item.name in packed) 1 else 0)
+
+    fun isPacked(item: PackItem): Boolean = quantity(item).complete
     fun needsPurchase(item: PackItem): Boolean = item.name in toBuy
 
     fun visibleItems(filter: PackingFilter): List<PackItem> = when (filter) {

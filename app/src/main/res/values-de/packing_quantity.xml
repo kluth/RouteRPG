@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packing_quantity_progress">%1$d von %2$d gepackt</string>
+    <string name="packing_quantity_target">Sollmenge: %1$d</string>
+    <string name="packing_quantity_edit">Menge ändern</string>
+    <string name="packing_quantity_done">Mengenänderung fertig</string>
+    <string name="packing_quantity_more_target">Ein Stück mehr benötigt</string>
+    <string name="packing_quantity_less_target">Ein Stück weniger benötigt</string>
+    <string name="packing_quantity_more_packed">Ein Stück einpacken</string>
+    <string name="packing_quantity_less_packed">Ein Stück auspacken</string>
+    <string name="packing_quantity_action_item">%1$s: %2$s</string>
+</resources>

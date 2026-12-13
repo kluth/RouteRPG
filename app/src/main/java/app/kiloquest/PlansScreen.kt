@@ -22,6 +22,8 @@ import app.kiloquest.nav.IcsExport
 import app.kiloquest.nav.PackCategory
 import app.kiloquest.nav.PackContext
 import app.kiloquest.nav.PackItem
+import app.kiloquest.nav.PackingQuantity
+import app.kiloquest.nav.MAX_PACKING_QUANTITY
 import app.kiloquest.nav.PackingList
 import app.kiloquest.nav.TripReminders
 import java.io.File
@@ -449,7 +451,7 @@ internal fun planPackingChecklist(state: UiState, plan: PlannedTrip): PackingChe
         smallKids = state.ageBand == AgeBand.MINI,
         camping = plan.camping,
     )
-    return PackingChecklist(PackingList.build(context), plan.packed, plan.packingOrder, plan.packingToBuy)
+    return PackingChecklist(PackingList.build(context), plan.packed, plan.packingOrder, plan.packingToBuy, plan.packingQuantities)
 }
 
 @Composable
@@ -577,8 +579,12 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
     val row: @Composable (PackItem) -> Unit = { item ->
         PackingPurchaseRow(
             label = stringResource(packLabel(item)),
-            packed = checklist.isPacked(item),
+            quantity = checklist.quantity(item),
             toBuy = checklist.needsPurchase(item),
+            allowQuantityEdit = allowPinEdit,
+            updateQuantity = { target, count ->
+                if (nav.setPackingQuantity(plan.id, item, checklist.quantity(item), target, count)) packingUndo = null
+            },
             onToggle = { toggle(item) },
             updatePurchase = { buy ->
                 if (nav.setPackingPurchase(plan.id, item, buy)) packingUndo = null
@@ -703,28 +709,62 @@ internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PackingPurchaseRow(
-    label: String, packed: Boolean, toBuy: Boolean, onToggle: () -> Unit, updatePurchase: (Boolean) -> Unit,
+    label: String, quantity: PackingQuantity, toBuy: Boolean, allowQuantityEdit: Boolean,
+    onToggle: () -> Unit, updatePurchase: (Boolean) -> Unit, updateQuantity: (Int, Int) -> Unit,
 ) {
+    var editTarget by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        if (toBuy) {
+        if (toBuy || quantity.target > 1) {
             val colors = MaterialTheme.colorScheme
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                color = colors.surfaceVariant,
-                contentColor = colors.onSurfaceVariant,
+                color = if (quantity.complete) colors.secondaryContainer else colors.surfaceVariant,
+                contentColor = if (quantity.complete) colors.onSecondaryContainer else colors.onSurfaceVariant,
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.packing_purchase_status), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (toBuy) stringResource(R.string.packing_purchase_status)
+                        else stringResource(R.string.packing_quantity_progress, quantity.count, quantity.target),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (!toBuy && allowQuantityEdit) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PackingQuantityAction(R.string.packing_quantity_less_packed, label, quantity.count > 0) {
+                                updateQuantity(quantity.target, quantity.count - 1)
+                            }
+                            PackingQuantityAction(R.string.packing_quantity_more_packed, label, !quantity.complete) {
+                                updateQuantity(quantity.target, quantity.count + 1)
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            PackingItemRow(label, packed, onToggle)
+            PackingItemRow(label, quantity.complete, onToggle)
         }
-        if (!packed) {
+        if (allowQuantityEdit && !toBuy) {
+            PackingQuantityAction(if (editTarget) R.string.packing_quantity_done else R.string.packing_quantity_edit, label, true) {
+                editTarget = !editTarget
+            }
+            if (editTarget) {
+                Text(stringResource(R.string.packing_quantity_target, quantity.target), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PackingQuantityAction(R.string.packing_quantity_less_target, label, quantity.target > 1) {
+                        val target = quantity.target - 1
+                        updateQuantity(target, quantity.count.coerceAtMost(target))
+                    }
+                    PackingQuantityAction(R.string.packing_quantity_more_target, label, quantity.target < MAX_PACKING_QUANTITY) {
+                        updateQuantity(quantity.target + 1, quantity.count)
+                    }
+                }
+            }
+        }
+        if (toBuy || quantity.count == 0) {
             val a11y = stringResource(
                 if (toBuy) R.string.packing_purchase_done_item else R.string.packing_purchase_mark_item, label,
             )
@@ -738,6 +778,16 @@ private fun PackingPurchaseRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PackingQuantityAction(@StringRes action: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val title = stringResource(action)
+    val a11y = stringResource(R.string.packing_quantity_action_item, title, label)
+    TextButton(onClick = onClick, enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = a11y }) {
+        Text(title, modifier = Modifier.clearAndSetSemantics { })
     }
 }
 
