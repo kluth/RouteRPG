@@ -65,4 +65,10 @@
     <string name="cockpit_active">Pause läuft</string>
     <string name="cockpit_idle">Keine aktive Pause</string>
     <string name="cockpit_planner">Zum Pausenplaner</string>
+    <string name="app_language_cancel">Abbrechen</string>
+    <string name="app_language_setting">App-Sprache</string>
+    <string name="app_language_system">Systemstandard</string>
+    <string name="break_estimate_action">Pausenende schätzen</string>
+    <string name="break_estimate_value">Vorschau: %1$d Min. Pause bis etwa %2$s.</string>
+    <string name="break_estimate_date_and_time">%1$s, %2$s</string>
 </resources>

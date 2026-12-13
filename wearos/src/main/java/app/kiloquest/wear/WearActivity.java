@@ -2,6 +2,8 @@ package app.kiloquest.wear;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.LocaleManager;
+import android.os.LocaleList;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -35,6 +37,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Date;
 
@@ -63,6 +66,11 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
     private boolean openDurationIsBreak;
+    private Button appLanguageControl, breakEndEstimateControl;
+    private TextView breakEndEstimateText;
+    private BreakEndEstimate breakEndEstimate;
+    private android.app.AlertDialog appLanguagePicker;
+    private LocaleManager selectedLocaleManager;
     private Button oneOffBreakControl;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
@@ -174,11 +182,21 @@ public final class WearActivity extends Activity implements SensorEventListener 
             refresh();
         });
 
+        breakEndEstimateControl = button(R.string.break_estimate_action, false, this::showBreakEndEstimate);
+        breakEndEstimateControl.setSoundEffectsEnabled(false);
+        breakEndEstimateControl.setHapticFeedbackEnabled(false);
+        breakEndEstimateText = label(stack, R.string.break_estimate_action, 13, TEXT);
+        breakEndEstimateText.setVisibility(View.GONE);
+        breakEndEstimateText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
         pauseDisplay = button(R.string.pause_display_keep, false, this::togglePauseDisplay);
 
         intervalHeading = section(R.string.plan_heading);
         travelDurationControl = durationButton(false);
         breakDurationControl = durationButton(true);
+        appLanguageControl = button(R.string.app_language_setting, false, this::chooseAppLanguage);
+        appLanguageControl.setSoundEffectsEnabled(false);
+        appLanguageControl.setHapticFeedbackEnabled(false);
         button(R.string.reset_intervals, false, this::resetIntervals);
         reminders = button(R.string.reminders_off, false, this::toggleReminders);
         status = label(stack, R.string.reminder_note, 12, MUTED);
@@ -255,6 +273,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onResume();
         if (plannerScroll == null) return;
         foreground = true;
+        selectedLocaleManager = appLocaleManager();
         reminderAvailability = PauseReminder.availability(this);
         boolean returned = returningFromAppNotificationSettings;
         returningFromAppNotificationSettings = false;
@@ -272,6 +291,12 @@ public final class WearActivity extends Activity implements SensorEventListener 
             return;
         }
         foreground = false;
+        if (appLanguagePicker != null) appLanguagePicker.dismiss();
+        appLanguagePicker = null;
+        selectedLocaleManager = null;
+        breakEndEstimate = null;
+        breakEndEstimateControl.setVisibility(View.GONE);
+        breakEndEstimateText.setVisibility(View.GONE);
         closeOneOffBreakChoices();
         pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(false);
@@ -385,6 +410,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
                 choice.setContentDescription(getString(label, duration));
                 if (selected) choice.setStateDescription(getText(R.string.duration_current));
                 choice.setOnClickListener(v -> {
+                    if (isBreak) breakEndEstimate = null;
                     state.edit().putInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, duration).apply();
                     refresh();
                     closeDurationOptions();
@@ -396,7 +422,76 @@ public final class WearActivity extends Activity implements SensorEventListener 
         return control;
     }
 
+    /** Exact canonical timer keeps these three fields; no QA ownership schema is imported. */
+    private static boolean idleForNewSettings(java.util.Map<String, ?> values) {
+        Object end = values.get(PauseReminder.END);
+        return (end == null && !values.containsKey(PauseReminder.END) || Long.valueOf(0L).equals(end))
+            && !values.containsKey(PauseReminder.BREAK) && !values.containsKey(STARTED_AT);
+    }
+
+    private LocaleManager appLocaleManager() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ? getSystemService(LocaleManager.class) : null;
+    }
+
+    private void chooseAppLanguage() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !foreground
+                || !idleForNewSettings(state.getAll())
+                || appLanguagePicker != null && appLanguagePicker.isShowing()) return;
+        var manager = selectedLocaleManager;
+        if (manager == null) return;
+        var original = manager.getApplicationLocales();
+        var values = new LocaleList[]{LocaleList.getEmptyLocaleList(), LocaleList.forLanguageTags("de"),
+            LocaleList.forLanguageTags("en")};
+        var labels = new CharSequence[]{getText(R.string.app_language_system), "Deutsch", "English"};
+        int selected = original.isEmpty() ? 0
+            : "de".equals(original.get(0).getLanguage()) ? 1
+            : "en".equals(original.get(0).getLanguage()) ? 2 : -1;
+        appLanguagePicker = new android.app.AlertDialog.Builder(this).setTitle(R.string.app_language_setting)
+            .setSingleChoiceItems(labels, selected, (dialog, item) -> {
+                if (appLanguagePicker != dialog || !foreground || !idleForNewSettings(state.getAll())
+                        || !original.equals(manager.getApplicationLocales())) { dialog.dismiss(); return; }
+                dialog.dismiss();
+                appLanguagePicker = null;
+                if (!values[item].equals(original)) manager.setApplicationLocales(values[item]);
+            }).setNegativeButton(R.string.app_language_cancel, null).show();
+    }
+
+    private void showBreakEndEstimate() {
+        if (!foreground) return;
+        var values = state.getAll();
+        if (!idleForNewSettings(values)) return;
+        Object raw = values.get(BREAK_MINUTES);
+        if (raw != null && !(raw instanceof Integer)) return;
+        long now = System.currentTimeMillis();
+        breakEndEstimate = new BreakEndEstimate((Integer) raw, now, SystemClock.elapsedRealtime(), ZoneId.systemDefault());
+        renderBreakEndEstimate(true, now);
+    }
+
+    private void renderBreakEndEstimate(boolean available, long now) {
+        breakEndEstimateControl.setVisibility(available ? View.VISIBLE : View.GONE);
+        Object raw = available && breakEndEstimate != null ? state.getAll().get(BREAK_MINUTES) : null;
+        if (!available || breakEndEstimate != null && ((raw != null && !(raw instanceof Integer))
+                || !breakEndEstimate.stillCurrent((Integer) raw, now, SystemClock.elapsedRealtime(), ZoneId.systemDefault())))
+            breakEndEstimate = null;
+        if (breakEndEstimate == null) {
+            breakEndEstimateText.setVisibility(View.GONE);
+            return;
+        }
+        long end = breakEndEstimate.plannedEnd();
+        String time = DateFormat.getTimeFormat(this).format(new Date(end));
+        if (!Instant.ofEpochMilli(now).atZone(breakEndEstimate.zone()).toLocalDate()
+                .equals(Instant.ofEpochMilli(end).atZone(breakEndEstimate.zone()).toLocalDate())) {
+            time = getString(R.string.break_estimate_date_and_time,
+                DateFormat.getMediumDateFormat(this).format(new Date(end)), time);
+        }
+        String text = getString(R.string.break_estimate_value, breakEndEstimate.minutes(), time);
+        if (!text.contentEquals(breakEndEstimateText.getText())) breakEndEstimateText.setText(text);
+        breakEndEstimateText.setVisibility(View.VISIBLE);
+    }
+
     private void resetIntervals() {
+        breakEndEstimate = null;
         // Reset only the next interval settings, never the active timer or its reminder.
         state.edit().remove(TRAVEL_MINUTES).remove(BREAK_MINUTES).apply();
         closeDurationOptions();
@@ -573,6 +668,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
         if (!oneOffAvailable) closeOneOffBreakChoices();
         refreshPauseDisplay(isBreak, end, now);
         refreshEndTime(end, seconds > 0);
+        boolean idleSettings = foreground && idleForNewSettings(state.getAll());
+        appLanguageControl.setVisibility(idleSettings && selectedLocaleManager != null ? View.VISIBLE : View.GONE);
+        renderBreakEndEstimate(idleSettings, now);
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
         refreshReminders(end, isBreak);

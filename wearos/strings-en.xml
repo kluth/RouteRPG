@@ -67,4 +67,10 @@
     <string name="cockpit_active">Break in progress</string>
     <string name="cockpit_idle">No active break</string>
     <string name="cockpit_planner">Open break planner</string>
+    <string name="app_language_cancel">Cancel</string>
+    <string name="app_language_setting">App language</string>
+    <string name="app_language_system">System default</string>
+    <string name="break_estimate_action">Preview break end</string>
+    <string name="break_estimate_value">Preview: %1$d min break, ending about %2$s.</string>
+    <string name="break_estimate_date_and_time">%1$s, %2$s</string>
 </resources>

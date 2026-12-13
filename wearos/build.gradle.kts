@@ -13,6 +13,7 @@ val stageWearResources by tasks.registering(Sync::class) {
     into(wearResources)
     from("strings-en.xml") { into("values"); rename { "strings.xml" } }
     from("strings-de.xml") { into("values-de"); rename { "strings.xml" } }
+    from("wear-locales.xml") { into("xml"); rename { "wear_locales.xml" } }
     from("ic_watch.xml") { into("drawable") }
     from("tile-previews")
     from("complication-res")
@@ -31,6 +32,8 @@ android {
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 20
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.7-wear"
     }
+    // Both app languages must already be on the watch for an offline switch.
+    bundle { language { enableSplit = false } }
     buildTypes.named("debug") { applicationIdSuffix = ".wear.debug" }
     sourceSets.named("main") {
         manifest.srcFile("AndroidManifest.xml")
