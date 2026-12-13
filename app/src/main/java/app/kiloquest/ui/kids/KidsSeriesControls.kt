@@ -44,25 +44,30 @@ internal fun KidsSeriesControls(state: UiState, nav: KidsActions, style: KidsSty
     val playback = if (state.remote) null else state.seriesPlaybackUi
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (playback) {
-            SeriesPlaybackUi.PLAYING -> StoryControl(style, R.string.series_pause, nav::pauseSeries)
-            SeriesPlaybackUi.RESUME -> {
-                StoryControl(style, R.string.series_resume) { nav.continueSeries(fromBeginning = false) }
-                StoryControl(style, R.string.series_restart) { nav.continueSeries(fromBeginning = true) }
-            }
-            SeriesPlaybackUi.EDITED -> {
+            SeriesPlaybackUi.EDITED ->
                 Text(stringResource(R.string.series_changed), style = kidsText(18), color = style.text)
-                StoryControl(style, R.string.series_restart) { nav.continueSeries(fromBeginning = true) }
-            }
-            SeriesPlaybackUi.VOICE_MISSING -> {
+            SeriesPlaybackUi.VOICE_MISSING ->
                 Text(stringResource(R.string.series_local_voice_missing), style = kidsText(18), color = style.text)
-                if (state.seriesCanResume) {
-                    StoryControl(style, R.string.series_resume) { nav.continueSeries(fromBeginning = false) }
-                    StoryControl(style, R.string.series_restart) { nav.continueSeries(fromBeginning = true) }
-                } else StoryControl(style, R.string.series_try_again) { nav.continueSeries(fromBeginning = false) }
+            else -> Unit
+        }
+        val primary = when (playback) {
+            SeriesPlaybackUi.PLAYING -> R.string.series_pause
+            SeriesPlaybackUi.RESUME -> R.string.series_resume
+            SeriesPlaybackUi.EDITED -> R.string.series_restart
+            SeriesPlaybackUi.VOICE_MISSING -> if (state.seriesCanResume) R.string.series_resume else R.string.series_try_again
+            SeriesPlaybackUi.READY, null -> R.string.series_start
+        }
+        // Keep the focused primary action in its composition slot as its label and action change.
+        StoryControl(style, primary) {
+            when {
+                playback == SeriesPlaybackUi.PLAYING -> nav.pauseSeries()
+                playback == SeriesPlaybackUi.EDITED -> nav.continueSeries(fromBeginning = true)
+                state.remote -> nav.tellSeries()
+                else -> nav.continueSeries(fromBeginning = false)
             }
-            SeriesPlaybackUi.READY, null -> StoryControl(style, R.string.series_start) {
-                if (state.remote) nav.tellSeries() else nav.continueSeries(fromBeginning = false)
-            }
+        }
+        if (playback == SeriesPlaybackUi.RESUME || playback == SeriesPlaybackUi.VOICE_MISSING && state.seriesCanResume) {
+            StoryControl(style, R.string.series_restart) { nav.continueSeries(fromBeginning = true) }
         }
         if (showReplay && !state.remote && playback != SeriesPlaybackUi.PLAYING && state.seriesReplayCount > 0) {
             if (!replayList) {
