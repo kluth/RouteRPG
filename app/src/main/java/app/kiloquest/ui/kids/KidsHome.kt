@@ -403,7 +403,7 @@ internal fun KidsMore(
     var section by rememberSaveable { mutableStateOf(if (directGames) "games" else "") }
     fun goBack() {
         when (section) {
-            "animal_memory", "lookout" -> section = "games"
+            "animal_memory", "lookout", "ordering" -> section = "games"
             "games" -> if (directGames) onClose() else section = ""
             "" -> onClose()
             else -> section = ""
@@ -414,7 +414,7 @@ internal fun KidsMore(
     val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                stringResource(when (section) { "series" -> R.string.kids_tile_series; "lookout" -> R.string.lookout_title; "glossary" -> R.string.kids_glossary_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
+                stringResource(when (section) { "series" -> R.string.kids_tile_series; "lookout" -> R.string.lookout_title; "ordering" -> R.string.kids_order_title; "glossary" -> R.string.kids_glossary_title; "animal_memory" -> R.string.kids_memory_title; "games" -> R.string.kids_games_title; "album" -> R.string.kids_tile_album; "plates" -> R.string.plates_title; "wildlife" -> R.string.wild_title; "sky" -> R.string.sky_title; else -> R.string.kids_more_title }),
                 Modifier.weight(1f).asHeading(), style = kidsText(30), color = style.text,
             )
             Surface(
@@ -432,6 +432,13 @@ internal fun KidsMore(
                 modifier = Modifier.weight(1f), header = header,
                 initialScene = savedLookoutScene ?: LookoutScene.UNKNOWN, initialKey = savedLookoutKey,
                 onFocusSelection = onFocusLookout, onSelectionChange = onLookoutSelection,
+            )
+            return@Column
+        }
+        if (section == "ordering") {
+            KidsOrderingPuzzle(
+                style, state.navigating && state.curvy, stringResource(R.string.sickness_look_out),
+                modifier = Modifier.weight(1f), header = header,
             )
             return@Column
         }
@@ -482,6 +489,7 @@ internal fun KidsMore(
                         }
                         if (!(state.navigating && state.curvy)) {
                             LookoutButton(stringResource(R.string.lookout_title), style) { section = "lookout" }
+                            LookoutButton(stringResource(R.string.kids_order_title), style) { section = "ordering" }
                         }
                         BigActionButton(
                             stringResource(R.string.kids_memory_title), { section = "animal_memory" }, style, Modifier.fillMaxWidth(),

@@ -1,0 +1,28 @@
+<resources>
+    <string name="kids_order_title">Animal line puzzle</string>
+    <string name="kids_order_intro">Three animals stand in a line. Listen or read, then work it out together. No need to tell the app your answer.</string>
+    <string name="kids_order_start">Start a puzzle</string>
+    <string name="kids_order_read">Read the puzzle aloud</string>
+    <string name="kids_order_read_unavailable">Reading aloud is not available right now. You can still read the puzzle.</string>
+    <string name="kids_order_hint">Show a hint</string>
+    <string name="kids_order_reveal">Show the answer</string>
+    <string name="kids_order_next">Next puzzle</string>
+    <string name="kids_order_end">That’s all the puzzles for now.</string>
+    <string name="kids_order_restart">Start again</string>
+    <string name="kids_order_question">Who’s in the middle?</string>
+    <string name="kids_order_before">%1$s comes before %2$s.</string>
+    <string name="kids_order_first">%1$s is at the front.</string>
+    <string name="kids_order_last">%1$s is at the back.</string>
+    <string name="kids_order_answer">In the middle: %1$s.</string>
+    <string name="kids_order_hint_back">Start with the animal whose place at the back you already know.</string>
+    <string name="kids_order_hint_front">Start with the animal whose place at the front you already know.</string>
+    <string name="kids_order_hint_chain">Which animal is named in both clues?</string>
+    <string name="kids_order_unavailable">This puzzle isn’t available.</string>
+    <string name="kids_order_fox">Fox</string>
+    <string name="kids_order_hedgehog">Hedgehog</string>
+    <string name="kids_order_hare">Hare</string>
+    <string name="kids_order_bear">Bear</string>
+    <string name="kids_order_mouse">Mouse</string>
+    <string name="kids_order_owl">Owl</string>
+    <string name="kids_order_frog">Frog</string>
+</resources>
