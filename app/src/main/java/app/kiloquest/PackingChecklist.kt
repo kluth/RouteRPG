@@ -6,9 +6,12 @@ import app.kiloquest.nav.PackingQuantity
 
 internal const val MAX_PACKING_PINS = 4
 
-internal enum class PackingFilter { ALL, OPEN, PACKED, TO_BUY }
+internal enum class PackingFilter { ALL, OPEN, PACKED, TO_BUY, NOT_NEEDED }
 
-internal data class PackingSections(val pinned: List<PackItem>, val grouped: Map<PackCategory, List<PackItem>>)
+internal data class PackingSections(
+    val pinned: List<PackItem>, val grouped: Map<PackCategory, List<PackItem>>,
+    val notNeeded: List<PackItem> = emptyList(),
+)
 
 internal data class PackingCategoryProgress(val packedCount: Int, val totalCount: Int)
 
@@ -56,39 +59,50 @@ internal class PackingChecklist(
     available: List<PackItem>, packedNames: List<String>, savedOrder: List<String> = emptyList(),
     toBuyNames: List<String> = emptyList(),
     private val quantities: Map<String, PackingQuantity> = emptyMap(),
+    notNeededNames: List<String> = emptyList(),
 ) {
     private val byName = available.associateBy { it.name }
     private val items = packingOrderIds(available, savedOrder).mapNotNull(byName::get)
     private val toBuy = toBuyNames.toSet()
     private val packed = packedNames.toSet() - toBuy
-    private val unpacked = items.filterNot(::isPacked)
+    private val notNeeded = PackItem.entries.filter { it.name in notNeededNames }.map { it.name }.toSet()
+    private val dormantNotNeeded = PackItem.entries.filter { it.name in notNeeded && it.name !in byName }
+    private val required = items.filterNot(::isNotNeeded)
+    private val unpacked = required.filterNot(::isPacked)
     private val open = unpacked.filterNot(::needsPurchase)
-    private val itemsByCategory = items.groupBy { it.category }
+    private val itemsByCategory = required.groupBy { it.category }
 
-    val totalCount: Int get() = items.size
+    val availableCount: Int get() = items.size
+    val totalCount: Int get() = required.size
+    val notNeededCount: Int get() = availableCount - totalCount
+    val recordedNotNeededCount: Int get() = notNeeded.size
     val packedCount: Int get() = totalCount - unpacked.size
     val allPacked: Boolean get() = totalCount != 0 && unpacked.isEmpty()
     val progress: Float get() = if (totalCount == 0) 0f else packedCount.toFloat() / totalCount
 
     fun quantity(item: PackItem): PackingQuantity = quantities[item.name]?.let {
-        if (needsPurchase(item)) it.copy(count = 0) else it
+        if (item.name in toBuy) it.copy(count = 0) else it
     } ?: PackingQuantity(1, if (item.name in packed) 1 else 0)
 
-    fun isPacked(item: PackItem): Boolean = quantity(item).complete
-    fun needsPurchase(item: PackItem): Boolean = item.name in toBuy
+    fun isSuggested(item: PackItem): Boolean = item.name in byName
+    fun isNotNeeded(item: PackItem): Boolean = item.name in notNeeded
+    fun isPacked(item: PackItem): Boolean = !isNotNeeded(item) && quantity(item).complete
+    fun needsPurchase(item: PackItem): Boolean = !isNotNeeded(item) && item.name in toBuy
 
     fun visibleItems(filter: PackingFilter): List<PackItem> = when (filter) {
         PackingFilter.ALL -> items
         PackingFilter.OPEN -> open
-        PackingFilter.PACKED -> items.filter(::isPacked)
-        PackingFilter.TO_BUY -> items.filter(::needsPurchase)
+        PackingFilter.PACKED -> required.filter(::isPacked)
+        PackingFilter.TO_BUY -> required.filter(::needsPurchase)
+        PackingFilter.NOT_NEEDED -> items.filter(::isNotNeeded) + dormantNotNeeded
     }
 
     fun sections(filter: PackingFilter, pinNames: List<String>, scope: Set<String>? = null): PackingSections {
         val visible = visibleItems(filter).filter { scope == null || it.name in scope }
-        val byName = visible.associateBy { it.name }
+        val (omitted, needed) = visible.partition(::isNotNeeded)
+        val byName = needed.associateBy { it.name }
         val pinned = pinNames.distinct().take(MAX_PACKING_PINS).mapNotNull(byName::get)
-        return PackingSections(pinned, visible.filterNot { it in pinned }.groupBy { it.category })
+        return PackingSections(pinned, needed.filterNot { it in pinned }.groupBy { it.category }, omitted)
     }
 
     /** Count all suggested entries in the category, independently of the visible-items filter. */

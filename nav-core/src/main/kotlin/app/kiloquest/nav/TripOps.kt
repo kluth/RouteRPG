@@ -21,6 +21,7 @@ object TripOps {
             packingToBuy = emptyList(),
             packingQuantities = emptyMap(),
             packingRoles = emptyMap(),
+            packingNotNeeded = emptyList(),
         )
     }
 }

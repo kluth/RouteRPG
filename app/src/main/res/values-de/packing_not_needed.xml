@@ -1,0 +1,14 @@
+<resources>
+    <string name="packing_not_needed_mark">Dieses Mal nicht nötig</string>
+    <string name="packing_not_needed_restore">Wieder auf die Liste setzen</string>
+    <string name="packing_not_needed_action_item">%1$s: %2$s</string>
+    <string name="packing_not_needed_filter">Nicht nötig</string>
+    <string name="packing_not_needed_filter_empty">Nichts als nicht nötig markiert.</string>
+    <string name="packing_not_needed_section">Dieses Mal nicht nötig</string>
+    <string name="packing_not_needed_none_required">Für diese Reise ist nichts nötig.</string>
+    <string name="packing_not_needed_not_suggested">Derzeit nicht vorgeschlagen</string>
+    <plurals name="packing_not_needed_summary">
+        <item quantity="one">%d Eintrag dieses Mal nicht nötig</item>
+        <item quantity="other">%d Einträge dieses Mal nicht nötig</item>
+    </plurals>
+</resources>

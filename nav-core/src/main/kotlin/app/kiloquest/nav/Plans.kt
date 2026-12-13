@@ -47,6 +47,8 @@ enum class PackingRole { ADULTS, PASSENGERS, TOGETHER }
     val packingQuantities: Map<String, PackingQuantity> = emptyMap(),
     /** Local per-trip group assignment by existing built-in item ID. */
     val packingRoles: Map<String, String> = emptyMap(),
+    /** Explicitly not needed for this trip; preserves the underlying completion and purchase state. */
+    val packingNotNeeded: List<String> = emptyList(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */
@@ -65,7 +67,9 @@ object PlanStore {
                 val packed = trip.packed.filterNot { it in toBuy || quantities[it]?.complete == false } +
                     quantities.entries.mapNotNull { (key, value) -> key.takeIf { value.complete && key !in trip.packed } }
                 val roles = trip.packingRoles.filter { (key, role) -> key in valid && PackingRole.entries.any { it.name == role } }
-                trip.copy(packingToBuy = toBuy, packingQuantities = quantities, packed = packed, packingRoles = roles)
+                val notNeeded = trip.packingNotNeeded.filter { it in valid }.distinct()
+                trip.copy(packingToBuy = toBuy, packingQuantities = quantities, packed = packed,
+                    packingRoles = roles, packingNotNeeded = notNeeded)
             }
         }.getOrDefault(emptyList())
 }

@@ -2323,7 +2323,7 @@ class NavController internal constructor(
         val state = _state.value
         if (state.planOpenId != planId) return null
         val plan = state.plans.firstOrNull { it.id == planId } ?: return null
-        if (item.name in plan.packingToBuy || item.name in plan.packingQuantities ||
+        if (item.name in plan.packingNotNeeded || item.name in plan.packingToBuy || item.name in plan.packingQuantities ||
             (item.name in plan.packed) != wasPacked) return null
         val undo = PackingUndo.capture(planId, item, plan.packed)
         packingUndoOwner = undo
@@ -2336,7 +2336,7 @@ class NavController internal constructor(
         if (state.planOpenId != planId || packingUndoOwner !== undo) return
         val plan = state.plans.firstOrNull { it.id == planId } ?: return
         val restored = undo.restoreIfCurrent(planId, plan.packed) ?: return
-        if (restored.any { it in plan.packingToBuy }) return
+        if (undo.item.name in plan.packingNotNeeded || restored.any { it in plan.packingToBuy }) return
         packingUndoOwner = null
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
     }
@@ -2351,7 +2351,7 @@ class NavController internal constructor(
         ) return false
         val plan = state.plans.firstOrNull { it.id == planId } ?: return false
         val checklist = planPackingChecklist(state, plan)
-        if (item !in checklist.visibleItems(PackingFilter.ALL) || checklist.needsPurchase(item) ||
+        if (item !in checklist.visibleItems(PackingFilter.ALL) || checklist.isNotNeeded(item) || checklist.needsPurchase(item) ||
             checklist.quantity(item) != expected || (target == expected.target && count == expected.count)
         ) return false
         val next = PackingQuantity(target, count)
@@ -2374,12 +2374,27 @@ class NavController internal constructor(
         if (state.navigating || state.planOpenId != planId) return false
         val plan = state.plans.firstOrNull { it.id == planId } ?: return false
         if (item !in planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL) ||
-            (plan.packingQuantities[item.name]?.count ?: 0) > 0 ||
+            item.name in plan.packingNotNeeded || (plan.packingQuantities[item.name]?.count ?: 0) > 0 ||
             item.name in plan.packed || (item.name in plan.packingToBuy) == needsPurchase
         ) return false
         val next = if (needsPurchase) plan.packingToBuy + item.name else plan.packingToBuy - item.name
         packingUndoOwner = null
         savePlans(state.plans.map { if (it.id == planId) it.copy(packingToBuy = next) else it })
+        return true
+    }
+
+    /** Reversible local exclusion; no packing, purchase, or template fields are changed. */
+    internal fun setPackingNotNeeded(planId: String, item: PackItem, expected: Boolean, notNeeded: Boolean): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId || expected == notNeeded) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        val checklist = planPackingChecklist(state, plan)
+        // An existing mark can be removed even when the item is no longer suggested for this trip.
+        if (checklist.isNotNeeded(item) != expected || (notNeeded && !checklist.isSuggested(item))) return false
+        val next = if (notNeeded) plan.packingNotNeeded + item.name else plan.packingNotNeeded - item.name
+        // Old binary undo actions must not change a row after it was hidden and brought back.
+        packingUndoOwner = null
+        savePlans(state.plans.map { if (it.id == planId) it.copy(packingNotNeeded = next) else it })
         return true
     }
 
