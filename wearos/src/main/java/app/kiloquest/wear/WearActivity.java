@@ -93,6 +93,9 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
     private TextView preBreakNotice;
+    private LinearLayout batterySnapshotGroup;
+    private TextView batteryLevel, batteryLow;
+    private BatterySnapshot batterySnapshot;
     private int preBreakNoticeText;
     private long displayedEndTime;
     private ZoneId displayedEndZone;
@@ -231,6 +234,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
         normalDisplayTimeout = button(R.string.pause_display_normal, false, this::toggleNormalDisplayTimeout);
         normalDisplayTimeout.setSoundEffectsEnabled(false);
         normalDisplayTimeout.setHapticFeedbackEnabled(false);
+
+        batterySnapshotGroup = new LinearLayout(this);
+        batterySnapshotGroup.setOrientation(LinearLayout.VERTICAL);
+        batterySnapshotGroup.setVisibility(View.GONE);
+        stack.addView(batterySnapshotGroup, row(4));
+        batteryLevel = label(batterySnapshotGroup, R.string.battery_level_unknown, 13, MUTED);
+        batteryLow = label(batterySnapshotGroup, R.string.battery_low_suggestion, 13, AMBER);
 
         intervalHeading = section(R.string.plan_heading);
         editTemplates = button(R.string.template_title, false, this::openTemplates);
@@ -439,6 +449,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onResume();
         if (plannerScroll == null) return;
         foreground = true;
+        batterySnapshot = DeparturePlanActivity.idleTimer(state.getAll())
+            ? BatterySnapshot.read(this) : null;
         if (openDurationOptions == null) {
             renderDurationControl(travelDurationControl, false, false);
             renderDurationControl(breakDurationControl, true, false);
@@ -462,6 +474,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
             return;
         }
         foreground = false;
+        batterySnapshot = null;
+        batterySnapshotGroup.setVisibility(View.GONE);
         closeOneOffBreakChoices();
         pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(false);
@@ -875,6 +889,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             preBreakNoticeText = preBreakText;
         }
         preBreakNotice.setVisibility(preBreakText != 0 ? View.VISIBLE : View.GONE);
+        refreshBatterySnapshot(foreground && DeparturePlanActivity.idleTimer(snapshot));
         final int statusText;
         if (reminderAvailability == ReminderAvailability.APP_BLOCKED) {
             statusText = R.string.reminder_app_blocked;
@@ -890,6 +905,20 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         reminderSettings.setVisibility(canOpen && reminderAvailability != ReminderAvailability.AVAILABLE
             ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshBatterySnapshot(boolean idle) {
+        // Only a single read on foreground entry; do not retain a reading after any interval starts.
+        if (!idle) batterySnapshot = null;
+        if (batterySnapshot == null) {
+            batterySnapshotGroup.setVisibility(View.GONE);
+            return;
+        }
+        String text = batterySnapshot.percent() == null ? getString(R.string.battery_level_unknown)
+            : getString(R.string.battery_level_snapshot, batterySnapshot.percent());
+        if (!text.contentEquals(batteryLevel.getText())) batteryLevel.setText(text);
+        batteryLow.setVisibility(Boolean.TRUE.equals(batterySnapshot.systemLow()) ? View.VISIBLE : View.GONE);
+        batterySnapshotGroup.setVisibility(View.VISIBLE);
     }
 
     private void renderReminderOption(Button control, int label, boolean enabled) {

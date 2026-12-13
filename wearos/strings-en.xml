@@ -23,6 +23,9 @@
     <string name="reminders">Break reminders</string>
     <string name="pre_break_app_blocked">The watch blocks app notifications. The timer still counts down in the cockpit.</string>
     <string name="pre_break_channel_blocked">The watch blocks break reminders. The timer still counts down in the cockpit.</string>
+    <string name="battery_level_snapshot">Battery when opened: %1$d%%</string>
+    <string name="battery_level_unknown">Battery when opened: unknown</string>
+    <string name="battery_low_suggestion">The watch reports low battery. If needed, set a separate reminder, for example on your phone.</string>
     <string name="reminder_note">The system may delay notifications.</string>
     <string name="reminder_app_blocked">App notifications are blocked by the watch.</string>
     <string name="reminder_channel_blocked">Pause reminders are blocked in the watch settings.</string>
