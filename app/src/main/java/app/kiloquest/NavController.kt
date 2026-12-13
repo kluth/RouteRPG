@@ -381,6 +381,8 @@ data class UiState(
     val bearing: Float? = null,
     /** Notausgang: im Auto die einfache Zeichnung statt der MapLibre-Karte nutzen. */
     val carSimpleMap: Boolean = false,
+    /** Timestamp paired with position, in the SDK's monotonic clock domain; used only for the first phone zoom. */
+    val positionFixElapsedNanos: Long? = null,
 )
 
 private const val CONTENT_HISTORY = 300
@@ -581,7 +583,7 @@ class NavController internal constructor(
         else tts?.stop() // An old diary entry can still be speaking without an active route.
         packageJob?.cancel()
         if (listeningWasActive) offline.cancelDownloads()
-        _state.update { it.copy(position = null, bearing = null, results = emptyList()) }
+        _state.update { it.copy(position = null, positionFixElapsedNanos = null, bearing = null, results = emptyList()) }
     }
 
     fun search(query: String) {
@@ -1041,7 +1043,14 @@ class NavController internal constructor(
             else logger?.gpsQuality(qualified)
         }
         val pos = LatLon(loc.latitude, loc.longitude)
-        _state.update { it.copy(position = pos, bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing) }
+        val fixElapsedNanos = loc.elapsedRealtimeNanos.takeIf { it > 0L }
+        _state.update {
+            it.copy(
+                position = pos,
+                positionFixElapsedNanos = fixElapsedNanos,
+                bearing = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing else it.bearing,
+            )
+        }
         val eng = engine ?: return
         if (!_state.value.navigating) return
         val g = eng.update(pos)

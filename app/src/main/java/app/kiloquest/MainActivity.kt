@@ -183,6 +183,7 @@ private fun AppScreen(vm: NavController) {
         if (!state.kidsScreen) MapScreen(
             route = state.route?.line?.points,
             position = state.position,
+            positionFixElapsedNanos = state.positionFixElapsedNanos,
             follow = state.navigating,
             incidents = state.incidents.map { it.incident.position },
             avatar = state.avatar,
@@ -552,7 +553,15 @@ private fun formatDuration(seconds: Double): String {
 }
 
 @Composable
-private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, incidents: List<LatLon>, avatar: String, bearing: Float?) {
+private fun MapScreen(
+    route: List<LatLon>?,
+    position: LatLon?,
+    positionFixElapsedNanos: Long?,
+    follow: Boolean,
+    incidents: List<LatLon>,
+    avatar: String,
+    bearing: Float?,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -639,7 +648,7 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
         if (position == null) marker.clear() else marker.update(position.lat, position.lon, bearing)
     }
 
-    // A delayed first fix must still zoom in once. Later marker moves preserve the current zoom.
+    // A cached position can already draw a marker without spending the initial near zoom.
     val initialZoom = remember(map, follow) { PhoneInitialFollowZoom() }
     DisposableEffect(map, follow, initialZoom) {
         val m = map
@@ -649,10 +658,13 @@ private fun MapScreen(route: List<LatLon>?, position: LatLon?, follow: Boolean, 
         if (follow) m?.addOnCameraMoveStartedListener(gesture)
         onDispose { if (follow) m?.removeOnCameraMoveStartedListener(gesture) }
     }
-    LaunchedEffect(map, follow, styleReady, PhoneInitialFollowZoom.usable(position)) {
+    // A new GPS timestamp may arrive at exactly the same coordinates.
+    LaunchedEffect(map, follow, styleReady, position, positionFixElapsedNanos) {
         if (!follow) return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
-        val p = initialZoom.target(styleReady, position) ?: return@LaunchedEffect
+        val p = initialZoom.target(
+            styleReady, position, positionFixElapsedNanos, android.os.SystemClock.elapsedRealtimeNanos(),
+        ) ?: return@LaunchedEffect
         // The avatar animator also moves the same camera. Apply zoom in one move so it
         // cannot cancel an in-progress zoom animation on the next position frame.
         m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), PhoneInitialFollowZoom.ZOOM))
