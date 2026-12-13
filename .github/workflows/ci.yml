@@ -2,6 +2,8 @@ name: CI
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,13 +16,75 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :game-engine:test :nav-core:test :app:assembleDebug :app:lintDebug
       - name: Validate unsigned Play candidate
-        if: github.ref_name == 'release/google-play-readiness'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/google-play-readiness'
         run: ./gradlew :link-core:test :app:testDebugUnitTest :app:bundleRelease
       - name: Keep unsigned bundle as QA evidence only
-        if: github.ref_name == 'release/google-play-readiness'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/google-play-readiness'
         uses: actions/upload-artifact@v4
         with:
           name: kiloquest-play-candidate-unsigned-not-for-upload
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+          retention-days: 7
+
+  android-and-link-unit-tests:
+    name: Android app and device-link unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Run Android app and device-link JUnit tests
+        run: ./gradlew --continue :app:testDebugUnitTest :link-core:test
+      - name: Verify and summarize JUnit reports
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          suites = {
+              "Android app": Path("app/build/test-results/testDebugUnitTest"),
+              "Device link": Path("link-core/build/test-results/test"),
+          }
+          lines, failed = [], False
+          for label, directory in suites.items():
+              tests = []
+              try:
+                  for report in sorted(directory.glob("TEST-*.xml")):
+                      tests.extend(ElementTree.parse(report).getroot().iter("testcase"))
+              except (OSError, ElementTree.ParseError):
+                  lines.append(f"{label}: unreadable JUnit XML")
+                  failed = True
+                  continue
+              skipped = sum(test.find("skipped") is not None for test in tests)
+              red = sum(test.find("failure") is not None or test.find("error") is not None
+                        for test in tests)
+              executed = len(tests) - skipped
+              lines.append(f"{label}: {executed} executed, {red} failed, {skipped} skipped")
+              failed |= not executed or bool(red)
+
+          summary = "\n".join(lines)
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              output.write("### JVM unit tests\n\n- " + "\n- ".join(lines) + "\n")
+          raise SystemExit(1 if failed else 0)
+          PY
+      - name: Keep JUnit reports for troubleshooting
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-and-link-junit
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            link-core/build/test-results/test/TEST-*.xml
+          if-no-files-found: warn
           retention-days: 7
