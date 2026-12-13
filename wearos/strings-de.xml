@@ -164,4 +164,9 @@
     <string name="profiles_save">Profil speichern</string>
     <string name="profiles_bad_name">Bis zu 20 Zeichen: Buchstaben, Zahlen, Leerzeichen und Bindestrich.</string>
     <string name="profiles_duplicate">Diesen Namen gibt es schon.</string>
+    <string name="active_reminder_planned">Erinnerung für diese Phase: vorgesehen. Zustellung nicht bestätigt.</string>
+    <string name="active_reminder_off">Erinnerung für diese Phase: aus.</string>
+    <string name="active_reminder_unknown">Erinnerung für diese Phase: nicht bestätigt.</string>
+    <string name="active_reminder_app_blocked">System: App-Mitteilungen blockiert.</string>
+    <string name="active_reminder_channel_blocked">System: Erinnerungskanal blockiert.</string>
 </resources>

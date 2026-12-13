@@ -93,6 +93,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
     private TextView preBreakNotice;
+    private TextView activeReminderStatus, activeReminderRestriction;
+    private int activeReminderStatusLabel, activeReminderRestrictionLabel;
     private LinearLayout batterySnapshotGroup;
     private TextView batteryLevel, batteryLow;
     private BatterySnapshot batterySnapshot;
@@ -236,6 +238,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
             PauseReminder.schedule(this);
             refresh();
         });
+
+        activeReminderStatus = label(stack, R.string.active_reminder_unknown, 13, MUTED);
+        activeReminderRestriction = label(stack, R.string.active_reminder_app_blocked, 13, AMBER);
+        for (TextView text : new TextView[]{activeReminderStatus, activeReminderRestriction}) {
+            text.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+            text.setVisibility(View.GONE);
+        }
 
         pauseDisplay = button(R.string.pause_display_keep, false, this::togglePauseDisplay);
         normalDisplayTimeout = button(R.string.pause_display_normal, false, this::toggleNormalDisplayTimeout);
@@ -486,6 +495,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         foreground = false;
         batterySnapshot = null;
         batterySnapshotGroup.setVisibility(View.GONE);
+        activeReminderStatus.setVisibility(View.GONE);
+        activeReminderRestriction.setVisibility(View.GONE);
         closeOneOffBreakChoices();
         pauseDisplayUntilElapsed = 0;
         applyPauseDisplayFlag(false);
@@ -911,12 +922,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
         intervalProfiles.setVisibility(reviewIntervals.getVisibility());
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
-        refreshReminders(end, isBreak);
+        refreshReminders(end, isBreak, now);
         refreshPulseSection(end);
     }
 
-    private void refreshReminders(long end, boolean isBreak) {
+    private void refreshReminders(long end, boolean isBreak, long now) {
         var snapshot = state.getAll();
+        renderActiveReminder(foreground ? ActiveReminderIntent.read(snapshot, now) : null);
         boolean travelEnabled = PauseReminder.enabled(snapshot, false);
         boolean breakEnabled = PauseReminder.enabled(snapshot, true);
         renderReminderOption(travelReminders, R.string.reminder_option_travel, travelEnabled);
@@ -952,6 +964,30 @@ public final class WearActivity extends Activity implements SensorEventListener 
         }
         reminderSettings.setVisibility(canOpen && reminderAvailability != ReminderAvailability.AVAILABLE
             ? View.VISIBLE : View.GONE);
+    }
+
+    private void renderActiveReminder(ActiveReminderIntent active) {
+        int statusText = active == null ? 0 : switch (active) {
+            case PLANNED -> R.string.active_reminder_planned;
+            case OFF -> R.string.active_reminder_off;
+            case UNKNOWN -> R.string.active_reminder_unknown;
+        };
+        int restrictionText = active == null || active == ActiveReminderIntent.OFF ? 0
+            : reminderAvailability == ReminderAvailability.APP_BLOCKED ? R.string.active_reminder_app_blocked
+            : reminderAvailability == ReminderAvailability.CHANNEL_BLOCKED ? R.string.active_reminder_channel_blocked
+            : 0;
+        if (statusText != 0 && activeReminderStatusLabel != statusText) activeReminderStatus.setText(statusText);
+        if (restrictionText != 0 && activeReminderRestrictionLabel != restrictionText)
+            activeReminderRestriction.setText(restrictionText);
+        activeReminderStatusLabel = statusText;
+        activeReminderRestrictionLabel = restrictionText;
+        int statusColor = highContrastShown ? TimerContrast.FOREGROUND : MUTED;
+        int restrictionColor = highContrastShown ? TimerContrast.FOREGROUND : AMBER;
+        if (activeReminderStatus.getCurrentTextColor() != statusColor) activeReminderStatus.setTextColor(statusColor);
+        if (activeReminderRestriction.getCurrentTextColor() != restrictionColor)
+            activeReminderRestriction.setTextColor(restrictionColor);
+        activeReminderStatus.setVisibility(statusText == 0 ? View.GONE : View.VISIBLE);
+        activeReminderRestriction.setVisibility(restrictionText == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void refreshBatterySnapshot(boolean idle) {

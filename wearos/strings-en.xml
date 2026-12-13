@@ -167,4 +167,9 @@
     <string name="profiles_save">Save profile</string>
     <string name="profiles_bad_name">Up to 20 characters: letters, numbers, spaces and hyphen.</string>
     <string name="profiles_duplicate">This name is already in use.</string>
+    <string name="active_reminder_planned">Reminder for this phase: planned. Delivery not confirmed.</string>
+    <string name="active_reminder_off">Reminder for this phase: off.</string>
+    <string name="active_reminder_unknown">Reminder for this phase: unconfirmed.</string>
+    <string name="active_reminder_app_blocked">System: app notifications blocked.</string>
+    <string name="active_reminder_channel_blocked">System: reminder channel blocked.</string>
 </resources>
