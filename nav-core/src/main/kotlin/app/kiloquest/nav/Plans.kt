@@ -22,6 +22,9 @@ const val MAX_PACKING_QUANTITY = 99
     val complete: Boolean get() = count >= target
 }
 
+/** Preset local group labels, not identities, account links, or notifications. */
+enum class PackingRole { ADULTS, PASSENGERS, TOGETHER }
+
 @Serializable data class PlannedTrip(
     val id: String,
     val name: String,
@@ -42,6 +45,8 @@ const val MAX_PACKING_QUANTITY = 99
     val packingToBuy: List<String> = emptyList(),
     /** Only explicit targets above one; binary v1 rows keep using [packed]. */
     val packingQuantities: Map<String, PackingQuantity> = emptyMap(),
+    /** Local per-trip group assignment by existing built-in item ID. */
+    val packingRoles: Map<String, String> = emptyMap(),
 )
 
 /** JSON-Speicher fuer geplante Reisen. Unlesbare Daten ergeben eine leere Liste, nie einen Absturz. */
@@ -59,7 +64,8 @@ object PlanStore {
                 }.toMap()
                 val packed = trip.packed.filterNot { it in toBuy || quantities[it]?.complete == false } +
                     quantities.entries.mapNotNull { (key, value) -> key.takeIf { value.complete && key !in trip.packed } }
-                trip.copy(packingToBuy = toBuy, packingQuantities = quantities, packed = packed)
+                val roles = trip.packingRoles.filter { (key, role) -> key in valid && PackingRole.entries.any { it.name == role } }
+                trip.copy(packingToBuy = toBuy, packingQuantities = quantities, packed = packed, packingRoles = roles)
             }
         }.getOrDefault(emptyList())
 }

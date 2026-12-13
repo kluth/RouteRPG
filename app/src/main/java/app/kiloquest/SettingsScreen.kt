@@ -568,6 +568,7 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 stringResource(R.string.set_privacy),
                 stringResource(R.string.privacy_text),
                 close,
+                separateParagraphs = true,
                 extraAction = {
                     androidx.compose.material3.TextButton(onClick = {
                         try {

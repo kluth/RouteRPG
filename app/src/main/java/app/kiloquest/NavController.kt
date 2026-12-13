@@ -86,6 +86,7 @@ import app.kiloquest.nav.Itinerary
 import app.kiloquest.nav.ItineraryPlanner
 import app.kiloquest.nav.PackItem
 import app.kiloquest.nav.PackingQuantity
+import app.kiloquest.nav.PackingRole
 import app.kiloquest.nav.MAX_PACKING_QUANTITY
 import app.kiloquest.nav.PackingBag
 import app.kiloquest.nav.PlanPlace
@@ -2426,6 +2427,19 @@ class NavController internal constructor(
             val snapshot = proposed.map { it.copy(items = it.items.toList()) }
             savePlans(state.plans.map { if (it.id == planId) it.copy(packingBags = snapshot) else it })
         }
+        return true
+    }
+
+    /** Assign or clear only the current, deliberately selected local row. */
+    internal fun setPackingRole(planId: String, item: PackItem, expected: PackingRole?, role: PackingRole?): Boolean {
+        val state = _state.value
+        if (state.navigating || state.planOpenId != planId || expected == role) return false
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return false
+        if (item !in planPackingChecklist(state, plan).visibleItems(PackingFilter.ALL) ||
+            plan.packingRoles[item.name] != expected?.name
+        ) return false
+        val roles = if (role == null) plan.packingRoles - item.name else plan.packingRoles + (item.name to role.name)
+        savePlans(state.plans.map { if (it.id == planId) it.copy(packingRoles = roles) else it })
         return true
     }
 

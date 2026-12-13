@@ -23,6 +23,7 @@ import app.kiloquest.nav.PackCategory
 import app.kiloquest.nav.PackContext
 import app.kiloquest.nav.PackItem
 import app.kiloquest.nav.PackingQuantity
+import app.kiloquest.nav.PackingRole
 import app.kiloquest.nav.MAX_PACKING_QUANTITY
 import app.kiloquest.nav.PackingList
 import app.kiloquest.nav.TripReminders
@@ -52,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -501,11 +503,18 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
     }
     var packingUndo by remember(plan.id) { mutableStateOf<PackingUndo?>(null) }
     var bag by rememberSaveable(plan.id) { mutableStateOf(ALL_PACKING_BAGS) }
+    var selectedRole by rememberSaveable(plan.id) { mutableStateOf<PackingRole?>(null) }
     val visibleBag = bag.takeIf { it == UNASSIGNED_PACKING_BAG || plan.packingBags.any { b -> b.id == it } }
         ?.takeIf { plan.packingBags.isNotEmpty() } ?: ALL_PACKING_BAGS
     val allItems = checklist.visibleItems(PackingFilter.ALL)
     val bagScope = packingBagScope(visibleBag, plan.packingBags, allItems)
-    val sections = checklist.sections(filter, plan.pinnedPacking, bagScope)
+    val availableRoles = packingRolesInList(allItems, plan.packingRoles)
+    val visibleRole = selectedRole?.takeIf { it in availableRoles }
+    LaunchedEffect(selectedRole, availableRoles) {
+        if (selectedRole != null && visibleRole == null) selectedRole = null
+    }
+    val itemScope = packingRoleScope(visibleRole, allItems, plan.packingRoles, bagScope)
+    val sections = checklist.sections(filter, plan.pinnedPacking, itemScope)
     Text(
         stringResource(R.string.plan_pack_title),
         modifier = Modifier.semantics { heading() },
@@ -541,26 +550,28 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         return
     }
 
-    val remaining = checklist.visibleItems(PackingFilter.OPEN).count { bagScope == null || it.name in bagScope }
+    val remaining = checklist.visibleItems(PackingFilter.OPEN).count { itemScope == null || it.name in itemScope }
     Text(
         pluralStringResource(R.plurals.pack_checklist_remaining, remaining, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
-    val toBuy = checklist.visibleItems(PackingFilter.TO_BUY).count { bagScope == null || it.name in bagScope }
+    val toBuy = checklist.visibleItems(PackingFilter.TO_BUY).count { itemScope == null || it.name in itemScope }
     if (toBuy > 0) Text(
         stringResource(R.string.packing_purchase_departure, toBuy, remaining),
         style = MaterialTheme.typography.bodyMedium,
     )
-    if (remaining > 0 && bagScope == null) {
+    if (remaining > 0 && itemScope == null) {
         CopyOpenPackingButton(checklist)
     }
     PackingFilterChips(selected = filter, onSelect = { filter = it })
     if (plan.packingBags.isNotEmpty()) PackingBagFilters(plan.packingBags, visibleBag) { bag = it }
+    if (availableRoles.isNotEmpty()) PackingRoleFilters(availableRoles, visibleRole) { selectedRole = it }
 
     if (sections.pinned.isEmpty() && sections.grouped.isEmpty()) {
-        val complete = bagScope == null && filter == PackingFilter.OPEN && checklist.allPacked
+        val complete = itemScope == null && filter == PackingFilter.OPEN && checklist.allPacked
         PackingListNotice(
             text = stringResource(when {
+                visibleRole != null -> R.string.packing_role_filter_empty
                 bagScope != null -> R.string.packing_bags_filter_empty
                 complete -> R.string.pack_checklist_complete
                 filter == PackingFilter.OPEN -> R.string.packing_purchase_no_open
@@ -568,7 +579,7 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
                 else -> R.string.pack_checklist_no_packed
             }),
             complete = complete,
-            onShowAll = { filter = PackingFilter.ALL; bag = ALL_PACKING_BAGS },
+            onShowAll = { filter = PackingFilter.ALL; bag = ALL_PACKING_BAGS; selectedRole = null },
         )
         return
     }
@@ -577,8 +588,10 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         nav.togglePacked(plan.id, item, checklist.isPacked(item))?.let { packingUndo = it }
     }
     val row: @Composable (PackItem) -> Unit = { item ->
+        val label = stringResource(packLabel(item))
+        val rowRole = packingRoleFor(plan.packingRoles, item)
         PackingPurchaseRow(
-            label = stringResource(packLabel(item)),
+            label = label,
             quantity = checklist.quantity(item),
             toBuy = checklist.needsPurchase(item),
             allowQuantityEdit = allowPinEdit,
@@ -590,6 +603,13 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
                 if (nav.setPackingPurchase(plan.id, item, buy)) packingUndo = null
             },
         )
+        PackingRoleEditor(label, rowRole, editable = allowPinEdit) { proposed ->
+            if (nav.setPackingRole(plan.id, item, rowRole, proposed) &&
+                selectedRole == rowRole && allItems.none {
+                    it != item && packingRoleFor(plan.packingRoles, it) == rowRole
+                }
+            ) selectedRole = null
+        }
     }
     if (sections.pinned.isNotEmpty()) {
         Text(
@@ -606,7 +626,7 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
         if (inCat.isNotEmpty()) {
             key(cat) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PackingCategoryHeader(cat, checklist.categoryProgress(cat, bagScope))
+                    PackingCategoryHeader(cat, checklist.categoryProgress(cat, itemScope))
                     inCat.forEach { item ->
                         key(item) {
                             row(item)

@@ -125,12 +125,22 @@ fun InfoDialog(
     text: String,
     closeLabel: String,
     extraAction: (@Composable () -> Unit)? = null,
+    separateParagraphs: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(text, style = MaterialTheme.typography.bodyMedium) } },
+        text = {
+            val paragraphs = if (separateParagraphs) text.split("\n\n") else listOf(text)
+            val body = MaterialTheme.typography.bodyMedium
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                paragraphs.forEach { Text(it, style = body) }
+            }
+        },
         confirmButton = { TextButton(onClick = onDismiss) { Text(closeLabel) } },
         dismissButton = extraAction,
     )
