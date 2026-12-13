@@ -504,7 +504,10 @@ fun SettingsScreen(state: UiState, nav: NavController) {
                 onDismissRequest = { dialog = Dlg.NONE },
                 title = { Text(stringResource(R.string.set_server)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(stringResource(R.string.set_server_info), style = MaterialTheme.typography.bodyMedium)
                         androidx.compose.material3.OutlinedTextField(url, { url = it; bad = false }, singleLine = true, label = { Text(stringResource(R.string.set_server_url)) }, isError = bad, supportingText = { if (bad) Text(stringResource(R.string.set_server_https)) })
                         androidx.compose.material3.OutlinedTextField(
