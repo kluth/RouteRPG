@@ -135,4 +135,10 @@
     <string name="template_preview_value">Vorschau: %1$s · %2$d Min.</string>
     <string name="template_clear_preview">Vorschau verwerfen</string>
     <string name="template_conflict">Vorlage geändert. Öffne sie erneut.</string>
+    <string name="interval_pair_title">Intervalle gemeinsam prüfen</string>
+    <string name="interval_pair_safety">Nur vor der Fahrt einstellen. Gilt erst beim nächsten Start.</string>
+    <string name="interval_pair_summary">Vorschau: Fahrt %1$d Min. · Rast %2$d Min.</string>
+    <string name="interval_pair_apply">Beide übernehmen</string>
+    <string name="interval_pair_cancel">Abbrechen</string>
+    <string name="interval_pair_stale">Intervalle wurden inzwischen geändert. Bitte neu öffnen.</string>
 </resources>

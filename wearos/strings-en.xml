@@ -138,4 +138,10 @@
     <string name="template_preview_value">Preview: %1$s · %2$d min</string>
     <string name="template_clear_preview">Discard preview</string>
     <string name="template_conflict">Template changed. Reopen it.</string>
+    <string name="interval_pair_title">Review both intervals</string>
+    <string name="interval_pair_safety">Set before driving. Applies to a future start only.</string>
+    <string name="interval_pair_summary">Preview: Drive %1$d min · Break %2$d min</string>
+    <string name="interval_pair_apply">Apply both</string>
+    <string name="interval_pair_cancel">Cancel</string>
+    <string name="interval_pair_stale">Intervals changed elsewhere. Reopen to review them.</string>
 </resources>
