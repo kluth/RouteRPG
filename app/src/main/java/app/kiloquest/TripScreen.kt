@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
@@ -41,11 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -547,6 +554,7 @@ private fun TripOverviewCard(state: UiState, nav: NavController) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SavedPackRename(id: String, currentName: String, rename: suspend (String, String) -> Boolean) {
     var editing by remember(id) { mutableStateOf(false) }
@@ -554,21 +562,36 @@ private fun SavedPackRename(id: String, currentName: String, rename: suspend (St
     var failed by remember(id) { mutableStateOf(false) }
     var draft by remember(id) { mutableStateOf("") }
     val screen = rememberCoroutineScope()
+    val inputMode = LocalInputModeManager.current
+    val nameFocus = remember(id) { FocusRequester() }
+    var renameFocused by remember(id) { mutableStateOf(false) }
+    var handoffFocus by remember(id) { mutableStateOf(false) }
     if (!editing) {
         TextButton(
-            onClick = { draft = currentName; failed = false; editing = true },
-            modifier = Modifier.heightIn(min = 48.dp),
+            onClick = {
+                handoffFocus = renameFocused && inputMode.inputMode == InputMode.Keyboard
+                draft = currentName
+                failed = false
+                editing = true
+            },
+            modifier = Modifier.heightIn(min = 48.dp)
+                .onFocusChanged { renameFocused = it.isFocused },
         ) { Text(stringResource(R.string.pack_alias_change)) }
         return
     }
 
+    // Only the explicit, keyboard-focused Rename action transfers focus; touch is unchanged.
+    LaunchedEffect(nameFocus) {
+        if (handoffFocus && inputMode.inputMode == InputMode.Keyboard) nameFocus.requestFocus()
+        handoffFocus = false
+    }
     OutlinedTextField(
         value = draft,
         onValueChange = { draft = it; failed = false },
         enabled = !writing,
         label = { Text(stringResource(R.string.pack_alias_name)) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
     )
     if (failed) Text(
         stringResource(R.string.pack_alias_save_failed),

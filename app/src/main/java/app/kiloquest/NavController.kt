@@ -844,6 +844,7 @@ class NavController internal constructor(
     }
 
     fun setAgeBand(band: AgeBand) {
+        if (_state.value.ageBand != band) packingDailyPreviewOwner = null
         prefs.edit().putString("age", band.name).apply()
         _state.update { it.copy(ageBand = band) }
         // Vor dem Start neu wuerfeln, damit Altersstufe gilt
@@ -949,6 +950,7 @@ class NavController internal constructor(
     fun startNavigation() {
         if (_state.value.route == null) return
         diagnostic(DiagnosticEvent.NAV_START)
+        packingDailyPreviewOwner = null
         _state.update { it.copy(navigating = true) }
         logDiary(DiaryKind.TRIP_START, _state.value.destination?.name.orEmpty())
         photoPrompter.start(System.currentTimeMillis())
@@ -2284,13 +2286,20 @@ class NavController internal constructor(
     // --- Fest geplante Reisen
 
     private fun savePlans(list: List<PlannedTrip>) {
+        packingDailyPreviewOwner = null
         prefs.edit().putString("plans", PlanStore.encode(list)).apply()
         _state.update { it.copy(plans = list) }
     }
 
-    fun showPlans(show: Boolean) = _state.update { it.copy(plansScreen = show, planOpenId = if (show) it.planOpenId else null, planResult = null, results = emptyList()) }
+    fun showPlans(show: Boolean) {
+        if (!show) packingDailyPreviewOwner = null
+        _state.update { it.copy(plansScreen = show, planOpenId = if (show) it.planOpenId else null, planResult = null, results = emptyList()) }
+    }
 
-    fun openPlan(id: String?) = _state.update { it.copy(planOpenId = id, planResult = null, results = emptyList()) }
+    fun openPlan(id: String?) {
+        packingDailyPreviewOwner = null
+        _state.update { it.copy(planOpenId = id, planResult = null, results = emptyList()) }
+    }
 
     fun newPlan() {
         val today = java.time.LocalDate.now().toEpochDay().toInt()
@@ -2339,6 +2348,35 @@ class NavController internal constructor(
         if (undo.item.name in plan.packingNotNeeded || restored.any { it in plan.packingToBuy }) return
         packingUndoOwner = null
         savePlans(state.plans.map { if (it.id == planId) it.copy(packed = restored) else it })
+    }
+
+    private var packingDailyPreviewOwner: PackingDailyPreview? = null
+
+    internal fun previewPackingDailyAmount(
+        planId: String, item: PackItem, expected: PackingQuantity, amount: PackingDailyAmount,
+    ): PackingDailyPreview? {
+        val state = _state.value
+        if (!state.plansScreen || state.navigating || state.planOpenId != planId || amount.target < expected.count) return null
+        val plan = state.plans.firstOrNull { it.id == planId } ?: return null
+        val checklist = planPackingChecklist(state, plan)
+        if (!checklist.isSuggested(item) || checklist.isNotNeeded(item) || checklist.needsPurchase(item) ||
+            checklist.quantity(item) != expected
+        ) return null
+        return PackingDailyPreview(planId, item, expected, amount, state.planResult).also { packingDailyPreviewOwner = it }
+    }
+
+    internal fun discardPackingDailyAmount(preview: PackingDailyPreview) {
+        if (packingDailyPreviewOwner === preview) packingDailyPreviewOwner = null
+    }
+
+    internal fun applyPackingDailyAmount(preview: PackingDailyPreview): Boolean {
+        if (packingDailyPreviewOwner !== preview) return false
+        packingDailyPreviewOwner = null
+        val state = _state.value
+        if (!state.plansScreen || state.planResult !== preview.planResult) return false
+        // Existing quantity writer preserves all other row/plan dimensions and rechecks eligibility.
+        return setPackingQuantity(preview.planId, preview.item, preview.existing,
+            preview.amount.target, preview.existing.count)
     }
 
     /** Update only a visible, current per-trip row; quantity mode never applies a stale binary undo. */

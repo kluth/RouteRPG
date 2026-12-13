@@ -1,0 +1,22 @@
+<resources>
+    <string name="packing_daily_open">Menge berechnen</string>
+    <string name="packing_daily_title">Menge berechnen: %1$s</string>
+    <string name="packing_daily_explain">Gib deine eigenen Mengen ein. Ohne Übernahme ändert sich nichts.</string>
+    <string name="packing_daily_rate">Stück pro Tag</string>
+    <string name="packing_daily_days">Anzahl Tage</string>
+    <plurals name="packing_daily_day_count">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tage</item>
+    </plurals>
+    <plurals name="packing_daily_piece_count">
+        <item quantity="one">%s Stück</item>
+        <item quantity="other">%s Stück</item>
+    </plurals>
+    <string name="packing_daily_formula">%1$s/Tag × %2$s = %3$s. Aufgerundet: %4$d.</string>
+    <string name="packing_daily_change">Ziel: %1$d → %2$s. Bereits gepackt: %3$d (unverändert).</string>
+    <string name="packing_daily_preview">Vorschlag ansehen</string>
+    <string name="packing_daily_apply">Ziel übernehmen</string>
+    <string name="packing_daily_invalid">Gib 1–99 ganze Tage und eine positive Tagesmenge mit bis zu 3 Nachkommastellen ein. Die Gesamtmenge darf höchstens 99 Stück sein.</string>
+    <string name="packing_daily_below_packed">Das Ergebnis liegt unter der bereits gepackten Menge. Nichts wurde geändert.</string>
+    <string name="packing_daily_stale">Reise oder Packeintrag haben sich geändert. Prüfe die Menge und lass dir den Vorschlag erneut anzeigen.</string>
+</resources>

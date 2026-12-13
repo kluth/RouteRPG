@@ -599,19 +599,26 @@ internal fun PackingSection(nav: NavController, plan: PlannedTrip, checklist: Pa
     val row: @Composable (PackItem) -> Unit = { item ->
         val label = stringResource(packLabel(item))
         val rowRole = packingRoleFor(plan.packingRoles, item)
-        PackingPurchaseRow(
-            label = label,
-            quantity = checklist.quantity(item),
-            toBuy = checklist.needsPurchase(item),
-            allowQuantityEdit = allowPinEdit,
-            updateQuantity = { target, count ->
-                if (nav.setPackingQuantity(plan.id, item, checklist.quantity(item), target, count)) packingUndo = null
-            },
-            onToggle = { toggle(item) },
-            updatePurchase = { buy ->
-                if (nav.setPackingPurchase(plan.id, item, buy)) packingUndo = null
-            },
-        )
+        key(plan.id, item) {
+            PackingPurchaseRow(
+                label = label,
+                quantity = checklist.quantity(item),
+                toBuy = checklist.needsPurchase(item),
+                allowQuantityEdit = allowPinEdit,
+                updateQuantity = { target, count ->
+                    if (nav.setPackingQuantity(plan.id, item, checklist.quantity(item), target, count)) packingUndo = null
+                },
+                dailyPreview = { nav.previewPackingDailyAmount(plan.id, item, checklist.quantity(item), it) },
+                dailyApply = {
+                    nav.applyPackingDailyAmount(it).also { applied -> if (applied) packingUndo = null }
+                },
+                dailyDiscard = nav::discardPackingDailyAmount,
+                onToggle = { toggle(item) },
+                updatePurchase = { buy ->
+                    if (nav.setPackingPurchase(plan.id, item, buy)) packingUndo = null
+                },
+            )
+        }
         if (allowPinEdit) PackingNotNeededAction(label, marked = false) {
             if (nav.setPackingNotNeeded(plan.id, item, expected = false, notNeeded = true)) packingUndo = null
         }
@@ -788,8 +795,12 @@ internal fun PackingItemRow(label: String, packed: Boolean, onToggle: () -> Unit
 private fun PackingPurchaseRow(
     label: String, quantity: PackingQuantity, toBuy: Boolean, allowQuantityEdit: Boolean,
     onToggle: () -> Unit, updatePurchase: (Boolean) -> Unit, updateQuantity: (Int, Int) -> Unit,
+    dailyPreview: (PackingDailyAmount) -> PackingDailyPreview?,
+    dailyApply: (PackingDailyPreview) -> Boolean,
+    dailyDiscard: (PackingDailyPreview) -> Unit,
 ) {
     var editTarget by remember { mutableStateOf(false) }
+    var dailyOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         if (toBuy || quantity.target > 1) {
             val colors = MaterialTheme.colorScheme
@@ -824,6 +835,7 @@ private fun PackingPurchaseRow(
         if (allowQuantityEdit && !toBuy) {
             PackingQuantityAction(if (editTarget) R.string.packing_quantity_done else R.string.packing_quantity_edit, label, true) {
                 editTarget = !editTarget
+                dailyOpen = false
             }
             if (editTarget) {
                 Text(stringResource(R.string.packing_quantity_target, quantity.target), style = MaterialTheme.typography.labelMedium)
@@ -836,6 +848,11 @@ private fun PackingPurchaseRow(
                         updateQuantity(quantity.target + 1, quantity.count)
                     }
                 }
+                if (dailyOpen) PackingDailyAmountEditor(
+                    label, quantity.count, dailyPreview, dailyApply, dailyDiscard,
+                    dismiss = { dailyOpen = false },
+                )
+                else PackingQuantityAction(R.string.packing_daily_open, label, true) { dailyOpen = true }
             }
         }
         if (toBuy || quantity.count == 0) {
