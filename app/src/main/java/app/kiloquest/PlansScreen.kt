@@ -334,12 +334,22 @@ private fun PlanEditor(state: UiState, nav: NavController, plan: PlannedTrip) {
         }
     }
 
-    Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = state.planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
-    state.planResult?.let { PlanResultView(it, state.pkg, nav) }
+    val planResult = displayPlanResult(state)
+    Button(onClick = nav::calculatePlan, modifier = Modifier.fillMaxWidth(), enabled = planResult?.loading != true) { Text(stringResource(R.string.plan_calculate)) }
+    planResult?.let { PlanResultView(it, state.pkg, nav) }
+    if (!state.navigating && !state.kidsScreen && !state.remote && (state.speedKmh?.let { it == 0 } != false)) {
+        RentalMileagePanel(plan, planResult, state.settings.dailyDriveHours, state.rentalMileageGeneration)
+    }
 
     PackingSection(nav, plan, checklist, editable = !state.navigating)
     val ctx = LocalContext.current
-    OutlinedButton(onClick = { shareCalendar(ctx, plan, state.planResult?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title)) }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = {
+        val latest = nav.state.value
+        val current = latest.plans.firstOrNull { it.id == latest.planOpenId }
+        if (latest.plansScreen && !latest.navigating && !latest.remote && current == plan) {
+            shareCalendar(ctx, plan, ownedPlanResult(latest)?.itinerary?.arrivalDay, ctx.getString(R.string.plan_export_title))
+        }
+    }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.plan_export))
     }
     val returnPrefix = stringResource(R.string.plan_return_prefix)

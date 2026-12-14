@@ -1,0 +1,18 @@
+<resources>
+    <string name="rental_mileage_open">Mietwagen-Freikilometer prüfen</string>
+    <string name="rental_mileage_close">Kilometerprüfung schließen</string>
+    <string name="rental_mileage_title">Mietwagen-Freikilometer</string>
+    <string name="rental_mileage_note">Vergleicht deine eigene Grenze mit dem aktuellen Plan. Vertragsregeln, Mehrkilometerkosten und übertragbare Freikilometer werden nicht abgeleitet.</string>
+    <string name="rental_mileage_total">Gesamte Miete: Gesamtlimit</string>
+    <string name="rental_mileage_day">Pro Fahrtag: Tageslimit</string>
+    <string name="rental_mileage_km">Kilometer</string>
+    <string name="rental_mileage_miles">Meilen</string>
+    <string name="rental_mileage_limit">Freikilometergrenze</string>
+    <string name="rental_mileage_need_rule">Wähle Gesamt- oder Tageslimit sowie die Einheit und gib eine gültige Grenze ein.</string>
+    <string name="rental_mileage_unknown_route">Kein Vergleich: Die aktuellen Streckenlängen sind nicht vollständig bestätigt.</string>
+    <string name="rental_mileage_unknown_days">Kein Tagesvergleich: Die Streckenlängen einzelner Fahrtage sind nicht bestätigt.</string>
+    <string name="rental_mileage_total_distance">Geplante Gesamtstrecke: %1$s %2$s</string>
+    <string name="rental_mileage_longest_day">Längster geplanter Fahrtag: %1$s %2$s</string>
+    <string name="rental_mileage_over">Die geschätzte Strecke überschreitet deine Vorgabe.</string>
+    <string name="rental_mileage_within">Die geschätzte Strecke liegt innerhalb deiner Vorgabe.</string>
+</resources>

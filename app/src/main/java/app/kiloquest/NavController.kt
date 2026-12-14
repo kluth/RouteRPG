@@ -252,6 +252,8 @@ data class PlanResult(
     /** Routen je Etappe (fuer das Offline-Paket) und geschaetzte Kartengroesse aller Etappen. */
     val legRoutes: List<Route> = emptyList(),
     val packMb: Int = 0,
+    val mileageSource: RentalMileageSource? = null,
+    val mileageGeneration: Any? = null,
 )
 
 /** Hoergeschichte: wird gesucht ([loading]), ist da ([title]/[text]) oder nicht gefunden ([failed]). */
@@ -355,6 +357,7 @@ data class UiState(
     val packs: List<OfflinePackMeta> = emptyList(),
     val planOpenId: String? = null,
     val planResult: PlanResult? = null,
+    val rentalMileageGeneration: Any? = null,
     /** Hinweise zur letzten Aufteilung (z. B. Umweg, lange Etappe). */
     val tripNotes: List<String> = emptyList(),
     /** Land der aktuellen Position (ISO-Code), falls erkannt. */
@@ -390,7 +393,12 @@ private const val SPEED_WINDOW_METERS = 25_000.0
 private const val SPEED_PREFETCH_METERS = 5_000.0
 
 /** Gemeinsamer Navigationszustand fuer Handy-UI und Android-Auto (lebt im Application-Prozess). */
-class NavController(private val app: Application) : KidsActions {
+class NavController internal constructor(
+    private val app: Application,
+    private val planComputeOverride: (suspend (PlannedTrip, Int) -> PlanResult)?,
+) : KidsActions {
+    constructor(app: Application) : this(app, null)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("kq", Context.MODE_PRIVATE)
     private val generator = QuestGenerator(QuestCatalog.default)
@@ -751,7 +759,11 @@ class NavController(private val app: Application) : KidsActions {
         SettingsStore.save(prefs, next)
         ReminderScheduler.sync(app, next.tripReminders)
         val cloudChanged = next.cloudVoice != _state.value.settings.cloudVoice
-        _state.update { it.copy(settings = next, voiceAvailable = VoiceAnswers.isAvailable(app)) }
+        _state.update { state ->
+            val changed = state.copy(settings = next, voiceAvailable = VoiceAnswers.isAvailable(app))
+            if (next.dailyDriveHours == state.settings.dailyDriveHours) changed
+            else changed.copy(planResult = null, rentalMileageGeneration = null)
+        }
         if (cloudChanged) _state.value.route?.let(::prepareVoicePack)
     }
 
@@ -2103,9 +2115,9 @@ class NavController(private val app: Application) : KidsActions {
         _state.update { it.copy(plans = list) }
     }
 
-    fun showPlans(show: Boolean) = _state.update { it.copy(plansScreen = show, planOpenId = if (show) it.planOpenId else null, planResult = null, results = emptyList()) }
+    fun showPlans(show: Boolean) = _state.update { it.copy(plansScreen = show, planOpenId = if (show) it.planOpenId else null, planResult = null, rentalMileageGeneration = null, results = emptyList()) }
 
-    fun openPlan(id: String?) = _state.update { it.copy(planOpenId = id, planResult = null, results = emptyList()) }
+    fun openPlan(id: String?) = _state.update { it.copy(planOpenId = id, planResult = null, rentalMileageGeneration = null, results = emptyList()) }
 
     fun newPlan() {
         val today = java.time.LocalDate.now().toEpochDay().toInt()
@@ -2123,7 +2135,7 @@ class NavController(private val app: Application) : KidsActions {
     fun updatePlan(transform: (PlannedTrip) -> PlannedTrip) {
         val id = _state.value.planOpenId ?: return
         savePlans(_state.value.plans.map { if (it.id == id) transform(it) else it })
-        _state.update { it.copy(planResult = null) }
+        _state.update { it.copy(planResult = null, rentalMileageGeneration = null) }
     }
 
     /** Wie [updatePlan], aber das berechnete Ergebnis bleibt (z. B. beim Abhaken der Packliste). */
@@ -2205,47 +2217,62 @@ class NavController(private val app: Application) : KidsActions {
 
     /** Plant die Reise: Route durch alle Buchungen, Tage und Naechte, Vorschlaege fuer fehlende Uebernachtungen, Umweg. */
     fun calculatePlan() {
-        val t = _state.value.plans.firstOrNull { it.id == _state.value.planOpenId } ?: return
-        val o = t.origin
-        val d = t.destination
-        if (o == null || d == null) {
-            _state.update { it.copy(planResult = PlanResult(error = R.string.plan_need_places)) }
+        val initial = _state.value
+        if (!initial.plansScreen || initial.navigating || initial.remote || autoStartAfterRoute) return
+        val t = initial.plans.firstOrNull { it.id == initial.planOpenId } ?: return
+        val dailyHours = initial.settings.dailyDriveHours
+        val source = rentalMileageSource(t, dailyHours)
+        if (source == null) {
+            _state.compareAndSet(initial, initial.copy(planResult = PlanResult(error = R.string.plan_need_places),
+                rentalMileageGeneration = null))
             return
         }
-        if (!ServerConfig.configured) {
-            _state.update { it.copy(planResult = PlanResult(error = R.string.error_no_server)) }
+        if (planComputeOverride == null && !ServerConfig.configured) {
+            _state.compareAndSet(initial, initial.copy(planResult = PlanResult(error = R.string.error_no_server),
+                rentalMileageGeneration = null))
             return
         }
+        val generation = Any()
+        val loading = PlanResult(loading = true, mileageSource = source, mileageGeneration = generation)
+        if (!_state.compareAndSet(initial, initial.copy(planResult = loading, rentalMileageGeneration = generation))) return
         scope.launch {
-            _state.update { it.copy(planResult = PlanResult(loading = true)) }
-            val result = runCatching {
-                val lang = Locale.getDefault().toLanguageTag()
-                val sorted = t.stays.sortedWith(compareBy({ it.checkInDay }, { it.name }))
-                val via = ValhallaApi.parseLegRoutes(fetchRoute(ValhallaApi.buildRequest(listOf(o.position) + sorted.map { it.position } + d.position, lang)))
-                val direct = if (sorted.isNotEmpty()) ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(o.position, d.position, lang))) else null
-                val budget = _state.value.settings.dailyDriveHours * 3600.0
-                val it = ItineraryPlanner.build(t.startDay, o.name, d.name, sorted, via.map { r -> LegSummary(r.lengthMeters, r.durationSeconds) }, budget)
-                val nights = ArrayList<PlanNight>()
-                val code = Locale.getDefault().language
-                it.legs.forEach { lp ->
-                    if (lp.roadNights.isNotEmpty()) {
-                        val cuts = DayPlanner.split(via[lp.index], budget).filterNot { c -> c.isFinal }
-                        lp.roadNights.forEachIndexed { k, day ->
-                            cuts.getOrNull(k)?.let { c -> nights += PlanNight(lp.index, day, c.point, fetchPlaceName(c.point.lat, c.point.lon, code).orEmpty()) }
-                        }
-                    }
-                }
-                PlanResult(
-                    itinerary = it,
-                    nights = nights,
-                    extraMinutes = direct?.let { r -> (ItineraryPlanner.extraSeconds(via.sumOf { v -> v.durationSeconds }, r.durationSeconds) / 60).toInt() },
-                    legRoutes = via,
-                    packMb = via.sumOf { v -> estimateMb(v) },
-                    offRouteKm = direct?.let { r -> sorted.zip(ItineraryPlanner.offRouteMeters(r.line, sorted)).map { (s, m) -> s.name to (m / 1000).toInt() } }.orEmpty(),
-                )
-            }.getOrElse { PlanResult(error = R.string.error_route) }
-            _state.update { it.copy(planResult = result) }
+            val result = runCatching { planComputeOverride?.invoke(t, dailyHours) ?: computeTravelPlan(t, dailyHours) }
+                .getOrElse { PlanResult(error = R.string.error_route) }
+                .copy(mileageSource = source, mileageGeneration = generation)
+            _state.update { state ->
+                if (!autoStartAfterRoute && ownsPlanCalculation(state, source, generation)) state.copy(planResult = result)
+                else state
+            }
         }
+    }
+
+    private suspend fun computeTravelPlan(t: PlannedTrip, dailyHours: Int): PlanResult {
+        val o = requireNotNull(t.origin)
+        val d = requireNotNull(t.destination)
+        val lang = Locale.getDefault().toLanguageTag()
+        val sorted = t.stays.sortedWith(compareBy({ it.checkInDay }, { it.name }))
+        val via = ValhallaApi.parseLegRoutes(fetchRoute(ValhallaApi.buildRequest(listOf(o.position) + sorted.map { it.position } + d.position, lang)))
+        val direct = if (sorted.isNotEmpty()) ValhallaApi.parseRoute(fetchRoute(ValhallaApi.buildRouteRequest(o.position, d.position, lang))) else null
+        val budget = dailyHours * 3600.0
+        val it = ItineraryPlanner.build(t.startDay, o.name, d.name, sorted, via.map { r -> LegSummary(r.lengthMeters, r.durationSeconds) }, budget)
+        val nights = ArrayList<PlanNight>()
+        val code = Locale.getDefault().language
+        it.legs.forEach { lp ->
+            if (lp.roadNights.isNotEmpty()) {
+                val cuts = DayPlanner.split(via[lp.index], budget).filterNot { c -> c.isFinal }
+                lp.roadNights.forEachIndexed { k, day ->
+                    cuts.getOrNull(k)?.let { c -> nights += PlanNight(lp.index, day, c.point, fetchPlaceName(c.point.lat, c.point.lon, code).orEmpty()) }
+                }
+            }
+        }
+        return PlanResult(
+            itinerary = it,
+            nights = nights,
+            extraMinutes = direct?.let { r -> (ItineraryPlanner.extraSeconds(via.sumOf { v -> v.durationSeconds }, r.durationSeconds) / 60).toInt() },
+            legRoutes = via,
+            packMb = via.sumOf { v -> estimateMb(v) },
+            offRouteKm = direct?.let { r -> sorted.zip(ItineraryPlanner.offRouteMeters(r.line, sorted)).map { (s, m) -> s.name to (m / 1000).toInt() } }.orEmpty(),
+        )
     }
 
     /** Suche nach einer Unterkunft fuer eine noch unbelegte Nacht der geplanten Reise. */
@@ -2271,20 +2298,21 @@ class NavController(private val app: Application) : KidsActions {
     fun usePlanAsTrip() {
         val s = _state.value
         val t = s.plans.firstOrNull { it.id == s.planOpenId } ?: return
-        val res = s.planResult?.itinerary ?: return
+        val result = ownedPlanResult(s) ?: return
+        val res = result.itinerary?.takeIf { it.ok } ?: return
         val o = t.origin ?: return
         val d = t.destination ?: return
         val sorted = t.stays.sortedWith(compareBy({ it.checkInDay }, { it.name }))
         val stops = ArrayList<Place>()
         res.legs.forEach { lp ->
-            s.planResult.nights.filter { n -> n.legIndex == lp.index }.forEach { n ->
+            result.nights.filter { n -> n.legIndex == lp.index }.forEach { n ->
                 stops += Place(if (n.name.isBlank()) app.getString(R.string.trip_day_label, stops.size + 1) else app.getString(R.string.trip_overnight_near, n.name), n.point)
             }
             val stay = sorted.getOrNull(lp.index)
             stops += if (stay != null) Place(stay.name, stay.position) else Place(d.name, d.position)
         }
         val trip = TripState(origin = o.position, stops = stops)
-        _state.update { it.copy(trip = trip, plansScreen = false, tripScreen = true, planOpenId = null, planResult = null) }
+        _state.update { it.copy(trip = trip, plansScreen = false, tripScreen = true, planOpenId = null, planResult = null, rentalMileageGeneration = null) }
         saveTrip(trip)
         planTrip()
     }
@@ -2562,7 +2590,7 @@ class NavController(private val app: Application) : KidsActions {
     fun downloadPlanPackages() {
         val s = _state.value
         val plan = s.plans.firstOrNull { it.id == s.planOpenId } ?: return
-        val res = s.planResult ?: return
+        val res = ownedPlanResult(s) ?: return
         val legs = res.itinerary?.legs ?: return
         if (res.legRoutes.size != legs.size) return
         packageJob?.cancel()

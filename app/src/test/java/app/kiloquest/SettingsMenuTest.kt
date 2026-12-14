@@ -9,8 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import app.kiloquest.ui.KiloQuestTheme
@@ -67,6 +75,34 @@ class SettingsMenuTest {
             systemBack()
             page("OVERVIEW").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun appearanceHeadingsAndThemeChoicesHaveDistinctNavigationAtDoubleTextSize() {
+        val nav = NavController(rule.activity.application)
+        val before = nav.state.value.settings
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                KiloQuestTheme(dark = false) { SettingsScreen(UiState(), nav) }
+            }
+        }
+        open("APPEARANCE")
+        for (id in listOf(R.string.sec_display, R.string.settings_power_group)) {
+            rule.onNode(
+                hasText(rule.activity.getString(id)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+            ).performScrollTo().assertIsDisplayed()
+        }
+        text(R.string.set_theme).performScrollTo().performClick()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup), useUnmergedTree = true)
+            .assertCountEquals(1)
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        rule.onAllNodes(radio).assertCountEquals(3)
+        for (id in listOf(R.string.theme_system, R.string.theme_light, R.string.theme_dark)) {
+            rule.onNode(radio and hasText(rule.activity.getString(id))).performScrollTo().assertHeightIsAtLeast(48.dp)
+        }
+        rule.onNode(radio and hasText(rule.activity.getString(R.string.theme_system))).assertIsSelected()
+        assertEquals(before, nav.state.value.settings)
     }
 
     @Test

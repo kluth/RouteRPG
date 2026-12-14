@@ -8,6 +8,7 @@ import app.kiloquest.link.toExtrasDto
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.kiloquest.ui.screenColumn
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -107,10 +109,7 @@ fun ParentScreen(state: UiState, nav: NavController) {
             if (bp != null) {
                 Card(MaterialTheme.colorScheme.secondaryContainer) {
                     Text(stringResource(R.string.break_banner, formatKm(bp.aheadMeters), nav.stopText(bp.stop)), style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = nav::acceptBreak, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_accept)) }
-                        OutlinedButton(onClick = nav::laterBreak, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.break_later)) }
-                    }
+                    PassengerBreakActions(accept = nav::acceptBreak, later = nav::laterBreak)
                 }
             }
 
@@ -136,6 +135,34 @@ fun ParentScreen(state: UiState, nav: NavController) {
             Text(stringResource(R.string.parent_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { nav.showParent(false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.kids_back))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassengerBreakActions(accept: () -> Unit, later: () -> Unit) {
+    val primary: @Composable (Modifier) -> Unit = { modifier ->
+        Button(onClick = accept, modifier = modifier.heightIn(min = 52.dp)) {
+            Text(stringResource(R.string.break_accept))
+        }
+    }
+    val secondary: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedButton(onClick = later, modifier = modifier.heightIn(min = 52.dp)) {
+            Text(stringResource(R.string.break_later))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Preserve the choice and reading order while giving both labels room at larger font scales.
+        if (maxWidth < 260.dp * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                primary(Modifier.fillMaxWidth())
+                secondary(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                primary(Modifier.weight(1f))
+                secondary(Modifier.weight(1f))
             }
         }
     }

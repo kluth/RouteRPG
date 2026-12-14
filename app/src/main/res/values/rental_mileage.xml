@@ -1,0 +1,18 @@
+<resources>
+    <string name="rental_mileage_open">Check rental mileage allowance</string>
+    <string name="rental_mileage_close">Close mileage check</string>
+    <string name="rental_mileage_title">Rental mileage allowance</string>
+    <string name="rental_mileage_note">Compare your own limit with the current plan. No contract terms, extra mileage charges or distance pooling are inferred.</string>
+    <string name="rental_mileage_total">Whole rental: total limit</string>
+    <string name="rental_mileage_day">Each driving day: daily limit</string>
+    <string name="rental_mileage_km">Kilometres</string>
+    <string name="rental_mileage_miles">Miles</string>
+    <string name="rental_mileage_limit">Mileage allowance</string>
+    <string name="rental_mileage_need_rule">Choose total or daily, a unit, and enter a valid limit.</string>
+    <string name="rental_mileage_unknown_route">No comparison: some current route distances are not confirmed.</string>
+    <string name="rental_mileage_unknown_days">No daily comparison: individual driving-day distances are not confirmed.</string>
+    <string name="rental_mileage_total_distance">Planned total: %1$s %2$s</string>
+    <string name="rental_mileage_longest_day">Longest planned driving day: %1$s %2$s</string>
+    <string name="rental_mileage_over">Estimated distance exceeds your entered limit.</string>
+    <string name="rental_mileage_within">Estimated distance is within your entered limit.</string>
+</resources>

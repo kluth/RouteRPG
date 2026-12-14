@@ -39,7 +39,9 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
           code=$((1000 + GITHUB_RUN_NUMBER))
-          patch=$((100 + GITHUB_RUN_NUMBER))
+          # 1011 was assigned by a separate signed workflow; never allocate it here.
+          if (( code >= 1011 )); then code=$((code + 1)); fi
+          patch=$((code - 900))
           case "$GITHUB_REF" in
             refs/heads/release/kiloquest-0.2.0) platform=phone; name="0.2.$patch" ;;
             refs/heads/feature/wearos-pause-planner) platform=wear; name="0.1.$patch-wear" ;;
