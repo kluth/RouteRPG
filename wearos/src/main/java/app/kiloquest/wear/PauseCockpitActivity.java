@@ -30,6 +30,11 @@ public final class PauseCockpitActivity extends Activity {
     private SharedPreferences state;
     private TextView phase, remaining, time;
     private ProgressBar progress;
+    private Button quietAction;
+    private boolean foreground, renderedQuiet;
+    private long quietStart, renderedQuietBucket = Long.MIN_VALUE;
+    private QuietTarget quietTarget;
+    private record QuietTarget(long start, long end) {}
     private long renderedSeconds = Long.MIN_VALUE;
     private long renderedEnd;
     private final Runnable tick = new Runnable() {
@@ -99,12 +104,36 @@ public final class PauseCockpitActivity extends Activity {
         var buttonParams = new LinearLayout.LayoutParams(-1, -2);
         buttonParams.topMargin = dp(4);
         content.addView(planner, buttonParams);
+
+        quietAction = new Button(this);
+        quietAction.setAllCaps(false);
+        quietAction.setTextSize(13);
+        quietAction.setMinHeight(dp(48));
+        quietAction.setText(R.string.cockpit_quiet_on);
+        quietAction.setSoundEffectsEnabled(false);
+        quietAction.setHapticFeedbackEnabled(false);
+        quietAction.setVisibility(View.GONE);
+        quietAction.setOnClickListener(v -> toggleQuiet());
+        content.addView(quietAction, new LinearLayout.LayoutParams(-1, -2));
     }
 
     @Override protected void onStart() {
         super.onStart();
         renderedEnd = 0; // Re-read time/zone formatting on return.
         tick.run();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        render();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        quietStart = 0;
+        render();
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -115,15 +144,35 @@ public final class PauseCockpitActivity extends Activity {
     private void render() {
         // Read a fresh snapshot; a stopped/replaced timer is never restarted here.
         long now = System.currentTimeMillis();
-        long end = state.getLong(PauseReminder.END, 0);
-        boolean active = PauseCockpitState.active(state.getBoolean(PauseReminder.BREAK, false), end, now);
+        var snapshot = state.getAll();
+        long end = snapshot.get(PauseReminder.END) instanceof Long writtenEnd ? writtenEnd : 0L;
+        long start = snapshot.get(WearActivity.STARTED_AT) instanceof Long writtenStart ? writtenStart : 0L;
+        boolean active = PauseCockpitState.active(Boolean.TRUE.equals(snapshot.get(PauseReminder.BREAK)), end, now);
+        quietTarget = foreground && active && start > 0 && start <= now && start < end
+            ? new QuietTarget(start, end) : null;
+        if (quietTarget == null || quietTarget.start() != quietStart) quietStart = 0;
+        boolean quiet = quietStart != 0;
+        quietAction.setVisibility(quietTarget != null ? View.VISIBLE : View.GONE);
+        int actionLabel = quiet ? R.string.cockpit_quiet_off : R.string.cockpit_quiet_on;
+        if (!getText(actionLabel).toString().contentEquals(quietAction.getText())) quietAction.setText(actionLabel);
+        boolean modeChanged = renderedQuiet != quiet;
+        if (modeChanged) remaining.setTextSize(quiet ? 18 : 31);
+        renderedQuiet = quiet;
         long seconds = active ? PausePlan.secondsRemaining(end, now) : -1;
         if ((seconds < 0) != (renderedSeconds < 0) || renderedSeconds == Long.MIN_VALUE) {
             phase.setText(active ? R.string.cockpit_active : R.string.cockpit_idle);
             remaining.setVisibility(active ? View.VISIBLE : View.GONE);
             time.setVisibility(active ? View.VISIBLE : View.GONE);
         }
-        if (active && seconds != renderedSeconds) {
+        if (active && quiet) {
+            int bucket = PauseCockpitState.quietMinutes(end, now);
+            if (modeChanged || bucket != renderedQuietBucket) {
+                remaining.setText(bucket <= 0 ? getText(R.string.cockpit_quiet_under_minute)
+                    : getResources().getQuantityString(R.plurals.cockpit_quiet_minutes, bucket, bucket));
+                remaining.setContentDescription(null);
+                renderedQuietBucket = bucket;
+            }
+        } else if (active && (modeChanged || seconds != renderedSeconds)) {
             remaining.setText(getString(R.string.clock_value, seconds / 60, seconds % 60));
             int minutes = (int) (seconds / 60);
             int remainder = (int) (seconds % 60);
@@ -138,9 +187,22 @@ public final class PauseCockpitActivity extends Activity {
             renderedEnd = end;
         }
         renderedSeconds = seconds;
-        int value = active ? PauseCockpitState.progress(state.getLong(WearActivity.STARTED_AT, 0), end, now) : -1;
+        int value = active && !quiet ? PauseCockpitState.progress(start, end, now) : -1;
         progress.setVisibility(value >= 0 ? View.VISIBLE : View.GONE);
         if (value >= 0) progress.setProgress(value);
+    }
+
+    private void toggleQuiet() {
+        QuietTarget shown = quietTarget;
+        if (!foreground || shown == null || !quietAction.isShown()) return;
+        var current = state.getAll();
+        long now = System.currentTimeMillis();
+        if (!Long.valueOf(shown.start()).equals(current.get(WearActivity.STARTED_AT))
+                || !Long.valueOf(shown.end()).equals(current.get(PauseReminder.END))
+                || !PauseCockpitState.active(Boolean.TRUE.equals(current.get(PauseReminder.BREAK)), shown.end(), now)
+                || shown.start() > now) return;
+        quietStart = quietStart == 0 ? shown.start() : 0;
+        render();
     }
 
     private TextView label(LinearLayout parent, int sizeSp, int color) {

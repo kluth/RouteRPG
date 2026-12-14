@@ -71,4 +71,13 @@
     <string name="break_estimate_action">Pausenende schätzen</string>
     <string name="break_estimate_value">Vorschau: %1$d Min. Pause bis etwa %2$s.</string>
     <string name="break_estimate_date_and_time">%1$s, %2$s</string>
+    <string name="cockpit_quiet_on">Nur Minuten anzeigen</string>
+    <string name="cockpit_quiet_off">Sekunden anzeigen</string>
+    <string name="cockpit_quiet_under_minute">Unter einer Minute</string>
+    <plurals name="cockpit_quiet_minutes">
+        <item quantity="one">Ca. %1$d Minute</item>
+        <item quantity="other">Ca. %1$d Minuten</item>
+    </plurals>
+    <string name="kilo_notice_break_ended">Kilo-Pause beendet</string>
+    <string name="kilo_notice_break_due">Kilo: Pause fällig</string>
 </resources>

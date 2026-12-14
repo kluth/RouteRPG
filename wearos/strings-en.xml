@@ -73,4 +73,13 @@
     <string name="break_estimate_action">Preview break end</string>
     <string name="break_estimate_value">Preview: %1$d min break, ending about %2$s.</string>
     <string name="break_estimate_date_and_time">%1$s, %2$s</string>
+    <string name="cockpit_quiet_on">Show only minutes</string>
+    <string name="cockpit_quiet_off">Show seconds</string>
+    <string name="cockpit_quiet_under_minute">Under a minute</string>
+    <plurals name="cockpit_quiet_minutes">
+        <item quantity="one">About %1$d minute</item>
+        <item quantity="other">About %1$d minutes</item>
+    </plurals>
+    <string name="kilo_notice_break_ended">Kilo break ended</string>
+    <string name="kilo_notice_break_due">Kilo break due</string>
 </resources>
