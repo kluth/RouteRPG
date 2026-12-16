@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -30,6 +31,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -41,12 +44,21 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Date;
 
-public final class WearActivity extends Activity implements SensorEventListener {
+public final class WearActivity extends Activity {
     private static final String READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
     private static final int REQUEST_NOTIFICATIONS = 51;
     private static final int REQUEST_PULSE = 52;
     private static final String TRAVEL_MINUTES = "travel_minutes";
     private static final String BREAK_MINUTES = "break_minutes";
+    private static final String PULSE_VISIBLE = "optional_pulse_visible";
+    private static final String NEXT_BREAK_MINUTES = "next_break_minutes";
+    private static final String DEPARTURE_TIME = "manual_departure_time";
+    private static final String DEPARTURE_ZONE = "manual_departure_zone";
+    private static final String STAMP_STORE = "watch_trip_day_stamps";
+    private static final String STAMP_DAYS = "days";
+    private static final TripStampLedger STAMPS = new TripStampLedger();
+    private static final java.util.concurrent.Executor STAMP_DISK =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     static final String STARTED_AT = "started_at";
     private static final long EXTEND_MS = 5 * 60_000L;
     private static final long MAX_BREAK_MS = 30 * 60_000L;
@@ -62,6 +74,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private static final int BREAK_PHASE_SURFACE = 0xff44351f;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences state;
+    private Button lastPause;
     private ScrollView plannerScroll;
     private LinearLayout stack, openDurationOptions;
     private Button openDurationControl, travelDurationControl, breakDurationControl;
@@ -70,14 +83,59 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private TextView breakEndEstimateText;
     private BreakEndEstimate breakEndEstimate;
     private android.app.AlertDialog appLanguagePicker;
+    private final LanguageFocusReturn languageFocus = new LanguageFocusReturn();
+    private TextView pulseHeading, pulseDisclosure;
+    private Button departureToday, departureTomorrow, departureClear;
+    private TextView departureSummary, departureError;
+    private android.app.TimePickerDialog departurePicker;
+    private SharedPreferences stampStore;
+    private Button stampOpen, stampSave, stampClose;
+    private TextView stampSummary, stampResult;
+    private boolean stampsOpen, stampSaving;
+    private long stampPanelRevision;
+    private java.time.LocalDate displayedStampDay;
+    private int stampResultLabel;
+    private long departureGeneration;
+    private final IntervalPairDraft intervalPair = new IntervalPairDraft();
+    private Button pairOpen, pairDrive, pairPause, pairApply, pairCancel;
+    private TextView pairCurrent, pairProposed;
+    private final PauseStopConfirmation pauseStop = new PauseStopConfirmation();
+    private TextView stopQuestion;
+    private Button keepPause, confirmStop;
+    private final PracticePause practice = new PracticePause();
+    private PracticePause.Step renderedPractice = PracticePause.Step.CLOSED;
+    private Button practiceOpen, practiceNext, practiceClose;
+    private TextView practicePreview;
+    private Button pulseToggle, pulseRead;
     private LocaleManager selectedLocaleManager;
+    private final PlannerBatteryCheck batteryCheck = new PlannerBatteryCheck();
+    private IntervalPairDraft.Source resetDraft;
+    private Button extensionUndoAction;
+    private PauseExtensionUndo extensionUndo;
+    private Button resetOpen, resetCancel, resetApply, resetUndoAction;
+    private Button migrationReviewAction;
+    private TextView migrationReviewDetail;
+    private final IntervalMigrationReview migrationReview = new IntervalMigrationReview();
+    private IntervalPairDraft.Source resetUndo;
+    private TextView resetPreview;
+    private Button batteryCheckAction;
+    private TextView batteryCheckText;
+    private Button nextBreakOpen, nextBreakClear;
+    private LinearLayout nextBreakOptions;
+    private TextView nextBreakSummary;
+    private boolean nextBreakEditing;
     private Button oneOffBreakControl;
     private LinearLayout oneOffBreakOptions;
     private TextView intervalHeading, timerPhase, countdown, endTime, nextInterval, pulse, status;
-    private long displayedEndTime;
-    private ZoneId displayedEndZone;
+    private ClockLabelKey displayedEndClock;
     private ProgressBar progress;
     private int currentProgressColor;
+    private LinearLayout timerCard;
+    private Button plannerContrastAction;
+    private SharedPreferences plannerAppearance;
+    private boolean plannerContrast;
+    private final java.util.IdentityHashMap<Button, android.graphics.drawable.Drawable> timerButtonBackgrounds =
+        new java.util.IdentityHashMap<>();
     private int displayedPlanLabel, displayedPlanMinutes;
     private long spokenRemaining = -1;
     private boolean spokenIsBreak;
@@ -88,8 +146,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private long pauseDisplayUntilElapsed;
     private boolean foreground, pauseDisplayOn;
     private SensorManager sensors;
-    private boolean reading;
-    private boolean visible;
+    private SensorEventListener pulseListener;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() { refresh(); ui.postDelayed(this, 500); }
@@ -97,7 +154,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     private final Runnable pulseTimeout = () -> {
         stopPulse();
-        pulse.setText(R.string.pulse_unavailable);
+        if (pulseAllowed()) pulse.setText(R.string.pulse_unavailable);
     };
 
     private final Runnable hidePulse = () -> pulse.setText(R.string.pulse_hint);
@@ -139,6 +196,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         card.setGravity(Gravity.CENTER);
         card.setPadding(dp(9), dp(10), dp(9), dp(13));
         card.setBackground(shape(SURFACE, OUTLINE, 22));
+        timerCard = card;
         stack.addView(card, row(5));
         timerPhase = label(card, R.string.timer_idle, 14, MUTED);
         timerPhase.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -158,6 +216,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
         progressRow.setMargins(dp(14), dp(2), dp(14), 0);
         card.addView(progress, progressRow);
         endTime = label(card, R.string.interval_ends_at, 12, TEXT);
+        endTime.setSingleLine(false);
+        endTime.setEllipsize(null);
         endTime.setLayoutParams(row(6));
         endTime.setVisibility(View.GONE);
         nextInterval = label(card, R.string.plan_next_break, 12, MUTED);
@@ -167,7 +227,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         nextInterval.setVisibility(View.GONE);
 
         startTravel = button(R.string.start_travel, true, () -> start(false));
-        startBreak = button(R.string.start_break, false, () -> start(true));
+        startBreak = button(R.string.start_break, false, this::startRegularBreak);
         shortBreak = button(R.string.start_short_break, false, this::startShortBreak);
         oneOffBreakControl = button(R.string.one_off_break, false, this::toggleOneOffBreakChoices);
         oneOffBreakControl.setStateDescription(getText(R.string.duration_collapsed));
@@ -176,11 +236,32 @@ public final class WearActivity extends Activity implements SensorEventListener 
         oneOffBreakOptions.setVisibility(View.GONE);
         stack.addView(oneOffBreakOptions, row(0));
         extendBreak = button(R.string.extend_break, true, this::extend);
-        stop = button(R.string.stop_timer, false, () -> {
-            state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
-            PauseReminder.schedule(this);
+        extensionUndoAction = practiceButton(R.string.break_extension_undo, this::undoExtension);
+        extensionUndoAction.setVisibility(View.GONE);
+        stop = button(R.string.stop_timer, false, this::requestStop);
+        stopQuestion = label(stack, R.string.stop_pause_question, 14, TEXT);
+        stopQuestion.setAccessibilityHeading(true);
+        stopQuestion.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        keepPause = button(R.string.stop_pause_keep, false, () -> {
+            pauseStop.cancel();
             refresh();
+            if (stop.isShown()) stop.requestFocus();
         });
+        confirmStop = button(R.string.stop_pause_confirm, false, this::confirmPauseStop);
+        for (var control : new Button[]{stop, keepPause, confirmStop}) {
+            control.setSoundEffectsEnabled(false);
+            control.setHapticFeedbackEnabled(false);
+        }
+        lastPause = button(R.string.cockpit_last_pause, false, () -> {
+            if (foreground && state.getLong(PauseReminder.END, 0) <= System.currentTimeMillis()
+                    && LastPauseClosure.LOCAL.closure(SystemClock.elapsedRealtime()) != null) {
+                startActivity(new Intent(this, PauseCockpitActivity.class)
+                    .putExtra(PauseCockpitActivity.SHOW_LAST_PAUSE, true));
+            }
+        });
+        lastPause.setSoundEffectsEnabled(false);
+        lastPause.setHapticFeedbackEnabled(false);
+        lastPause.setVisibility(View.GONE);
 
         breakEndEstimateControl = button(R.string.break_estimate_action, false, this::showBreakEndEstimate);
         breakEndEstimateControl.setSoundEffectsEnabled(false);
@@ -191,21 +272,134 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
         pauseDisplay = button(R.string.pause_display_keep, false, this::togglePauseDisplay);
 
+        plannerAppearance = getSharedPreferences(CockpitContrastPalette.STORE, MODE_PRIVATE);
+        plannerContrastAction = practiceButton(R.string.cockpit_contrast_on, () -> {
+            if (!foreground || !plannerContrastAction.isShown() || !idleForNewSettings(state.getAll())) return;
+            plannerAppearance.edit().putBoolean(CockpitContrastPalette.KEY, !plannerContrast).apply();
+            loadPlannerContrast();
+            refresh();
+        });
+
+        batteryCheckAction = practiceButton(R.string.battery_check_open, this::toggleBatteryCheck);
+        batteryCheckText = label(stack, R.string.battery_check_unknown, 13, TEXT);
+        batteryCheckText.setVisibility(View.GONE);
+        batteryCheckText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
         intervalHeading = section(R.string.plan_heading);
         travelDurationControl = durationButton(false);
         breakDurationControl = durationButton(true);
+        pairOpen = practiceButton(R.string.interval_pair_open, this::openIntervalPair);
+        pairCurrent = label(stack, R.string.interval_pair_stale, 12, TEXT);
+        pairProposed = label(stack, R.string.interval_pair_stale, 13, TEXT);
+        pairProposed.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pairDrive = practiceButton(R.string.interval_pair_next_drive, () -> advanceIntervalPair(false));
+        pairPause = practiceButton(R.string.interval_pair_next_pause, () -> advanceIntervalPair(true));
+        pairApply = practiceButton(R.string.interval_pair_apply, this::applyIntervalPair);
+        pairCancel = practiceButton(R.string.interval_pair_cancel, () -> {
+            intervalPair.cancel();
+            refresh();
+            if (pairOpen.isShown()) pairOpen.requestFocus();
+        });
         appLanguageControl = button(R.string.app_language_setting, false, this::chooseAppLanguage);
         appLanguageControl.setSoundEffectsEnabled(false);
         appLanguageControl.setHapticFeedbackEnabled(false);
-        button(R.string.reset_intervals, false, this::resetIntervals);
+        resetOpen = practiceButton(R.string.reset_intervals, this::openIntervalReset);
+        resetPreview = label(stack, R.string.interval_reset_review, 13, TEXT);
+        resetPreview.setText(getString(R.string.interval_reset_review,
+            PausePlan.defaultMinutes(false), PausePlan.defaultMinutes(true)));
+        resetCancel = practiceButton(R.string.interval_pair_cancel, () -> {
+            resetDraft = null;
+            refresh();
+            if (resetOpen.isShown()) resetOpen.requestFocus();
+        });
+        resetApply = practiceButton(R.string.interval_reset_confirm, this::confirmIntervalReset);
+        resetUndoAction = practiceButton(R.string.interval_reset_undo, this::undoIntervalReset);
+        migrationReviewAction = practiceButton(R.string.interval_migration_open, () -> {
+            boolean idle = foreground && idleForNewSettings(state.getAll());
+            migrationReview.toggle(idle && migrationReviewAction.isShown());
+            renderMigrationReview(idle);
+        });
+        migrationReviewDetail = label(stack, R.string.interval_migration_open, 13, TEXT);
+        migrationReviewDetail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+        migrationReviewDetail.setVisibility(View.GONE);
+        renderIntervalReset(false);
         reminders = button(R.string.reminders_off, false, this::toggleReminders);
         status = label(stack, R.string.reminder_note, 12, MUTED);
         reminderSettings = button(R.string.reminder_settings, false, this::openReminderSettings);
         reminderAvailability = PauseReminder.availability(this);
-        section(R.string.pulse_heading);
+        pulseToggle = button(R.string.pulse_show, false, this::togglePulseVisibility);
+        pulseToggle.setSoundEffectsEnabled(false);
+        pulseToggle.setHapticFeedbackEnabled(false);
+        pulseHeading = section(R.string.pulse_heading);
+        pulseDisclosure = label(stack, R.string.pulse_disclosure, 12, TEXT);
         pulse = label(stack, R.string.pulse_hint, 13, MUTED);
         pulse.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        button(R.string.read_pulse, false, this::requestPulse);
+        pulseRead = button(R.string.read_pulse, false, this::requestPulse);
+        pulseRead.setSoundEffectsEnabled(false);
+        pulseRead.setHapticFeedbackEnabled(false);
+        departureToday = practiceButton(R.string.departure_memo_today, () -> chooseDeparture(0));
+        departureTomorrow = practiceButton(R.string.departure_memo_tomorrow, () -> chooseDeparture(1));
+        departureSummary = label(stack, R.string.departure_memo_remove, 12, TEXT);
+        departureSummary.setSingleLine(false);
+        departureSummary.setEllipsize(null);
+        departureError = label(stack, R.string.departure_memo_error, 12, TEXT);
+        departureError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        departureError.setVisibility(View.GONE);
+        departureClear = practiceButton(R.string.departure_memo_remove, () -> {
+            if (!foreground || !idleForNewSettings(state.getAll())) return;
+            state.edit().remove(DEPARTURE_TIME).remove(DEPARTURE_ZONE).apply();
+            departureError.setVisibility(View.GONE);
+            refresh();
+            departureToday.requestFocus();
+        });
+        stampStore = getSharedPreferences(STAMP_STORE, MODE_PRIVATE);
+        stampOpen = practiceButton(R.string.trip_stamp_open, () -> {
+            if (!foreground || !idleForNewSettings(state.getAll())) return;
+            stampsOpen = true;
+            stampPanelRevision++;
+            renderStamps(true);
+            if (stampSave.isShown() && stampSave.isEnabled()) stampSave.requestFocus();
+            else stampClose.requestFocus();
+        });
+        stampSummary = label(stack, R.string.trip_stamp_empty, 12, TEXT);
+        stampSummary.setSingleLine(false);
+        stampResult = label(stack, R.string.trip_stamp_not_confirmed, 12, TEXT);
+        stampResult.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        stampSave = practiceButton(R.string.trip_stamp_save, this::saveTripStamp);
+        stampClose = practiceButton(R.string.trip_stamp_close, () -> {
+            closeStamps();
+            renderStamps(foreground && idleForNewSettings(state.getAll()));
+            if (stampOpen.isShown()) stampOpen.requestFocus();
+        });
+
+        nextBreakOpen = practiceButton(R.string.next_break_open, () -> {
+            if (!foreground || !idleForNewSettings(state.getAll())) return;
+            nextBreakEditing = !nextBreakEditing;
+            refresh();
+        });
+        nextBreakSummary = label(stack, R.string.next_break_open, 12, TEXT);
+        nextBreakSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+        nextBreakOptions = new LinearLayout(this);
+        nextBreakOptions.setOrientation(LinearLayout.VERTICAL);
+        nextBreakOptions.setVisibility(View.GONE);
+        stack.addView(nextBreakOptions, row(0));
+        nextBreakClear = practiceButton(R.string.next_break_remove, () -> {
+            if (!foreground || !idleForNewSettings(state.getAll())) return;
+            state.edit().remove(NEXT_BREAK_MINUTES).apply();
+            nextBreakEditing = false;
+            refresh();
+            if (nextBreakOpen.isShown()) nextBreakOpen.requestFocus();
+        });
+
+        practiceOpen = practiceButton(R.string.practice_open, this::advancePractice);
+        practicePreview = label(stack, R.string.practice_ready, 13, TEXT);
+        practicePreview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        practiceNext = practiceButton(R.string.practice_start, this::advancePractice);
+        practiceClose = practiceButton(R.string.practice_close, () -> {
+            practice.close();
+            renderPractice(practiceAvailable());
+            if (practiceOpen.isShown()) practiceOpen.requestFocus();
+        });
         TextView safety = label(stack, R.string.safe_stop, 12, MUTED);
         safety.setLayoutParams(row(12));
         refresh();
@@ -262,9 +456,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
     @Override protected void onStart() {
         super.onStart();
         if (plannerScroll == null) return;
-        visible = true;
         // Re-read the clock format on return from system settings.
-        displayedEndTime = 0;
+        displayedEndClock = null;
         ui.removeCallbacks(tick);
         tick.run();
     }
@@ -273,6 +466,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
         super.onResume();
         if (plannerScroll == null) return;
         foreground = true;
+        loadPlannerContrast();
         selectedLocaleManager = appLocaleManager();
         reminderAvailability = PauseReminder.availability(this);
         boolean returned = returningFromAppNotificationSettings;
@@ -291,6 +485,28 @@ public final class WearActivity extends Activity implements SensorEventListener 
             return;
         }
         foreground = false;
+        extensionUndo = null;
+        extensionUndoAction.setVisibility(View.GONE);
+        nextBreakEditing = false;
+        renderNextBreak(false);
+        renderBatteryCheck(false);
+        renderMigrationReview(false);
+        renderIntervalReset(false);
+        closeStamps();
+        renderStamps(false);
+        if (departurePicker != null) {
+            var picker = departurePicker;
+            departurePicker = null;
+            picker.dismiss();
+        }
+        departureError.setVisibility(View.GONE);
+        intervalPair.cancel();
+        renderIntervalPair(false, null);
+        pauseStop.cancel();
+        refreshStopConfirmation(false, null, 0, 0);
+        renderPractice(false);
+        refreshPulseUi(false);
+        languageFocus.clear();
         if (appLanguagePicker != null) appLanguagePicker.dismiss();
         appLanguagePicker = null;
         selectedLocaleManager = null;
@@ -308,11 +524,8 @@ public final class WearActivity extends Activity implements SensorEventListener 
             super.onStop();
             return;
         }
-        visible = false;
         ui.removeCallbacks(tick);
-        ui.removeCallbacks(hidePulse);
-        stopPulse();
-        pulse.setText(R.string.pulse_hint);
+        refreshPulseUi(false);
         super.onStop();
     }
 
@@ -382,6 +595,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
     private Button durationButton(boolean isBreak) {
         int label = isBreak ? R.string.break_length : R.string.travel_length;
         Button control = button(stack, getString(label, minutes(isBreak)), false);
+        if (!isBreak) control.setSingleLine(false);
         renderDurationControl(control, isBreak, false);
         control.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
@@ -411,6 +625,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
                 if (selected) choice.setStateDescription(getText(R.string.duration_current));
                 choice.setOnClickListener(v -> {
                     if (isBreak) breakEndEstimate = null;
+                    resetUndo = null;
                     state.edit().putInt(isBreak ? BREAK_MINUTES : TRAVEL_MINUTES, duration).apply();
                     refresh();
                     closeDurationOptions();
@@ -424,9 +639,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     /** Exact canonical timer keeps these three fields; no QA ownership schema is imported. */
     private static boolean idleForNewSettings(java.util.Map<String, ?> values) {
-        Object end = values.get(PauseReminder.END);
-        return (end == null && !values.containsKey(PauseReminder.END) || Long.valueOf(0L).equals(end))
-            && !values.containsKey(PauseReminder.BREAK) && !values.containsKey(STARTED_AT);
+        return PracticePause.idleTimerSnapshot(values, PauseReminder.END, PauseReminder.BREAK, STARTED_AT);
     }
 
     private LocaleManager appLocaleManager() {
@@ -447,14 +660,51 @@ public final class WearActivity extends Activity implements SensorEventListener 
         int selected = original.isEmpty() ? 0
             : "de".equals(original.get(0).getLanguage()) ? 1
             : "en".equals(original.get(0).getLanguage()) ? 2 : -1;
-        appLanguagePicker = new android.app.AlertDialog.Builder(this).setTitle(R.string.app_language_setting)
+        languageFocus.clear();
+        // Dismissal without an explicit valid choice includes Back and the neutral action.
+        var picker = new android.app.AlertDialog.Builder(this).setTitle(R.string.app_language_setting)
             .setSingleChoiceItems(labels, selected, (dialog, item) -> {
                 if (appLanguagePicker != dialog || !foreground || !idleForNewSettings(state.getAll())
                         || !original.equals(manager.getApplicationLocales())) { dialog.dismiss(); return; }
+                appLanguagePicker = null; // Valid selection is not cancellation, even if unchanged.
                 dialog.dismiss();
-                appLanguagePicker = null;
                 if (!values[item].equals(original)) manager.setApplicationLocales(values[item]);
-            }).setNegativeButton(R.string.app_language_cancel, null).show();
+            }).setNegativeButton(R.string.app_language_cancel, null).create();
+        picker.setOnDismissListener(dialog -> {
+            if (appLanguagePicker != picker) return;
+            appLanguagePicker = null;
+            languageFocus.dismissed(foreground && idleForNewSettings(state.getAll())
+                && original.equals(manager.getApplicationLocales()), false);
+            appLanguageControl.post(this::returnLanguageFocus);
+        });
+        appLanguagePicker = picker;
+        picker.show();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && appLanguageControl != null) appLanguageControl.post(this::returnLanguageFocus);
+    }
+
+    private void returnLanguageFocus() {
+        var accessibility = getSystemService(AccessibilityManager.class);
+        var target = languageFocus.take(foreground && appLanguagePicker == null && selectedLocaleManager != null
+                && idleForNewSettings(state.getAll()), hasWindowFocus(),
+            accessibility != null && accessibility.isEnabled() && accessibility.isTouchExplorationEnabled(),
+            visibleForLanguageReturn(appLanguageControl), visibleForLanguageReturn(status),
+            visibleForLanguageReturn(pulseHeading));
+        View view = switch (target) {
+            case LANGUAGE -> appLanguageControl;
+            case REMINDER_STATUS -> status;
+            case PULSE_HEADING -> pulseHeading;
+            case NONE -> null;
+        };
+        if (view != null) view.performAccessibilityAction(
+            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+    }
+
+    private static boolean visibleForLanguageReturn(View view) {
+        return view != null && view.isShown() && view.getGlobalVisibleRect(new Rect());
     }
 
     private void showBreakEndEstimate() {
@@ -490,24 +740,93 @@ public final class WearActivity extends Activity implements SensorEventListener 
         breakEndEstimateText.setVisibility(View.VISIBLE);
     }
 
-    private void resetIntervals() {
+    private void openIntervalReset() {
+        var current = state.getAll();
+        if (!foreground || !idleForNewSettings(current)) return;
+        resetDraft = pairSource(current);
+        renderIntervalReset(true);
+        resetCancel.requestFocus();
+    }
+
+    private void confirmIntervalReset() {
+        var current = state.getAll();
+        if (!IntervalResetReview.matches(resetDraft, pairSource(current),
+                foreground && idleForNewSettings(current))) {
+            renderIntervalReset(false);
+            return;
+        }
+        resetUndo = IntervalResetUndo.receipt(pairSource(current));
+        resetDraft = null;
         breakEndEstimate = null;
-        // Reset only the next interval settings, never the active timer or its reminder.
         state.edit().remove(TRAVEL_MINUTES).remove(BREAK_MINUTES).apply();
         closeDurationOptions();
-        renderDurationControl(travelDurationControl, false, false);
-        renderDurationControl(breakDurationControl, true, false);
         refresh();
-        Toast.makeText(this, getString(R.string.intervals_reset,
-            PausePlan.defaultMinutes(false), PausePlan.defaultMinutes(true)),
-            Toast.LENGTH_SHORT).show();
+        resetOpen.requestFocus();
+    }
+
+    private void undoIntervalReset() {
+        var current = state.getAll();
+        var previous = resetUndo;
+        resetUndo = null;
+        if (resetDraft == null && IntervalResetUndo.canRestore(previous, pairSource(current),
+                foreground && idleForNewSettings(current))) {
+            var editor = state.edit();
+            if (previous.drive() == null) editor.remove(TRAVEL_MINUTES);
+            else editor.putInt(TRAVEL_MINUTES, previous.drive());
+            if (previous.pause() == null) editor.remove(BREAK_MINUTES);
+            else editor.putInt(BREAK_MINUTES, previous.pause());
+            editor.apply();
+            breakEndEstimate = null;
+        }
+        refresh();
+        if (resetOpen.isShown()) resetOpen.requestFocus();
+    }
+
+    private void renderMigrationReview(boolean idle) {
+        var standard = pairSource(state.getAll());
+        var values = migrationReview.render(idle, standard);
+        migrationReviewAction.setVisibility(idle && standard != null ? View.VISIBLE : View.GONE);
+        int action = values == null ? R.string.interval_migration_open : R.string.interval_migration_close;
+        if (!getText(action).toString().contentEquals(migrationReviewAction.getText())) {
+            migrationReviewAction.setText(action);
+        }
+        migrationReviewDetail.setVisibility(values == null ? View.GONE : View.VISIBLE);
+        if (values == null) return;
+        String text = getString(R.string.interval_migration_values, values.drive(), values.pause(),
+            getText(R.string.plan_heading));
+        if (!text.contentEquals(migrationReviewDetail.getText())) migrationReviewDetail.setText(text);
+    }
+
+    private void renderIntervalReset(boolean idle) {
+        if (!IntervalResetUndo.canRestore(resetUndo, pairSource(state.getAll()), idle)) resetUndo = null;
+        resetUndoAction.setVisibility(resetUndo != null && resetDraft == null ? View.VISIBLE : View.GONE);
+        if (!IntervalResetReview.matches(resetDraft, pairSource(state.getAll()), idle)) resetDraft = null;
+        int detail = resetDraft == null ? View.GONE : View.VISIBLE;
+        resetOpen.setVisibility(idle && resetDraft == null ? View.VISIBLE : View.GONE);
+        resetPreview.setVisibility(detail);
+        resetCancel.setVisibility(detail);
+        resetApply.setVisibility(detail);
     }
 
     private void renderDurationControl(Button control, boolean isBreak, boolean expanded) {
         int label = isBreak ? R.string.break_length : R.string.travel_length;
-        String description = getString(label, minutes(isBreak));
+        int confirmed = minutes(isBreak);
+        String formatted = isBreak ? null : TravelIntervalLabel.longDuration(confirmed, new TravelIntervalLabel.Words() {
+            @Override public String hours(int count) {
+                return getResources().getQuantityString(R.plurals.timer_spoken_hours, count, count);
+            }
+            @Override public String minutes(int count) {
+                return getResources().getQuantityString(R.plurals.timer_spoken_minutes, count, count);
+            }
+            @Override public String join(String hours, String minutes) {
+                return getString(R.string.timer_spoken_join, hours, minutes);
+            }
+        });
+        String description = formatted == null ? getString(label, confirmed)
+            : getString(R.string.travel_length_long, formatted);
         control.setText(getString(expanded ? R.string.duration_disclosure_open
             : R.string.duration_disclosure_closed, description));
+        // One accessible label: suppress the visual disclosure glyph and any repeated time.
         control.setContentDescription(description);
         control.setStateDescription(getText(expanded ? R.string.duration_expanded : R.string.duration_collapsed));
     }
@@ -553,6 +872,49 @@ public final class WearActivity extends Activity implements SensorEventListener 
         oneOffBreakControl.setStateDescription(getText(R.string.duration_collapsed));
     }
 
+    private static PauseStopConfirmation.Timer stopTarget(java.util.Map<String, ?> snapshot) {
+        return new PauseStopConfirmation.Timer(Boolean.TRUE.equals(snapshot.get(PauseReminder.BREAK)),
+            snapshot.get(STARTED_AT) instanceof Long start ? start : 0L,
+            snapshot.get(PauseReminder.END) instanceof Long end ? end : 0L);
+    }
+
+    private void requestStop() {
+        var current = stopTarget(state.getAll());
+        long now = System.currentTimeMillis(), elapsed = SystemClock.elapsedRealtime();
+        switch (pauseStop.request(foreground, current, now, elapsed)) {
+            case DIRECT -> stopExistingTimer(current, now, elapsed);
+            case CONFIRM -> {
+                refreshStopConfirmation(true, current, now, elapsed);
+                if (keepPause.isShown()) keepPause.requestFocus();
+            }
+            case IGNORED -> { }
+        }
+    }
+
+    private void confirmPauseStop() {
+        var current = stopTarget(state.getAll());
+        long now = System.currentTimeMillis(), elapsed = SystemClock.elapsedRealtime();
+        if (pauseStop.confirm(foreground, current, now, elapsed)) stopExistingTimer(current, now, elapsed);
+        else refresh();
+    }
+
+    private void refreshStopConfirmation(boolean resumed, PauseStopConfirmation.Timer current,
+            long now, long elapsed) {
+        boolean open = pauseStop.visible(resumed, current, now, elapsed);
+        stop.setVisibility(resumed && current != null && current.end() > 0 && !open ? View.VISIBLE : View.GONE);
+        int visibility = open ? View.VISIBLE : View.GONE;
+        stopQuestion.setVisibility(visibility);
+        keepPause.setVisibility(visibility);
+        confirmStop.setVisibility(visibility);
+    }
+
+    private void stopExistingTimer(PauseStopConfirmation.Timer current, long now, long elapsed) {
+        LastPauseClosure.LOCAL.stopped(current.isBreak(), current.start(), current.end(), now, elapsed);
+        state.edit().remove(PauseReminder.END).remove(PauseReminder.BREAK).remove(STARTED_AT).apply();
+        PauseReminder.schedule(this);
+        refresh();
+    }
+
     private void startShortBreak() {
         if (canStartShortBreak(state.getLong(PauseReminder.END, 0))) {
             start(true, PausePlan.SHORT_BREAK_MINUTES, System.currentTimeMillis());
@@ -561,6 +923,16 @@ public final class WearActivity extends Activity implements SensorEventListener 
 
     private boolean canStartShortBreak(long end) {
         return PausePlan.canStartShortBreak(foreground, end, minutes(true));
+    }
+
+    private void startRegularBreak() {
+        var current = state.getAll();
+        long now = System.currentTimeMillis();
+        var target = stopTarget(current);
+        var planned = NextBreakDuration.regularStart(foreground, target.isBreak(), target.end(), now,
+            minutes(true), current.get(NEXT_BREAK_MINUTES));
+        if (planned == null) return;
+        startWithDeadline(true, now, planned.deadline(), planned.consume());
     }
 
     private void start(boolean isBreak) {
@@ -572,12 +944,21 @@ public final class WearActivity extends Activity implements SensorEventListener 
     }
 
     private void startWithDeadline(boolean isBreak, long now, long deadline) {
+        startWithDeadline(isBreak, now, deadline, false);
+    }
+
+    private void startWithDeadline(boolean isBreak, long now, long deadline, boolean consumeNextBreak) {
+        pauseStop.cancel();
         // Keeping the display on is opt-in for this break only, never persisted.
         pauseDisplayUntilElapsed = 0;
-        state.edit().putBoolean(PauseReminder.BREAK, isBreak)
+        long elapsed = SystemClock.elapsedRealtime();
+        var editor = state.edit().putBoolean(PauseReminder.BREAK, isBreak)
             .putLong(STARTED_AT, now)
-            .putLong(PauseReminder.END, deadline)
-            .apply();
+            .putLong(PauseReminder.END, deadline);
+        if (!isBreak) editor.remove(DEPARTURE_TIME).remove(DEPARTURE_ZONE);
+        if (consumeNextBreak) editor.remove(NEXT_BREAK_MINUTES);
+        editor.apply();
+        LastPauseClosure.LOCAL.started(isBreak, now, elapsed, deadline);
         PauseReminder.schedule(this);
         refresh();
     }
@@ -592,9 +973,33 @@ public final class WearActivity extends Activity implements SensorEventListener 
         long end = state.getLong(PauseReminder.END, 0);
         long startedAt = state.getLong(STARTED_AT, 0);
         if (!canExtend(end, startedAt, now, state.getBoolean(PauseReminder.BREAK, false))) return;
-        state.edit().putLong(PauseReminder.END, end + EXTEND_MS).apply();
+        pauseStop.cancel();
+        long extended = end + EXTEND_MS;
+        long elapsed = SystemClock.elapsedRealtime();
+        extensionUndo = foreground ? PauseExtensionUndo.record(startedAt, end, extended, now, elapsed) : null;
+        LastPauseClosure.LOCAL.extended(startedAt, end, extended, now, elapsed);
+        state.edit().putLong(PauseReminder.END, extended).apply();
         PauseReminder.schedule(this);
         refresh();
+    }
+
+    private void undoExtension() {
+        var receipt = extensionUndo;
+        if (receipt == null || !extensionUndoAction.isShown()) return;
+        extensionUndo = null;
+        var current = state.getAll();
+        long start = current.get(STARTED_AT) instanceof Long value ? value : 0L;
+        long end = current.get(PauseReminder.END) instanceof Long value ? value : 0L;
+        long wall = System.currentTimeMillis(), elapsed = SystemClock.elapsedRealtime();
+        if (foreground && receipt.available(Boolean.TRUE.equals(current.get(PauseReminder.BREAK)),
+                start, end, wall, elapsed)) {
+            pauseStop.cancel();
+            LastPauseClosure.LOCAL.extensionUndone(start, end, receipt.originalEnd(), wall, elapsed);
+            state.edit().putLong(PauseReminder.END, receipt.originalEnd()).apply();
+            PauseReminder.schedule(this);
+        }
+        refresh();
+        if (extendBreak.isShown()) extendBreak.requestFocus();
     }
 
     private void togglePauseDisplay() {
@@ -632,6 +1037,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         long seconds = PausePlan.secondsRemaining(end, now);
         boolean isBreak = state.getBoolean(PauseReminder.BREAK, false);
         long startedAt = state.getLong(STARTED_AT, 0);
+        long elapsedNow = SystemClock.elapsedRealtime();
+        LastPauseClosure.LOCAL.sample(isBreak, startedAt, end, now, elapsedNow);
+        lastPause.setVisibility(foreground && end <= now && LastPauseClosure.LOCAL.closure(elapsedNow) != null
+            ? View.VISIBLE : View.GONE);
         int phase;
         if (end == 0) phase = R.string.timer_idle;
         else if (seconds == 0) phase = isBreak ? R.string.break_ended : R.string.break_due;
@@ -645,11 +1054,13 @@ public final class WearActivity extends Activity implements SensorEventListener 
             spokenIsBreak = isBreak;
         }
 
-        int color = end == 0 ? MUTED : (isBreak || seconds == 0 ? AMBER : TEAL);
+        int normalColor = end == 0 ? MUTED : (isBreak || seconds == 0 ? AMBER : TEAL);
+        int color = CockpitContrastPalette.timerInk(plannerContrast, normalColor);
         if (currentProgressColor != color) {
             int phaseSurface = color == AMBER ? BREAK_PHASE_SURFACE
                 : color == TEAL ? TRAVEL_PHASE_SURFACE : INK;
-            timerPhase.setBackground(shape(phaseSurface, Color.TRANSPARENT, 10));
+            timerPhase.setBackground(shape(plannerContrast ? CockpitContrastPalette.PAPER : phaseSurface,
+                plannerContrast ? CockpitContrastPalette.INK : Color.TRANSPARENT, 10));
             timerPhase.setTextColor(color);
             progress.setProgressTintList(ColorStateList.valueOf(color));
             currentProgressColor = color;
@@ -659,7 +1070,7 @@ public final class WearActivity extends Activity implements SensorEventListener 
             double elapsed = (double) (now - startedAt) / (end - startedAt);
             progress.setProgress((int) Math.round(100 * Math.max(0, Math.min(1, elapsed))));
         }
-        stop.setVisibility(end == 0 ? View.GONE : View.VISIBLE);
+        refreshStopConfirmation(foreground, new PauseStopConfirmation.Timer(isBreak, startedAt, end), now, elapsedNow);
         startTravel.setVisibility(end == 0 || (isBreak && seconds == 0) ? View.VISIBLE : View.GONE);
         startBreak.setVisibility(end == 0 || !isBreak ? View.VISIBLE : View.GONE);
         shortBreak.setVisibility(canStartShortBreak(end) ? View.VISIBLE : View.GONE);
@@ -671,8 +1082,23 @@ public final class WearActivity extends Activity implements SensorEventListener 
         boolean idleSettings = foreground && idleForNewSettings(state.getAll());
         appLanguageControl.setVisibility(idleSettings && selectedLocaleManager != null ? View.VISIBLE : View.GONE);
         renderBreakEndEstimate(idleSettings, now);
+        refreshPulseUi(idleSettings);
+        renderPractice(idleSettings);
+        renderDeparture(idleSettings, now);
+        renderStamps(idleSettings);
+        renderNextBreak(idleSettings);
+        renderBatteryCheck(idleSettings);
+        renderMigrationReview(idleSettings);
+        plannerContrastAction.setVisibility(idleSettings ? View.VISIBLE : View.GONE);
+        renderIntervalReset(idleSettings);
+        renderIntervalPair(idleSettings, pairSource(state.getAll()));
         refreshPlannedInterval(end, isBreak);
         extendBreak.setVisibility(canExtend(end, startedAt, now, isBreak) ? View.VISIBLE : View.GONE);
+        if (!foreground || extensionUndo != null
+                && !extensionUndo.available(isBreak, startedAt, end, now, SystemClock.elapsedRealtime())) {
+            extensionUndo = null;
+        }
+        extensionUndoAction.setVisibility(extensionUndo == null ? View.GONE : View.VISIBLE);
         refreshReminders(end, isBreak);
     }
 
@@ -706,12 +1132,15 @@ public final class WearActivity extends Activity implements SensorEventListener 
             endTime.setVisibility(View.GONE);
             return;
         }
-        ZoneId zone = ZoneId.systemDefault();
-        if (deadline != displayedEndTime || !zone.equals(displayedEndZone)) {
-            java.text.DateFormat clock = DateFormat.getTimeFormat(this);
-            endTime.setText(getString(R.string.interval_ends_at, clock.format(new Date(deadline))));
-            displayedEndTime = deadline;
-            displayedEndZone = zone;
+        var zone = ZoneId.systemDefault();
+        var key = new ClockLabelKey(deadline, zone, DateFormat.is24HourFormat(this),
+            getResources().getConfiguration().getLocales().toLanguageTags());
+        if (!key.equals(displayedEndClock)) {
+            var clock = DateFormat.getTimeFormat(this);
+            clock.setTimeZone(java.util.TimeZone.getTimeZone(zone));
+            String text = getString(R.string.interval_ends_at, clock.format(new Date(deadline)));
+            if (!text.contentEquals(endTime.getText())) endTime.setText(text);
+            displayedEndClock = key;
         }
         endTime.setVisibility(View.VISIBLE);
     }
@@ -809,35 +1238,443 @@ public final class WearActivity extends Activity implements SensorEventListener 
         return Build.VERSION.SDK_INT >= 36 ? READ_HEART_RATE : Manifest.permission.BODY_SENSORS;
     }
 
+    private void loadPlannerContrast() {
+        boolean enabled = CockpitContrastPalette.enabled(plannerAppearance.getAll().get(CockpitContrastPalette.KEY));
+        plannerContrastAction.setText(enabled ? R.string.cockpit_contrast_off : R.string.cockpit_contrast_on);
+        if (enabled == plannerContrast) return;
+        plannerContrast = enabled;
+        int ink = CockpitContrastPalette.INK, paper = CockpitContrastPalette.PAPER;
+        timerCard.setBackground(shape(enabled ? paper : SURFACE, enabled ? ink : OUTLINE, 22));
+        countdown.setTextColor(enabled ? ink : TEXT);
+        endTime.setTextColor(enabled ? ink : TEXT);
+        nextInterval.setTextColor(enabled ? ink : MUTED);
+        nextInterval.setBackground(shape(enabled ? paper : INK, Color.TRANSPARENT, 10));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(enabled ? CockpitContrastPalette.TRACK : OUTLINE));
+        for (var control : new Button[]{startTravel, startBreak, shortBreak, stop, keepPause, confirmStop,
+                plannerContrastAction}) {
+            if (enabled) {
+                timerButtonBackgrounds.put(control, control.getBackground());
+                control.setTextColor(ink);
+                control.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),
+                    shape(paper, ink, 25), null));
+            } else {
+                control.setTextColor(control == startTravel ? INK : TEXT);
+                control.setBackground(timerButtonBackgrounds.remove(control));
+            }
+        }
+    }
+
+    private void toggleBatteryCheck() {
+        if (!batteryCheckAction.isShown()) return;
+        batteryCheck.toggle(foreground, idleForNewSettings(state.getAll()), this::readPlannerBattery);
+        renderBatteryCheck(foreground && idleForNewSettings(state.getAll()));
+    }
+
+    private PlannerBatteryCheck.Snapshot readPlannerBattery() {
+        try {
+            // A null receiver queries the sticky sample without registering a listener.
+            var sample = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (sample == null || !Intent.ACTION_BATTERY_CHANGED.equals(sample.getAction())
+                    || !sample.getBooleanExtra(android.os.BatteryManager.EXTRA_PRESENT, true)) return null;
+            return PlannerBatteryCheck.Snapshot.fromSystem(
+                sample.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1),
+                sample.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1),
+                sample.getBooleanExtra(android.os.BatteryManager.EXTRA_BATTERY_LOW, false));
+        } catch (SecurityException unavailable) {
+            return null;
+        }
+    }
+
+    private void renderBatteryCheck(boolean allowed) {
+        var sample = batteryCheck.showWhile(allowed);
+        batteryCheckAction.setVisibility(allowed ? View.VISIBLE : View.GONE);
+        int action = sample == null ? R.string.battery_check_open : R.string.battery_check_close;
+        if (!getText(action).toString().contentEquals(batteryCheckAction.getText())) batteryCheckAction.setText(action);
+        batteryCheckText.setVisibility(sample == null ? View.GONE : View.VISIBLE);
+        if (sample == null) {
+            if (batteryCheckText.length() != 0) batteryCheckText.setText("");
+            return;
+        }
+        String text = sample.percent() < 0 ? getString(R.string.battery_check_unknown)
+            : getString(R.string.battery_check_percent, sample.percent());
+        if (sample.systemLow()) text += "\n" + getString(R.string.battery_check_low);
+        if (!text.contentEquals(batteryCheckText.getText())) batteryCheckText.setText(text);
+    }
+
+    private void renderNextBreak(boolean idle) {
+        if (!idle) nextBreakEditing = false;
+        int standard = minutes(true);
+        Integer queued = NextBreakDuration.pending(state.getAll().get(NEXT_BREAK_MINUTES));
+        nextBreakOpen.setVisibility(idle ? View.VISIBLE : View.GONE);
+        nextBreakClear.setVisibility(idle && queued != null ? View.VISIBLE : View.GONE);
+        nextBreakSummary.setVisibility(foreground && queued != null ? View.VISIBLE : View.GONE);
+        if (foreground && queued != null) {
+            var text = getString(R.string.next_break_summary, queued, standard);
+            if (!text.contentEquals(nextBreakSummary.getText())) nextBreakSummary.setText(text);
+        }
+        int label = nextBreakEditing ? R.string.next_break_close : R.string.next_break_open;
+        if (!getText(label).toString().contentEquals(nextBreakOpen.getText())) nextBreakOpen.setText(label);
+        nextBreakOptions.setVisibility(nextBreakEditing ? View.VISIBLE : View.GONE);
+        if (!nextBreakEditing) {
+            nextBreakOptions.removeAllViews();
+            return;
+        }
+        // Keep focus on existing native controls during the 500 ms refresh.
+        if (nextBreakOptions.getChildCount() != 0
+                && java.util.Objects.equals(nextBreakOptions.getTag(), standard)) return;
+        nextBreakOptions.removeAllViews();
+        nextBreakOptions.setTag(standard);
+        for (int value : PausePlan.options(true)) {
+            if (value == standard) continue;
+            var option = button(nextBreakOptions, getString(R.string.next_break_select, value), false);
+            option.setSoundEffectsEnabled(false);
+            option.setHapticFeedbackEnabled(false);
+            option.setOnClickListener(v -> {
+                if (!nextBreakEditing || v.getParent() != nextBreakOptions
+                        || !NextBreakDuration.canQueue(foreground, idleForNewSettings(state.getAll()),
+                            value, minutes(true))) return;
+                state.edit().putInt(NEXT_BREAK_MINUTES, value).apply();
+                nextBreakEditing = false;
+                refresh();
+                if (nextBreakOpen.isShown()) nextBreakOpen.requestFocus();
+            });
+        }
+    }
+
+    private void closeStamps() {
+        if (stampsOpen) stampPanelRevision++;
+        stampsOpen = false;
+        displayedStampDay = null;
+        stampResultLabel = 0;
+    }
+
+    private void saveTripStamp() {
+        var day = java.time.LocalDate.now();
+        if (!foreground || !stampsOpen || stampSaving || !idleForNewSettings(state.getAll())
+                || !day.equals(displayedStampDay)) {
+            refresh();
+            return;
+        }
+        stampSaving = true;
+        stampResultLabel = R.string.trip_stamp_saving;
+        long revision = stampPanelRevision;
+        renderStamps(true);
+        var prefs = stampStore;
+        STAMP_DISK.execute(() -> {
+            TripStampLedger.Result saved;
+            try {
+                saved = STAMPS.add(day, new TripStampLedger.Store() {
+                    @Override public Object read() { return prefs.getAll().get(STAMP_DAYS); }
+                    @Override public boolean confirm(java.util.Set<String> days) {
+                        return prefs.edit().putStringSet(STAMP_DAYS, days).commit();
+                    }
+                });
+            } catch (RuntimeException unavailable) {
+                saved = TripStampLedger.Result.NOT_CONFIRMED;
+            }
+            final var outcome = saved;
+            ui.post(() -> {
+                stampSaving = false;
+                if (revision == stampPanelRevision && stampsOpen && foreground && idleForNewSettings(state.getAll())) {
+                    stampResultLabel = switch (outcome) {
+                        case SAVED -> R.string.trip_stamp_saved;
+                        case ALREADY_SAVED -> R.string.trip_stamp_exists;
+                        case NOT_CONFIRMED -> R.string.trip_stamp_not_confirmed;
+                    };
+                }
+                renderStamps(foreground && idleForNewSettings(state.getAll()));
+            });
+        });
+    }
+
+    private void renderStamps(boolean available) {
+        if (!available) closeStamps();
+        boolean opened = available && stampsOpen;
+        stampOpen.setVisibility(available && !opened ? View.VISIBLE : View.GONE);
+        int visibility = opened ? View.VISIBLE : View.GONE;
+        stampSummary.setVisibility(visibility);
+        stampSave.setVisibility(visibility);
+        stampClose.setVisibility(visibility);
+        stampResult.setVisibility(opened && stampResultLabel != 0 ? View.VISIBLE : View.GONE);
+        if (!opened) return;
+        displayedStampDay = java.time.LocalDate.now();
+        var dates = STAMPS.confirmed(stampStore.getAll().get(STAMP_DAYS));
+        stampSave.setEnabled(!stampSaving && !dates.contains(displayedStampDay));
+        int action = dates.contains(displayedStampDay) ? R.string.trip_stamp_exists : R.string.trip_stamp_save;
+        if (!getText(action).toString().contentEquals(stampSave.getText())) stampSave.setText(action);
+        if (stampResultLabel != 0 && !getText(stampResultLabel).toString().contentEquals(stampResult.getText())) {
+            stampResult.setText(stampResultLabel);
+        }
+        String text = getString(R.string.trip_stamp_empty);
+        if (!dates.isEmpty()) {
+            var formatter = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                .withLocale(getResources().getConfiguration().getLocales().get(0));
+            var recent = new java.util.ArrayList<String>();
+            for (int i = dates.size() - 1; i >= Math.max(0, dates.size() - 3); i--) recent.add(formatter.format(dates.get(i)));
+            text = getString(R.string.trip_stamp_recent, String.join("\n", recent));
+        }
+        if (!text.contentEquals(stampSummary.getText())) stampSummary.setText(text);
+    }
+
+    private DepartureMemo.Entry departureEntry(java.util.Map<String, ?> values) {
+        return DepartureMemo.load(values.get(DEPARTURE_TIME), values.get(DEPARTURE_ZONE));
+    }
+
+    private void chooseDeparture(int dayOffset) {
+        var before = state.getAll();
+        if (!foreground || !idleForNewSettings(before) || departurePicker != null) return;
+        departureError.setVisibility(View.GONE);
+        var zone = ZoneId.systemDefault();
+        var now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone);
+        var date = now.toLocalDate().plusDays(dayOffset);
+        var prior = departureEntry(before);
+        long generation = ++departureGeneration;
+        var picker = new android.app.TimePickerDialog(this, (view, hour, minute) -> {
+            var current = state.getAll();
+            if (!foreground || departurePicker == null || generation != departureGeneration || !idleForNewSettings(current)
+                    || !java.util.Objects.equals(prior, departureEntry(current))) return;
+            var currentZone = ZoneId.systemDefault();
+            long wall = System.currentTimeMillis();
+            var currentDate = Instant.ofEpochMilli(wall).atZone(currentZone).toLocalDate();
+            var selected = date.equals(currentDate.plusDays(dayOffset))
+                ? DepartureMemo.agreed(date, hour, minute, zone, currentZone, wall) : null;
+            if (selected == null) {
+                departureError.setVisibility(View.VISIBLE);
+                return;
+            }
+            state.edit().putLong(DEPARTURE_TIME, selected.millis())
+                .putString(DEPARTURE_ZONE, selected.agreedZone().getId()).apply();
+            departureError.setVisibility(View.GONE);
+            refresh();
+        }, now.getHour(), now.getMinute(), DateFormat.is24HourFormat(this));
+        picker.setTitle(dayOffset == 0 ? R.string.departure_memo_today : R.string.departure_memo_tomorrow);
+        picker.setOnDismissListener(dialog -> { if (departurePicker == picker) departurePicker = null; });
+        departurePicker = picker;
+        picker.show();
+        if (picker.getWindow() != null) silenceDeparturePicker(picker.getWindow().getDecorView());
+    }
+
+    private static void silenceDeparturePicker(View view) {
+        view.setSoundEffectsEnabled(false);
+        view.setHapticFeedbackEnabled(false);
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) silenceDeparturePicker(group.getChildAt(i));
+        }
+    }
+
+    private void renderDeparture(boolean idle, long now) {
+        var memo = idle ? departureEntry(state.getAll()) : null;
+        int available = idle ? View.VISIBLE : View.GONE;
+        departureToday.setVisibility(available);
+        departureTomorrow.setVisibility(available);
+        if (!idle) departureError.setVisibility(View.GONE);
+        int visibility = memo != null ? View.VISIBLE : View.GONE;
+        departureSummary.setVisibility(visibility);
+        departureClear.setVisibility(visibility);
+        if (memo == null) return;
+        var zone = memo.agreedZone();
+        var tz = java.util.TimeZone.getTimeZone(zone);
+        var timeFormat = DateFormat.getTimeFormat(this);
+        timeFormat.setTimeZone(tz);
+        var date = new Date(memo.millis());
+        String clock = timeFormat.format(date);
+        if (memo.showDate(now, ZoneId.systemDefault())) {
+            var dateFormat = DateFormat.getMediumDateFormat(this);
+            dateFormat.setTimeZone(tz);
+            clock = getString(R.string.cockpit_end_with_date, dateFormat.format(date), clock);
+        }
+        String text = getString(memo.past(now) ? R.string.departure_memo_past : R.string.departure_memo_agreed,
+            clock, zone.getId());
+        if (!text.contentEquals(departureSummary.getText())) departureSummary.setText(text);
+    }
+
+    private static IntervalPairDraft.Source pairSource(java.util.Map<String, ?> values) {
+        return IntervalPairDraft.Source.capture(values.get(TRAVEL_MINUTES), values.get(BREAK_MINUTES));
+    }
+
+    private void openIntervalPair() {
+        var values = state.getAll();
+        intervalPair.open(foreground && idleForNewSettings(values), pairSource(values));
+        if (intervalPair.original() != null) {
+            closeDurationOptions();
+            closeOneOffBreakChoices();
+        }
+        refresh();
+        if (pairDrive.isShown()) pairDrive.requestFocus();
+    }
+
+    private void advanceIntervalPair(boolean pause) {
+        var values = state.getAll();
+        intervalPair.advance(foreground && idleForNewSettings(values), pairSource(values), pause);
+        refresh();
+    }
+
+    private void applyIntervalPair() {
+        var values = state.getAll();
+        var proposal = intervalPair.apply(foreground && idleForNewSettings(values), pairSource(values));
+        if (proposal != null) {
+            // Apply this pair together; no timer, preset list, alarm or shortcut settings change.
+            resetUndo = null;
+            state.edit().putInt(TRAVEL_MINUTES, proposal.drive()).putInt(BREAK_MINUTES, proposal.pause()).apply();
+            breakEndEstimate = null;
+            closeDurationOptions();
+            renderDurationControl(travelDurationControl, false, false);
+            renderDurationControl(breakDurationControl, true, false);
+        }
+        refresh();
+        if (pairOpen.isShown()) pairOpen.requestFocus();
+    }
+
+    private void renderIntervalPair(boolean available, IntervalPairDraft.Source current) {
+        var proposed = intervalPair.preview(available, current);
+        var original = intervalPair.original();
+        boolean open = proposed != null;
+        boolean stale = intervalPair.stale();
+        pairOpen.setVisibility(available && current != null && !open ? View.VISIBLE : View.GONE);
+        pairCurrent.setVisibility(open ? View.VISIBLE : View.GONE);
+        pairProposed.setVisibility(open || stale ? View.VISIBLE : View.GONE);
+        pairDrive.setVisibility(open ? View.VISIBLE : View.GONE);
+        pairPause.setVisibility(pairDrive.getVisibility());
+        pairCancel.setVisibility(pairDrive.getVisibility());
+        pairApply.setVisibility(pairDrive.getVisibility());
+        pairApply.setEnabled(open && !proposed.equals(original));
+        if (open) {
+            var old = getString(R.string.interval_pair_current, original.drive(), original.pause());
+            var next = getString(R.string.interval_pair_proposed, proposed.drive(), proposed.pause());
+            if (!old.contentEquals(pairCurrent.getText())) pairCurrent.setText(old);
+            if (!next.contentEquals(pairProposed.getText())) pairProposed.setText(next);
+        } else if (stale) {
+            if (!getText(R.string.interval_pair_stale).toString().contentEquals(pairProposed.getText())) {
+                pairProposed.setText(R.string.interval_pair_stale);
+            }
+        }
+    }
+
+    private Button practiceButton(int resource, Runnable action) {
+        var control = button(resource, false, action);
+        control.setSoundEffectsEnabled(false);
+        control.setHapticFeedbackEnabled(false);
+        return control;
+    }
+
+    private boolean practiceAvailable() {
+        return foreground && idleForNewSettings(state.getAll());
+    }
+
+    private void advancePractice() {
+        var expected = renderedPractice;
+        boolean available = practiceAvailable();
+        practice.advance(available, expected);
+        renderPractice(available);
+        if (expected == PracticePause.Step.CLOSED && practiceNext.isShown()) practiceNext.requestFocus();
+    }
+
+    private void renderPractice(boolean available) {
+        var preview = practice.render(available);
+        var step = preview.step();
+        renderedPractice = step;
+        boolean open = available && step != PracticePause.Step.CLOSED;
+        int detailVisibility = open ? View.VISIBLE : View.GONE;
+        practiceOpen.setVisibility(available && !open ? View.VISIBLE : View.GONE);
+        practicePreview.setVisibility(detailVisibility);
+        practiceNext.setVisibility(detailVisibility);
+        practiceClose.setVisibility(detailVisibility);
+        if (!open) return;
+        CharSequence detail = switch (step) {
+            case DRIVE -> getString(R.string.practice_drive_example, preview.exampleMinutes());
+            case BREAK -> getString(R.string.practice_break_example, preview.exampleMinutes());
+            case DONE -> getText(R.string.practice_done);
+            default -> getText(R.string.practice_ready);
+        };
+        int action = switch (step) {
+            case DRIVE -> R.string.practice_switch;
+            case BREAK -> R.string.practice_finish;
+            case DONE -> R.string.practice_repeat;
+            default -> R.string.practice_start;
+        };
+        if (!detail.toString().contentEquals(practicePreview.getText())) practicePreview.setText(detail);
+        if (!getText(action).toString().contentEquals(practiceNext.getText())) practiceNext.setText(action);
+    }
+
+    private boolean pulseOptedIn() {
+        return Boolean.TRUE.equals(state.getAll().get(PULSE_VISIBLE));
+    }
+
+    private boolean pulseAllowed() {
+        return PulseAccess.allowed(foreground, idleForNewSettings(state.getAll()), pulseOptedIn());
+    }
+
+    private boolean pulseGranted() {
+        return checkSelfPermission(pulsePermission()) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void togglePulseVisibility() {
+        if (!foreground || !idleForNewSettings(state.getAll())) return;
+        state.edit().putBoolean(PULSE_VISIBLE, !pulseOptedIn()).apply();
+        refresh();
+    }
+
+    private void refreshPulseUi(boolean idleSettings) {
+        boolean enabled = pulseOptedIn();
+        boolean show = PulseAccess.allowed(foreground, idleSettings, enabled);
+        pulseToggle.setVisibility(idleSettings ? View.VISIBLE : View.GONE);
+        int action = enabled ? R.string.pulse_hide : R.string.pulse_show;
+        if (!getText(action).toString().contentEquals(pulseToggle.getText())) pulseToggle.setText(action);
+        int visibility = show ? View.VISIBLE : View.GONE;
+        pulseHeading.setVisibility(visibility);
+        pulseDisclosure.setVisibility(visibility);
+        pulse.setVisibility(visibility);
+        pulseRead.setVisibility(visibility);
+        if (!show || !pulseGranted()) clearPulse();
+    }
+
     private void requestPulse() {
-        if (checkSelfPermission(pulsePermission()) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{pulsePermission()}, REQUEST_PULSE);
-        } else beginPulse();
+        switch (PulseAccess.request(foreground, idleForNewSettings(state.getAll()), pulseOptedIn(), pulseGranted())) {
+            case BLOCKED -> { }
+            case ASK_PERMISSION -> {
+                clearPulse();
+                requestPermissions(new String[]{pulsePermission()}, REQUEST_PULSE);
+            }
+            case START -> beginPulse();
+        }
     }
 
     private void beginPulse() {
-        if (!visible) return;
-        stopPulse();
-        ui.removeCallbacks(hidePulse);
-        Sensor sensor = sensors.getDefaultSensor(Sensor.TYPE_HEART_RATE);
+        if (!pulseAllowed() || !pulseGranted()) return;
+        clearPulse();
+        Sensor sensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_HEART_RATE);
         if (sensor == null) { pulse.setText(R.string.pulse_unavailable); return; }
+        var listener = new SensorEventListener() {
+            @Override public void onSensorChanged(SensorEvent event) { acceptPulse(this, event); }
+            @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+        };
+        pulseListener = listener;
         try {
-            reading = sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL);
+            if (!sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)) pulseListener = null;
         } catch (SecurityException unavailable) {
-            reading = false;
+            pulseListener = null;
         }
-        pulse.setText(reading ? R.string.pulse_measuring : R.string.pulse_unavailable);
-        if (reading) ui.postDelayed(pulseTimeout, 20_000);
+        pulse.setText(pulseListener != null ? R.string.pulse_measuring : R.string.pulse_unavailable);
+        if (pulseListener != null) ui.postDelayed(pulseTimeout, 20_000);
     }
 
     private void stopPulse() {
-        if (reading) sensors.unregisterListener(this);
-        reading = false;
+        var listener = pulseListener;
+        pulseListener = null; // Reject already-queued callbacks before unregistering.
+        if (listener != null && sensors != null) sensors.unregisterListener(listener);
         ui.removeCallbacks(pulseTimeout);
     }
 
-    @Override public void onSensorChanged(SensorEvent event) {
-        if (!visible || !reading || event.sensor.getType() != Sensor.TYPE_HEART_RATE
+    private void clearPulse() {
+        stopPulse();
+        ui.removeCallbacks(hidePulse);
+        if (!getText(R.string.pulse_hint).toString().contentEquals(pulse.getText())) pulse.setText(R.string.pulse_hint);
+    }
+
+    private void acceptPulse(SensorEventListener listener, SensorEvent event) {
+        if (!PulseAccess.acceptSample(foreground, idleForNewSettings(state.getAll()), pulseOptedIn(),
+                pulseGranted(), listener == pulseListener)) return;
+        if (event.sensor.getType() != Sensor.TYPE_HEART_RATE
             || event.accuracy < SensorManager.SENSOR_STATUS_ACCURACY_LOW || event.values.length == 0) return;
         float value = event.values[0];
         if (!Float.isFinite(value) || value <= 0) return;
@@ -846,15 +1683,10 @@ public final class WearActivity extends Activity implements SensorEventListener 
         ui.postDelayed(hidePulse, 30_000);
     }
 
-    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
-
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] result) {
         super.onRequestPermissionsResult(code, permissions, result);
         boolean granted = result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED;
         if (code == REQUEST_NOTIFICATIONS) setReminders(granted && PauseReminder.hasRuntimePermission(this));
-        if (code == REQUEST_PULSE) {
-            if (granted) beginPulse();
-            else pulse.setText(R.string.pulse_unavailable);
-        }
+        // No read on permission result (including delayed results). A fresh explicit tap is required.
     }
 }

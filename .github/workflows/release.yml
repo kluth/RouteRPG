@@ -1,55 +1,43 @@
-name: Release (AAB für Google Play)
-# Manuell starten (Actions > Release > Run workflow). Der Upload-Schlüssel liegt nur als GitHub-Secret, nie im Repo.
+name: Wear candidate bundle (no Play upload)
 on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: "versionCode (Ganzzahl, bei jedem Upload höher)"
+        description: "Provisional candidate version code"
         required: true
       version_name:
-        description: "versionName, z. B. 0.2.0"
+        description: "Provisional candidate version name"
         required: true
 permissions:
   contents: read
 jobs:
   bundle:
+    if: github.ref == 'refs/heads/candidate/wear-build-20261216'
     runs-on: ubuntu-latest
-    env:
-      KILO_KEYSTORE_PASSWORD: ${{ secrets.KILO_KEYSTORE_PASSWORD }}
-      KILO_KEY_ALIAS: ${{ secrets.KILO_KEY_ALIAS }}
-      KILO_KEY_PASSWORD: ${{ secrets.KILO_KEY_PASSWORD }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - name: Schlüssel bereitstellen
+      - name: Verify the exact Wear source
+        run: test "$(git rev-parse HEAD:wearos)" = fc67df9450be2f79b929b56e683ffaae1ef97299
+      - name: Test, lint, and assemble unsigned bundle
         env:
-          KILO_KEYSTORE_B64: ${{ secrets.KILO_KEYSTORE_B64 }}
+          BUILD_CODE: ${{ inputs.version_code }}
+          BUILD_NAME: ${{ inputs.version_name }}
         run: |
-          test -n "$KILO_KEYSTORE_B64" || { echo "Secret KILO_KEYSTORE_B64 fehlt (siehe docs/release/PLAY_TEST.md)"; exit 1; }
-          umask 077
-          printf '%s' "$KILO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-          echo "KILO_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
-      - name: Prüfen (Tests und Lint)
-        run: ./gradlew :game-engine:test :nav-core:test :link-core:test :app:lintDebug :app:testDebugUnitTest
-      - name: Signiertes Bundle bauen
-        env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code }}
-          PLAY_VERSION_NAME: ${{ inputs.version_name }}
-        run: |
-          [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "Ungültiger versionCode"; exit 1; }
-          [[ "$PLAY_VERSION_NAME" =~ ^[0-9]+([.][0-9]+){1,2}([-+][A-Za-z0-9.-]+)?$ ]] || { echo "Ungültiger versionName"; exit 1; }
-          ./gradlew :app:bundleRelease -PplayApplicationId=cloud.kluth.kiloquest "-PversionCode=$PLAY_VERSION_CODE" "-PversionName=$PLAY_VERSION_NAME"
-      - name: Bundle-Signatur prüfen
-        run: |
-          result="$(LC_ALL=C jarsigner -J-Duser.language=en -J-Duser.country=US -verify app/build/outputs/bundle/release/app-release.aab)"
-          grep -Fxq 'jar verified.' <<< "$result"
+          test "$BUILD_CODE" = 1024
+          test "$BUILD_NAME" = 0.1.124-wear
+          ./gradlew -p wearos testDebugUnitTest lintDebug bundleRelease "-PversionCode=$BUILD_CODE" "-PversionName=$BUILD_NAME"
+          sha256sum wearos/build/outputs/bundle/release/*.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: kiloquest-${{ inputs.version_name }}-${{ inputs.version_code }}
-          path: app/build/outputs/bundle/release/app-release.aab
-          retention-days: 14
+          name: kiloquest-wear-unsigned-candidate-1024
+          path: wearos/build/outputs/bundle/release/*.aab
           if-no-files-found: error
+          retention-days: 7
